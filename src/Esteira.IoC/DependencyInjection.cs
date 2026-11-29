@@ -60,6 +60,8 @@ namespace Esteira.IoC
             services.AddScoped<Esteira.Application.Excecoes.IExcecaoQuery, Esteira.Data.Excecoes.ExcecaoQuery>();
             // E2b.4: Excecao em lote (leitura da Etapa e trava por Aplicacao+Ambiente).
             services.AddScoped<Esteira.Application.Excecoes.ILoteDeExcecoesRepositorio, Esteira.Data.Excecoes.LoteDeExcecoesRepositorio>();
+            // E3.3: lote da E2b sem transacao propria, para o Atalho gravar tudo ou nada.
+            services.AddScoped<Esteira.Application.Excecoes.ICriadorDeLote, Esteira.Application.Excecoes.CriadorDeLote>();
             // E2.2: `esteira-gate` (rota, avaliacao pela Politica, bloqueio da Etapa).
             services.AddScoped<Esteira.Application.Analises.IAnaliseRepositorio, Esteira.Data.Analises.AnaliseRepositorio>();
             services.AddScoped<Esteira.Application.Analises.Gate.IGateDaPipeline, Esteira.Application.Analises.Gate.AvaliarGateHandler>();

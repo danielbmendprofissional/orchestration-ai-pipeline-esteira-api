@@ -60,5 +60,21 @@ namespace Esteira.Api.Controllers
         public async Task<Result<EtapaDecididaDto>> Confirmar(
             Guid entregaId, Guid fluxoId, [FromBody] MotivoRequest? corpo, CancellationToken cancellationToken)
             => await mediator.Send(new ConfirmarProducaoCommand(entregaId, fluxoId, corpo?.Motivo), cancellationToken);
+
+        public sealed record AtalhoRequest(string? OrdenadoPor, string? Motivo, bool AceitarBloqueantes, DateOnly? ValidaAte);
+
+        // E3.3: Atalho do Fluxo (Publicador ou MOR). 404 igual para sem papel e inexistente; 403 só com papel sem a ação.
+        [HttpPost("{entregaId:guid}/fluxos/{fluxoId:guid}/atalho")]
+        [FeatureFlag("E3")]
+        [ProducesResponseType<AtalhoDto>(StatusCodes.Status200OK)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status422UnprocessableEntity)]
+        public async Task<Result<AtalhoDto>> Atalho(
+            Guid entregaId, Guid fluxoId, [FromBody] AtalhoRequest? corpo, CancellationToken cancellationToken)
+            => await mediator.Send(new UsarAtalhoCommand(
+                entregaId, fluxoId, corpo?.OrdenadoPor, corpo?.Motivo, corpo?.AceitarBloqueantes ?? false, corpo?.ValidaAte), cancellationToken);
     }
 }
