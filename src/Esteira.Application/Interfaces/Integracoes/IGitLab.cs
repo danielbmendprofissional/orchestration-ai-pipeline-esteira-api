@@ -86,9 +86,9 @@ namespace Esteira.Application.Interfaces.Integracoes
             string grupoCaminho, long projetoId, long mrIid, CancellationToken cancellationToken = default);
 
         // Mergeia a MR com merge commit, sem squash e sem apagar a branch de origem, e devolve o estado informado
-        // (esperado: merged). 409/406/405 -> gitlab.merge-recusado; 404 -> gitlab.mr-nao-encontrada.
+        // (esperado: merged). O merge só vale se a cabeça da MR ainda for `sha`. 409/406/405 -> gitlab.merge-recusado; 404 -> gitlab.mr-nao-encontrada.
         Task<Result<MergeRequestDaAcaoGitLabDto>> MergearMergeRequestAsync(
-            string grupoCaminho, long projetoId, long mrIid, CancellationToken cancellationToken = default);
+            string grupoCaminho, long projetoId, long mrIid, string sha, CancellationToken cancellationToken = default);
 
         // Cria trigger token do Projeto com a descrição recebida e devolve id e token. O token nunca é logado.
         Task<Result<TriggerTokenGitLabDto>> CriarTriggerTokenAsync(

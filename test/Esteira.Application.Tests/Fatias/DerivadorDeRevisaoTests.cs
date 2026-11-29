@@ -59,7 +59,7 @@ namespace Esteira.Application.Tests.Fatias
 
             analista.Acoes.PodeAbrirReview.Motivo.Should().Be("papel");
             analista.Acoes.PodeAprovar.Pode.Should().BeFalse();
-            mor.Acoes.Should().Be(new AcoesDaFatiaDto(new(true, null), new(true, null), new(true, null)));
+            mor.Acoes.Should().Be(new AcoesDaFatiaDto(new(true, null), new(true, null), new(true, null), new(false, "sem-mr-fechada")));
         }
 
         [Fact]

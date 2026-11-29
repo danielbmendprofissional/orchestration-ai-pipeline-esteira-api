@@ -278,10 +278,10 @@ namespace Esteira.AcL.GitLab
             => AlterarEstadoMrAsync(grupoCaminho, projetoId, mrIid, "reopen", cancellationToken: cancellationToken);
 
         public async Task<Result<MergeRequestDaAcaoGitLabDto>> MergearMergeRequestAsync(
-            string grupoCaminho, long projetoId, long mrIid, CancellationToken cancellationToken = default)
+            string grupoCaminho, long projetoId, long mrIid, string sha, CancellationToken cancellationToken = default)
         {
             // Merge commit, sem squash e sem apagar a branch de origem (ADR-0021): a branch da MR é reaproveitada.
-            var corpo = CorpoJson(new { squash = false, should_remove_source_branch = false });
+            var corpo = CorpoJson(new { sha, squash = false, should_remove_source_branch = false });
             var resposta = await ExecutarAsync(
                 grupoCaminho, HttpMethod.Put, $"api/v4/projects/{projetoId}/merge_requests/{mrIid}/merge", corpo, cancellationToken);
             if (resposta.Erro is not null)

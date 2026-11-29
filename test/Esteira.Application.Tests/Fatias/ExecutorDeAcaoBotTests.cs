@@ -111,16 +111,16 @@ namespace Esteira.Application.Tests.Fatias
             return acao;
         }
 
-        private void Mr(long gitLabId, string estado, string pipeline, long iid = 3)
+        private void Mr(long gitLabId, string estado, string pipeline, long iid = 3, string sha = "sha1")
             => _gitlab.ObterMergeRequestAsync(Grupo, gitLabId, iid, Arg.Any<CancellationToken>())
-                .Returns(Result<MergeRequestDaAcaoGitLabDto>.Sucesso(new(iid, estado, "feature/p2b-x", "sha1", pipeline)));
+                .Returns(Result<MergeRequestDaAcaoGitLabDto>.Sucesso(new(iid, estado, "feature/p2b-x", sha, pipeline)));
 
         private void MrFalha(long gitLabId, Erro erro, long iid = 3)
             => _gitlab.ObterMergeRequestAsync(Grupo, gitLabId, iid, Arg.Any<CancellationToken>())
                 .Returns(Result<MergeRequestDaAcaoGitLabDto>.Falha(erro));
 
         private void Mergeia(long gitLabId, string estado = "merged", long iid = 3)
-            => _gitlab.MergearMergeRequestAsync(Grupo, gitLabId, iid, Arg.Any<CancellationToken>())
+            => _gitlab.MergearMergeRequestAsync(Grupo, gitLabId, iid, "sha1", Arg.Any<CancellationToken>())
                 .Returns(Result<MergeRequestDaAcaoGitLabDto>.Sucesso(new(iid, estado, "feature/p2b-x", "sha1", "success")));
 
         private void Notas(long gitLabId, long iid = 3, params string[] corpos)
@@ -162,7 +162,7 @@ namespace Esteira.Application.Tests.Fatias
             // Merge pelo método da porta que já manda merge commit, sem squash e sem apagar a branch (AcL, Mergear_200).
             Received.InOrder(() =>
             {
-                _gitlab.MergearMergeRequestAsync(Grupo, ProjetoGitLabApi, 3, Arg.Any<CancellationToken>());
+                _gitlab.MergearMergeRequestAsync(Grupo, ProjetoGitLabApi, 3, "sha1", Arg.Any<CancellationToken>());
                 _gitlab.ComentarMergeRequestAsync(Grupo, ProjetoGitLabApi, 3, Arg.Any<string>(), Arg.Any<CancellationToken>());
             });
             _gitlab.DidNotReceiveWithAnyArgs().FecharMergeRequestAsync(default, default, default, default);
@@ -185,8 +185,42 @@ namespace Esteira.Application.Tests.Fatias
             r.CodigoErro.Should().Be("gitlab.ci-nao-verde");
             acao.Estado.Should().Be(EstadoAcaoBot.Falhou);
             acao.CodigoErro.Should().Be("gitlab.ci-nao-verde");
-            _gitlab.DidNotReceiveWithAnyArgs().MergearMergeRequestAsync(default, default, default, default);
+            _gitlab.DidNotReceiveWithAnyArgs().MergearMergeRequestAsync(default, default, default, default, default);
             _gitlab.DidNotReceiveWithAnyArgs().ComentarMergeRequestAsync(default, default, default, default, default);
+        }
+
+        [Fact, DisplayName("P2c 1: aprovar manda ao merge o sha da cabeça lido na mesma leitura que conferiu a pipeline success")]
+        [Trait("Fatia", "P2c")]
+        public async Task Aprovar_mergeia_com_o_sha_lido()
+        {
+            var acao = Acao(1);
+            Mr(ProjetoGitLabApi, "opened", "success", sha: "cabeca-lida-9f");
+            _gitlab.MergearMergeRequestAsync(Grupo, ProjetoGitLabApi, 3, "cabeca-lida-9f", Arg.Any<CancellationToken>())
+                .Returns(Result<MergeRequestDaAcaoGitLabDto>.Sucesso(new(3, "merged", "feature/p2b-x", "cabeca-lida-9f", "success")));
+            Notas(ProjetoGitLabApi);
+            Comenta(ProjetoGitLabApi);
+
+            var r = await Executor().ExecutarAsync(acao.PublicId, Ct);
+
+            r.Situacao.Should().Be(SituacaoDaExecucao.Concluida);
+            await _gitlab.Received(1).MergearMergeRequestAsync(Grupo, ProjetoGitLabApi, 3, "cabeca-lida-9f", Arg.Any<CancellationToken>());
+        }
+
+        [Theory, DisplayName("P2c 3: aprovar com MR aberta sem sha de cabeça falha com gitlab.ci-nao-verde e não mergeia")]
+        [Trait("Fatia", "P2c")]
+        [InlineData(null)]
+        [InlineData("")]
+        public async Task Aprovar_sem_sha_nao_mergeia(string sha)
+        {
+            var acao = Acao(1);
+            Mr(ProjetoGitLabApi, "opened", "success", sha: sha);
+
+            var r = await Executor().ExecutarAsync(acao.PublicId, Ct);
+
+            r.Situacao.Should().Be(SituacaoDaExecucao.Falhou);
+            r.CodigoErro.Should().Be("gitlab.ci-nao-verde");
+            acao.Estado.Should().Be(EstadoAcaoBot.Falhou);
+            _gitlab.DidNotReceiveWithAnyArgs().MergearMergeRequestAsync(default, default, default, default, default);
         }
 
         // ---- Critério 3: reprovar comenta antes de fechar ----
@@ -249,7 +283,7 @@ namespace Esteira.Application.Tests.Fatias
 
             r.Situacao.Should().Be(SituacaoDaExecucao.Concluida);
             acao.Estado.Should().Be(EstadoAcaoBot.Confirmada);
-            _gitlab.DidNotReceiveWithAnyArgs().MergearMergeRequestAsync(default, default, default, default);
+            _gitlab.DidNotReceiveWithAnyArgs().MergearMergeRequestAsync(default, default, default, default, default);
             await _gitlab.Received(1).ComentarMergeRequestAsync(Grupo, ProjetoGitLabApi, 3, Arg.Any<string>(), Arg.Any<CancellationToken>());
         }
 
@@ -356,7 +390,7 @@ namespace Esteira.Application.Tests.Fatias
 
             executada.Situacao.Should().Be(SituacaoDaExecucao.Concluida);
             front.Estado.Should().Be(EstadoAcaoBot.Confirmada);
-            await _gitlab.Received(1).MergearMergeRequestAsync(Grupo, ProjetoGitLabFront, 8, Arg.Any<CancellationToken>());
+            await _gitlab.Received(1).MergearMergeRequestAsync(Grupo, ProjetoGitLabFront, 8, "sha1", Arg.Any<CancellationToken>());
         }
 
         [Fact, DisplayName("11: se a Ação da API falha, a do front fica cancelada e não escreve no GitLab")]

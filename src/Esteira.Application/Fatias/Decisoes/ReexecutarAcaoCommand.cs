@@ -52,7 +52,10 @@ namespace Esteira.Application.Fatias.Decisoes
             if (!papeis.Pode(operacao))
                 return Result<AcoesPedidasDto>.Falha(AutorizacaoAplicacao.PapelInsuficiente);
 
-            var preparada = await preparador.PrepararAsync(request.AplicacaoId, original.FatiaCodigo, operacao, cancellationToken);
+            // Reabrir olha as MRs fechadas da Fatia em correção; as demais, as abertas.
+            var preparada = original.Tipo == TipoAcaoBot.Reabrir
+                ? await preparador.PrepararEmCorrecaoAsync(request.AplicacaoId, original.FatiaCodigo, operacao, cancellationToken)
+                : await preparador.PrepararAsync(request.AplicacaoId, original.FatiaCodigo, operacao, cancellationToken);
             if (!preparada.IsSuccess)
                 return Result<AcoesPedidasDto>.Falha(preparada.Errors.ToArray());
 
@@ -93,21 +96,22 @@ namespace Esteira.Application.Fatias.Decisoes
                     return Result<AcoesPedidasDto>.Falha(ReexecucaoErros.NaoReexecutavel);
                 }
 
-                var mr = p.MrsAbertas.FirstOrDefault(m => m.ProjetoId == falhada.ProjetoId && m.Iid == falhada.MrIid);
+                var alvos = Alvos(p);
+                var mr = alvos.FirstOrDefault(m => m.ProjetoId == falhada.ProjetoId && m.Iid == falhada.MrIid);
                 if (mr is null)
                 {
                     await uow.RollbackAsync();
-                    return Result<AcoesPedidasDto>.Falha(DecisaoErros.SemMrAberta);
+                    return Result<AcoesPedidasDto>.Falha(falhada.Tipo == TipoAcaoBot.Reabrir ? DecisaoErros.SemMrFechada : DecisaoErros.SemMrAberta);
                 }
 
-                if (falhada.Tipo is TipoAcaoBot.Aprovar or TipoAcaoBot.Reprovar && DecisaoErros.HaDecisaoEmAndamento(historico))
+                if (falhada.Tipo is TipoAcaoBot.Aprovar or TipoAcaoBot.Reprovar or TipoAcaoBot.Reabrir && DecisaoErros.HaDecisaoEmAndamento(historico))
                 {
                     await uow.RollbackAsync();
                     return Result<AcoesPedidasDto>.Falha(DecisaoErros.DecisaoEmAndamento);
                 }
 
                 // A Ação do front que foi cancelada porque esta da API falhou volta junto, dependendo da nova.
-                var front = mr.Repositorio == RepositorioFatia.Api ? AcharFrontCancelada(p, falhada, historico) : null;
+                var front = mr.Repositorio == RepositorioFatia.Api ? AcharFrontCancelada(alvos, falhada, historico) : null;
                 if (front is not null)
                     chaveFront = ChaveSeguinte(p, front, historico);
 
@@ -187,13 +191,21 @@ namespace Esteira.Application.Fatias.Decisoes
         private static string ChaveSeguinte(DecisaoPreparada p, AcaoBotEntity a, IReadOnlyList<AcaoBotEntity> historico)
             => AcaoBotEntity.MontarChave(p.AplicacaoId, p.Fatia.Codigo, a.Tipo, a.ProjetoId, a.MrIid, Tentativa(a, historico));
 
+        private sealed record AlvoDaMr(RepositorioFatia Repositorio, long ProjetoId, long Iid);
+
+        // As MRs sobre as quais a Ação age: abertas (Aprovar, Reprovar, Abrir review) ou fechadas (Reabrir).
+        private static IReadOnlyList<AlvoDaMr> Alvos(DecisaoPreparada p)
+            => p.MrsFechadas is { } fechadas
+                ? fechadas.Select(m => new AlvoDaMr(m.Repositorio, m.ProjetoId, m.Iid)).ToList()
+                : p.MrsAbertas.Select(m => new AlvoDaMr(m.Repositorio, m.ProjetoId, m.Iid)).ToList();
+
         private static bool HaMaisNova(IReadOnlyList<AcaoBotEntity> historico, AcaoBotEntity a)
             => historico.Any(x => x.Id > a.Id && x.Tipo == a.Tipo && x.ProjetoId == a.ProjetoId && x.MrIid == a.MrIid);
 
-        private static AcaoBotEntity? AcharFrontCancelada(DecisaoPreparada p, AcaoBotEntity falhadaApi, IReadOnlyList<AcaoBotEntity> historico)
+        private static AcaoBotEntity? AcharFrontCancelada(IReadOnlyList<AlvoDaMr> alvos, AcaoBotEntity falhadaApi, IReadOnlyList<AcaoBotEntity> historico)
             => historico.FirstOrDefault(x => x.DependeDeAcaoId == falhadaApi.Id && x.Tipo == falhadaApi.Tipo && x.Estado == EstadoAcaoBot.Cancelada
                 && !HaMaisNova(historico, x)
-                && p.MrsAbertas.Any(m => m.ProjetoId == x.ProjetoId && m.Iid == x.MrIid));
+                && alvos.Any(m => m.ProjetoId == x.ProjetoId && m.Iid == x.MrIid));
 
         private static Result<AcoesPedidasDto> Resposta(DecisaoPreparada p, IReadOnlyList<AcaoBotEntity> acoes)
             => Result<AcoesPedidasDto>.Sucesso(new AcoesPedidasDto(acoes.Select(a => new AcaoPedidaDto(

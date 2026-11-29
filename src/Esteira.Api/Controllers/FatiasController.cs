@@ -107,6 +107,17 @@ namespace Esteira.Api.Controllers
         public async Task<IActionResult> Reprovar(Guid id, string codigo, [FromBody] ReprovarFatiaRequest? corpo, CancellationToken cancellationToken)
             => Aceito(await mediator.Send(new ReprovarFatiaCommand(id, codigo, corpo?.Comentario ?? string.Empty), cancellationToken));
 
+        // P2c: reabre a MR fechada pela reprovação (Fatia em correção). Sem corpo: o comentário na MR é fixo, do executor.
+        [HttpPost("aplicacoes/{id:guid}/fatias/{codigo}/reabrir")]
+        [FeatureFlag("P2")]
+        [ProducesResponseType<AcoesPedidasDto>(StatusCodes.Status202Accepted)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        public async Task<IActionResult> Reabrir(Guid id, string codigo, CancellationToken cancellationToken)
+            => Aceito(await mediator.Send(new ReabrirFatiaCommand(id, codigo), cancellationToken));
+
         // P2b: repete uma Ação do bot que falhou (cria a seguinte da mesma MR). Papel da operação do pedido original.
         [HttpPost("aplicacoes/{id:guid}/fatias/{codigo}/acoes/{acaoId:guid}/reexecutar")]
         [FeatureFlag("P2")]

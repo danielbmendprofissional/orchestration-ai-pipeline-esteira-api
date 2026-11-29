@@ -26,14 +26,18 @@ namespace Esteira.Application.Fatias.Decisoes
             TipoErro.Conflict);
 
         public static readonly Erro DecisaoEmAndamento = new(
-            "fatia.decisao-em-andamento", "Já há uma decisão (aprovar ou reprovar) desta Fatia em andamento.", TipoErro.Conflict);
+            "fatia.decisao-em-andamento", "Já há uma decisão (aprovar, reprovar ou reabrir) desta Fatia em andamento.", TipoErro.Conflict);
 
         public static readonly Erro ComentarioInvalido = new(
             "fatia.comentario-invalido", "O comentário é obrigatório e deve ter de 1 a 2000 caracteres.", TipoErro.Validation);
 
-        // Ação de aprovar ou reprovar ainda pedida ou executando na Fatia.
+        // Reabrir: a Fatia não está em correção (nenhuma MR fechada para reabrir).
+        public static readonly Erro SemMrFechada = new(
+            "fatia.sem-mr-fechada", "A Fatia precisa estar em correção, com merge request fechada para reabrir.", TipoErro.Conflict);
+
+        // Ação de aprovar, reprovar ou reabrir ainda pedida ou executando na Fatia.
         public static bool HaDecisaoEmAndamento(IEnumerable<AcaoBotEntity> acoes) => acoes.Any(a =>
-            a.Tipo is TipoAcaoBot.Aprovar or TipoAcaoBot.Reprovar && a.Estado is EstadoAcaoBot.Pedida or EstadoAcaoBot.Executando);
+            a.Tipo is TipoAcaoBot.Aprovar or TipoAcaoBot.Reprovar or TipoAcaoBot.Reabrir && a.Estado is EstadoAcaoBot.Pedida or EstadoAcaoBot.Executando);
 
         public static readonly Erro PessoaNaoRegistrada = new(
             "acesso.pessoa-nao-registrada", "Sua pessoa ainda não foi registrada na Esteira. Entre de novo.", TipoErro.Unauthorized);
@@ -42,10 +46,14 @@ namespace Esteira.Application.Fatias.Decisoes
     // MR aberta da Fatia num repositório de código da Aplicação. `ProjetoId` é o id interno do Projeto cadastrado.
     public sealed record MrAbertaDaFatia(RepositorioFatia Repositorio, long ProjetoId, long Iid, string? StatusPipeline);
 
-    // O que as três decisões têm em comum depois de autorizar e reler o GitLab: a Fatia como está agora e suas MRs abertas
-    // (por repositório, da mais antiga para a mais nova).
+    // MR fechada que o Reabrir tem como alvo (a de maior iid do repositório).
+    public sealed record MrFechadaDaFatia(RepositorioFatia Repositorio, long ProjetoId, long Iid);
+
+    // O que as decisões têm em comum depois de autorizar e reler o GitLab: a Fatia como está agora e suas MRs abertas
+    // (por repositório, da mais antiga para a mais nova). `MrsFechadas` só vem preenchida na variante do Reabrir.
     public sealed record DecisaoPreparada(
-        long AplicacaoId, string Sub, AplicacaoNoPainel Aplicacao, FatiaLida Fatia, IReadOnlyList<MrAbertaDaFatia> MrsAbertas);
+        long AplicacaoId, string Sub, AplicacaoNoPainel Aplicacao, FatiaLida Fatia, IReadOnlyList<MrAbertaDaFatia> MrsAbertas,
+        IReadOnlyList<MrFechadaDaFatia>? MrsFechadas = null);
 
     // Regras comuns de Abrir review, Aprovar e Reprovar: papel (404/403), estado fresco do GitLab, Fatia existente e Em revisão com MR aberta.
     public sealed class PreparadorDeDecisao(
@@ -56,6 +64,62 @@ namespace Esteira.Application.Fatias.Decisoes
 
         public async Task<Result<DecisaoPreparada>> PrepararAsync(
             Guid aplicacaoPublicId, string codigo, OperacaoAplicacao operacao, CancellationToken cancellationToken = default)
+        {
+            var carga = await CarregarAsync(aplicacaoPublicId, codigo, operacao, cancellationToken);
+            if (!carga.IsSuccess)
+                return carga;
+
+            var p = carga.Value;
+            var abertas = p.Fatia.Estado.Estado != EstadoDaFatia.EmRevisao
+                ? []
+                : (p.Fatia.Detalhe?.Mrs ?? [])
+                    .Where(m => string.Equals(m.Estado, "opened", StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(m => m.Iid)
+                    .Select(m => (Mr: m, Projeto: p.Aplicacao.Projetos.FirstOrDefault(x => x.Repositorio == m.Repositorio)))
+                    .Where(x => x.Projeto is not null)
+                    .Select(x => new MrAbertaDaFatia(x.Mr.Repositorio, x.Projeto!.Id, x.Mr.Iid, x.Mr.StatusPipeline))
+                    .ToList();
+
+            if (abertas.Count == 0)
+                return Result<DecisaoPreparada>.Falha(DecisaoErros.SemMrAberta);
+
+            return Result<DecisaoPreparada>.Sucesso(p with { MrsAbertas = abertas });
+        }
+
+        // Variante do Reabrir: Fatia Em revisão em correção. O alvo é a MR fechada de maior iid de cada repositório que não
+        // tem MR aberta nem mergeada; sem nenhuma, fatia.sem-mr-fechada.
+        public async Task<Result<DecisaoPreparada>> PrepararEmCorrecaoAsync(
+            Guid aplicacaoPublicId, string codigo, OperacaoAplicacao operacao, CancellationToken cancellationToken = default)
+        {
+            var carga = await CarregarAsync(aplicacaoPublicId, codigo, operacao, cancellationToken);
+            if (!carga.IsSuccess)
+                return carga;
+
+            var p = carga.Value;
+            if (p.Fatia.Estado.Estado != EstadoDaFatia.EmRevisao || !p.Fatia.Estado.EmCorrecao)
+                return Result<DecisaoPreparada>.Falha(DecisaoErros.SemMrFechada);
+
+            var mrs = p.Fatia.Detalhe?.Mrs ?? [];
+            bool Eh(MrDaGaveta m, string estado) => string.Equals(m.Estado, estado, StringComparison.OrdinalIgnoreCase);
+            var fechadas = mrs
+                .Where(m => Eh(m, "closed") && !mrs.Any(o => o.Repositorio == m.Repositorio && (Eh(o, "opened") || Eh(o, "merged"))))
+                .GroupBy(m => m.Repositorio)
+                .Select(g => g.OrderByDescending(m => m.Iid).First())
+                .Select(m => (Mr: m, Projeto: p.Aplicacao.Projetos.FirstOrDefault(x => x.Repositorio == m.Repositorio)))
+                .Where(x => x.Projeto is not null)
+                .Select(x => new MrFechadaDaFatia(x.Mr.Repositorio, x.Projeto!.Id, x.Mr.Iid))
+                .OrderBy(m => m.Repositorio)
+                .ToList();
+
+            if (fechadas.Count == 0)
+                return Result<DecisaoPreparada>.Falha(DecisaoErros.SemMrFechada);
+
+            return Result<DecisaoPreparada>.Sucesso(p with { MrsFechadas = fechadas });
+        }
+
+        // Papel (404/403), estado fresco do GitLab e Fatia existente; cada variante escolhe as MRs alvo.
+        private async Task<Result<DecisaoPreparada>> CarregarAsync(
+            Guid aplicacaoPublicId, string codigo, OperacaoAplicacao operacao, CancellationToken cancellationToken)
         {
             var id = await acesso.ResolverIdAsync(aplicacaoPublicId, cancellationToken);
             if (id is null)
@@ -84,20 +148,7 @@ namespace Esteira.Application.Fatias.Decisoes
             if (fatia is null)
                 return Result<DecisaoPreparada>.Falha(DecisaoErros.FatiaNaoEncontrada);
 
-            var abertas = fatia.Estado.Estado != EstadoDaFatia.EmRevisao
-                ? []
-                : (fatia.Detalhe?.Mrs ?? [])
-                    .Where(m => string.Equals(m.Estado, "opened", StringComparison.OrdinalIgnoreCase))
-                    .OrderBy(m => m.Iid)
-                    .Select(m => (Mr: m, Projeto: app.Projetos.FirstOrDefault(p => p.Repositorio == m.Repositorio)))
-                    .Where(x => x.Projeto is not null)
-                    .Select(x => new MrAbertaDaFatia(x.Mr.Repositorio, x.Projeto!.Id, x.Mr.Iid, x.Mr.StatusPipeline))
-                    .ToList();
-
-            if (abertas.Count == 0)
-                return Result<DecisaoPreparada>.Falha(DecisaoErros.SemMrAberta);
-
-            return Result<DecisaoPreparada>.Sucesso(new DecisaoPreparada(id.Value, usuario.Id, app, fatia, abertas));
+            return Result<DecisaoPreparada>.Sucesso(new DecisaoPreparada(id.Value, usuario.Id, app, fatia, []));
         }
     }
 }
