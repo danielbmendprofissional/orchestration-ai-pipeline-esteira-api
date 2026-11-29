@@ -113,6 +113,7 @@ namespace Esteira.Application.Fatias.Decisoes
                 TipoAcaoBot.AbrirReview => await ExecutarAbrirReviewAsync(acao, cancellationToken),
                 TipoAcaoBot.Aprovar => await ExecutarAprovarAsync(acao, cancellationToken),
                 TipoAcaoBot.Reprovar => await ExecutarReprovarAsync(acao, cancellationToken),
+                TipoAcaoBot.Reabrir => await ExecutarReabrirAsync(acao, cancellationToken),
                 _ => ResultadoDaExecucao.NaoImplementada
             };
         }
@@ -247,9 +248,14 @@ namespace Esteira.Application.Fatias.Decisoes
             return await conclusao.ConfirmarAsync(acao, ct);
         }
 
-        // Capacidade de reabrir a MR (spec P2b, linha 25): nenhuma rota, botão nem TipoAcaoBot a pede, então não passa
-        // pelo despacho de ExecutarAsync. Já aberta confirma sem chamar o GitLab; só closed é reaberta.
-        public async Task<ResultadoDaExecucao> ReabrirMergeRequestAsync(AcaoBotEntity acao, CancellationToken ct = default)
+        // reabrir (P2c, critérios 6, 7 e 16): reabre a MR closed e, só quando ela foi de fato reaberta, comenta com o nome
+        // do humano neutralizado. O comentário é melhor-esforço: se falhar, só o código vai para o log e a Ação confirma.
+        private Task<ResultadoDaExecucao> ExecutarReabrirAsync(AcaoBotEntity acao, CancellationToken ct)
+            => ReabrirMergeRequestAsync(acao, ct, comentarDepoisDeReabrir: true);
+
+        // Reabre a MR da Ação. Já aberta confirma sem chamar o GitLab; só closed é reaberta; merged falha.
+        public async Task<ResultadoDaExecucao> ReabrirMergeRequestAsync(
+            AcaoBotEntity acao, CancellationToken ct = default, bool comentarDepoisDeReabrir = false)
         {
             var doGitLab = await contexto.ResolverAsync(acao, ct);
             if (doGitLab is null)
@@ -270,6 +276,14 @@ namespace Esteira.Application.Fatias.Decisoes
                 return await TratarErroAsync(acao, reaberta.Errors[0], ct);
             if (!EstaAberta(reaberta.Value.Estado))
                 return await conclusao.FalharAsync(acao, CodigoMrNaoEstaFechada, ct);
+
+            if (comentarDepoisDeReabrir)
+            {
+                var erroDoComentario = await ComentarSeAusenteAsync(acao, doGitLab, ct);
+                if (erroDoComentario is not null)
+                    log.LogWarning("Ação {Acao}: comentário não postado depois de reabrir ({Codigo}); a reabertura já vale.",
+                        acao.PublicId, erroDoComentario.Code);
+            }
 
             return await conclusao.ConfirmarAsync(acao, ct);
         }
@@ -310,9 +324,12 @@ namespace Esteira.Application.Fatias.Decisoes
 
             // O marcador abre o corpo (idempotência); no Reprovar o texto entra citado, linha a linha, para que uma
             // linha como `/merge` não vire ação rápida do GitLab executada como o bot. O nome também é neutralizado.
-            return acao.Tipo == TipoAcaoBot.Reprovar
-                ? marcador + "\n" + CitacaoDoHumano.Citar(nome, acao.Comentario ?? string.Empty)
-                : marcador + "\n> Aprovado por " + SemQuebras(nome) + ".";
+            return acao.Tipo switch
+            {
+                TipoAcaoBot.Reprovar => marcador + "\n" + CitacaoDoHumano.Citar(nome, acao.Comentario ?? string.Empty),
+                TipoAcaoBot.Reabrir => marcador + "\n> Reaberta por " + SemQuebras(nome) + ".",
+                _ => marcador + "\n> Aprovado por " + SemQuebras(nome) + "."
+            };
         }
 
         private static string SemQuebras(string valor)
