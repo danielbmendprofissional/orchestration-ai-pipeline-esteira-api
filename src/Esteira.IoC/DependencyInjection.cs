@@ -54,6 +54,9 @@ namespace Esteira.IoC
             services.AddScoped<Esteira.Application.Analises.IExcecoesVigentesQuery, Esteira.Data.Excecoes.ExcecoesVigentesQuery>();
             services.AddScoped<Esteira.Application.Excecoes.IReavaliacaoRepositorio, Esteira.Data.Excecoes.ReavaliacaoRepositorio>();
             services.AddScoped<Esteira.Application.Excecoes.IReavaliadorDeEtapas, Esteira.Application.Excecoes.ReavaliarEtapasHandler>();
+            // E2b.3: pedir, decidir e consultar Excecoes (rotas sob Features:E2b).
+            services.AddScoped<Esteira.Application.Excecoes.IExcecaoRepositorio, Esteira.Data.Excecoes.ExcecaoRepositorio>();
+            services.AddScoped<Esteira.Application.Excecoes.IExcecaoQuery, Esteira.Data.Excecoes.ExcecaoQuery>();
             // E2.2: `esteira-gate` (rota, avaliacao pela Politica, bloqueio da Etapa).
             services.AddScoped<Esteira.Application.Analises.IAnaliseRepositorio, Esteira.Data.Analises.AnaliseRepositorio>();
             services.AddScoped<Esteira.Application.Analises.Gate.IGateDaPipeline, Esteira.Application.Analises.Gate.AvaliarGateHandler>();

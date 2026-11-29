@@ -39,7 +39,10 @@ namespace Esteira.Application.Aplicacoes
                 PodeEditarCadastro: acesso.Pode(OperacaoAplicacao.EditarCadastro),
                 PodeEditarPolitica: acesso.Pode(OperacaoAplicacao.EditarPolitica),
                 PodeGerenciarPapeis: acesso.Pode(OperacaoAplicacao.GerenciarPapeis),
-                PodeEditarTetoCusto: acesso.Pode(OperacaoAplicacao.EditarTetoCusto)));
+                PodeEditarTetoCusto: acesso.Pode(OperacaoAplicacao.EditarTetoCusto),
+                PodePedirExcecao: acesso.Pode(OperacaoAplicacao.PedirExcecao),
+                PodeDecidirExcecao: acesso.Pode(OperacaoAplicacao.DecidirExcecao),
+                PodeAceitarExcecaoEmLote: acesso.Pode(OperacaoAplicacao.AceitarExcecaoEmLote)));
         }
 
         public bool PodeCriar() => usuario.EhMor;

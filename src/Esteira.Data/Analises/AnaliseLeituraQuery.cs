@@ -5,13 +5,38 @@ using Esteira.Data.Common.Persistence;
 using Esteira.Domain.Analises;
 using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Entregas;
+using Esteira.Domain.Excecoes;
 using Microsoft.EntityFrameworkCore;
 
 namespace Esteira.Data.Analises
 {
     // Leitura das Análises e Achados (EsteiraReadContext, sem tracking). Texto de terceiro sai como veio, sem log.
-    public sealed class AnaliseLeituraQuery(EsteiraReadContext contexto) : IAnaliseLeituraQuery
+    public sealed class AnaliseLeituraQuery(EsteiraReadContext contexto, TimeProvider? relogio = null) : IAnaliseLeituraQuery
     {
+        // E2b: ChaveDoTipo -> Exceção vigente (ativa, ValidaAte >= hoje UTC, Ambiente da Análise) da Aplicação da Análise.
+        // Havendo mais de uma do mesmo tipo (renovação em curso), vale a de maior validade.
+        private async Task<Dictionary<string, Guid>> CobertasDaAnaliseAsync(long analiseId, CancellationToken cancellationToken)
+        {
+            var origem = await (
+                from an in contexto.Set<AnaliseEntity>()
+                join f in contexto.Set<FluxoEntity>() on an.FluxoId equals f.Id
+                join e in contexto.Set<EntregaEntity>() on f.EntregaId equals e.Id
+                where an.Id == analiseId
+                select new { an.Ambiente, e.AplicacaoId })
+                .FirstOrDefaultAsync(cancellationToken);
+            if (origem is null)
+                return [];
+
+            var hoje = DateOnly.FromDateTime((relogio ?? TimeProvider.System).GetUtcNow().UtcDateTime);
+            var vigentes = await contexto.Set<ExcecaoEntity>()
+                .Where(x => x.AplicacaoId == origem.AplicacaoId && x.Estado == EstadoExcecao.Ativa && x.ValidaAte >= hoje)
+                .ToListAsync(cancellationToken);
+            return vigentes
+                .Where(x => x.Vigente(hoje, origem.Ambiente))
+                .GroupBy(x => x.ChaveDoTipo)
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.ValidaAte).ThenByDescending(x => x.Id).First().PublicId);
+        }
+
         public async Task<FluxoLocalizado?> LocalizarFluxoAsync(Guid entregaPublicId, Guid fluxoPublicId, CancellationToken cancellationToken = default)
         {
             var achado = await (
@@ -86,7 +111,10 @@ namespace Esteira.Data.Analises
                     .ThenBy(a => a.Id)
                     .Skip((int)pular).Take(paginacao.TamanhoPagina)
                     .ToListAsync(cancellationToken);
-                itens = lidos.Select(a => new AchadoDto(EnumKebab.Texto(a.Severidade), a.Titulo, a.RegraId, a.Arquivo, a.Linha, a.Descricao)).ToList();
+                var cobertas = await CobertasDaAnaliseAsync(analiseId, cancellationToken);
+                itens = lidos.Select(a => new AchadoDto(
+                    EnumKebab.Texto(a.Severidade), a.Titulo, a.RegraId, a.Arquivo, a.Linha, a.Descricao,
+                    a.ChaveDoTipo, cobertas.ContainsKey(a.ChaveDoTipo), cobertas.TryGetValue(a.ChaveDoTipo, out var excecao) ? excecao : null)).ToList();
             }
 
             return new PaginaDto<AchadoDto> { Itens = itens, Pagina = paginacao.Pagina, TamanhoPagina = paginacao.TamanhoPagina, Total = total };

@@ -15,6 +15,9 @@ namespace Esteira.Application.Aplicacoes
             OperacaoAplicacao.AbrirReview => Papeis.Contains(PapelAplicacao.Membro) || Papeis.Contains(PapelAplicacao.AprovadorTecnico),
             OperacaoAplicacao.DecidirFatia => Papeis.Contains(PapelAplicacao.AprovadorTecnico),
             OperacaoAplicacao.AbrirEntrega => Papeis.Contains(PapelAplicacao.Membro),
+            OperacaoAplicacao.PedirExcecao => TemPapel,
+            OperacaoAplicacao.DecidirExcecao => Papeis.Contains(PapelAplicacao.AprovadorTecnico),
+            OperacaoAplicacao.AceitarExcecaoEmLote => Papeis.Contains(PapelAplicacao.Publicador),
             _ => false
         };
     }
