@@ -25,6 +25,10 @@ namespace Esteira.Application.Aplicacoes
         // Aprovador técnico ou MOR (E2b): aprovar, reprovar e revogar Exceção.
         DecidirExcecao,
         // Publicador ou MOR (E2b): aceitar em lote os Achados bloqueantes de uma Etapa.
-        AceitarExcecaoEmLote
+        AceitarExcecaoEmLote,
+        // Aprovador técnico ou MOR (E3): aprovar ou reprovar o qa e o hml de um Fluxo.
+        AprovarEtapa,
+        // Publicador ou MOR (E3): confirmar a produção.
+        ConfirmarProducao
     }
 }
