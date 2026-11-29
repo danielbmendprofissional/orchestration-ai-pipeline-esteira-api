@@ -20,6 +20,8 @@ namespace Esteira.Application.Aplicacoes.Commands.Criar
             RuleFor(x => x.Nome).NotEmpty().WithErrorCode("aplicacao.nome-obrigatorio").WithMessage("Informe o nome da Aplicação.");
             RuleFor(x => x.Sigla).NotEmpty().WithErrorCode("aplicacao.sigla-obrigatoria").WithMessage("Informe a sigla da Aplicação.");
             RuleFor(x => x.GrupoGitLab).NotEmpty().WithErrorCode("aplicacao.grupo-obrigatorio").WithMessage("Informe o grupo do GitLab.");
+            RuleFor(x => x.GrupoGitLab).MaximumLength(AplicacaoEntity.MaxGrupoGitLabCaminho).WithErrorCode("aplicacao.grupo-grande")
+                .WithMessage($"O grupo do GitLab aceita até {AplicacaoEntity.MaxGrupoGitLabCaminho} caracteres.");
         }
     }
 

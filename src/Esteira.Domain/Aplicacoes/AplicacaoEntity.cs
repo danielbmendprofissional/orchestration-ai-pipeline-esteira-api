@@ -17,6 +17,11 @@ namespace Esteira.Domain.Aplicacoes
         public long? WorkspaceGitLabId { get; private set; }
         public string? WorkspaceGitLabCaminho { get; private set; }
 
+        // A1b: limites de tamanho (também HasMaxLength nas colunas).
+        public const int MaxNome = 120;
+        public const int MaxSigla = 20;
+        public const int MaxGrupoGitLabCaminho = 255;
+
         // X3: teto de custo por execução de agente do CI, em US$. Nulo = usa o padrão da Esteira.
         public const decimal TetoCustoMinimoUsd = 0.10m;
         public const decimal TetoCustoMaximoUsd = 50.00m;
@@ -90,6 +95,10 @@ namespace Esteira.Domain.Aplicacoes
                 return new Erro("aplicacao.nome-obrigatorio", "Informe o nome da Aplicação.", TipoErro.Validation);
             if (string.IsNullOrWhiteSpace(sigla))
                 return new Erro("aplicacao.sigla-obrigatoria", "Informe a sigla da Aplicação.", TipoErro.Validation);
+            if (nome.Trim().Length > MaxNome)
+                return new Erro("aplicacao.nome-grande", $"O nome da Aplicação aceita até {MaxNome} caracteres.", TipoErro.Validation);
+            if (NormalizarSigla(sigla).Length > MaxSigla)
+                return new Erro("aplicacao.sigla-grande", $"A sigla da Aplicação aceita até {MaxSigla} caracteres.", TipoErro.Validation);
             return null;
         }
     }

@@ -250,21 +250,24 @@ namespace Esteira.Data.Common.Persistence.Migracoes
 
                     b.Property<string>("GrupoGitLabCaminho")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
 
                     b.Property<long>("GrupoGitLabId")
                         .HasColumnType("bigint");
 
                     b.Property<string>("Nome")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
 
                     b.Property<Guid>("PublicId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("Sigla")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
 
                     b.Property<decimal?>("TetoCustoAgentesUsd")
                         .HasColumnType("numeric(6,2)");
@@ -351,7 +354,8 @@ namespace Esteira.Data.Common.Persistence.Migracoes
 
                     b.Property<string>("Nome")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<int>("Ordem")
                         .HasColumnType("integer");
@@ -393,7 +397,8 @@ namespace Esteira.Data.Common.Persistence.Migracoes
 
                     b.Property<string>("Usuario")
                         .IsRequired()
-                        .HasColumnType("text");
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.HasKey("Id");
 

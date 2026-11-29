@@ -1,4 +1,5 @@
 using Esteira.Api.Erros;
+using Esteira.Api.Entrada;
 using Esteira.Api.Features;
 using Esteira.Application.Aplicacoes;
 using Esteira.Application.Aplicacoes.Commands.AlterarAmbiente;
@@ -16,6 +17,7 @@ namespace Esteira.Api.Controllers
     // Campos de corpo anuláveis de propósito: a ausência cai nos validators (code estável), não no 400 genérico do ModelState.
     [ApiController]
     [FeatureFlag("A1")]
+    [LimiteDeCorpo]
     [Route("api/v1/projetos")]
     public class ProjetosController(IMediator mediator) : ControllerBase
     {

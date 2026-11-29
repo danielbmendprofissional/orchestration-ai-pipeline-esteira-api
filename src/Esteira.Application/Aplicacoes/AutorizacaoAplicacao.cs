@@ -46,5 +46,8 @@ namespace Esteira.Application.Aplicacoes
         }
 
         public bool PodeCriar() => usuario.EhMor;
+
+        public Task<bool> TemAlgumPapelAsync(CancellationToken cancellationToken = default)
+            => query.TemAlgumPapelAsync(usuario.Id, cancellationToken);
     }
 }

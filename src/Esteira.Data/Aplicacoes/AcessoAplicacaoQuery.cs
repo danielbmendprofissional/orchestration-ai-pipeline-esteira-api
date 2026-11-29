@@ -23,6 +23,9 @@ namespace Esteira.Data.Aplicacoes
                 .Select(a => (Guid?)a.PublicId)
                 .FirstOrDefaultAsync(cancellationToken);
 
+        public async Task<bool> TemAlgumPapelAsync(string sub, CancellationToken cancellationToken = default)
+            => await contexto.Set<PapelAplicacaoEntity>().AnyAsync(p => p.Usuario == sub, cancellationToken);
+
         public async Task<IReadOnlyList<PapelAplicacao>> PapeisAsync(long aplicacaoId, string sub, CancellationToken cancellationToken = default)
             => await contexto.Set<PapelAplicacaoEntity>()
                 .Where(p => p.AplicacaoId == aplicacaoId && p.Usuario == sub)
