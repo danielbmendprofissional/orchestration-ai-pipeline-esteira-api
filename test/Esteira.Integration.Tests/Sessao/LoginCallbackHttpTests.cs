@@ -211,6 +211,20 @@ namespace Esteira.Integration.Tests.Sessao
             resposta.Headers.Location!.OriginalString.Should().Be("/");
         }
 
+        // Critério 6 da B4: o returnUrl que só vira "//host" depois de decodificado também cai na raiz.
+        [Fact]
+        [Trait("Fatia", "B4")]
+        public async Task ReturnUrl_com_barra_dupla_codificada_vira_a_raiz_depois_do_login()
+        {
+            var login = await IniciarLoginAsync("/%2f%2fevil.com");
+            ProgramarTrocaBemSucedida(login.Nonce);
+
+            var resposta = await CallbackAsync($"?code=c&state={login.State}", login);
+
+            resposta.StatusCode.Should().Be(HttpStatusCode.Redirect);
+            resposta.Headers.Location!.OriginalString.Should().Be("/");
+        }
+
         [Fact]
         public async Task Login_amarra_o_state_ao_navegador_com_um_cookie_curto_HttpOnly_Lax()
         {
