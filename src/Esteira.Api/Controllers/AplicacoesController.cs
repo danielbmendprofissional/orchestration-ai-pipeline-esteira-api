@@ -1,4 +1,5 @@
 using Esteira.Api.Erros;
+using Esteira.Api.Entrada;
 using Esteira.Api.Features;
 using Esteira.Api.Paginacao;
 using Esteira.Application.Aplicacoes;
@@ -24,6 +25,7 @@ namespace Esteira.Api.Controllers
     // Campos de corpo são anuláveis de propósito: a ausência cai nos validators (code estável), não no 400 genérico do ModelState.
     [ApiController]
     [FeatureFlag("A1")]
+    [LimiteDeCorpo]
     [Route("api/v1/aplicacoes")]
     public class AplicacoesController(IMediator mediator) : ControllerBase
     {
