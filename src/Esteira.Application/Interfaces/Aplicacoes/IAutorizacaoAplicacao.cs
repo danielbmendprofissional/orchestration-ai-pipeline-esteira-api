@@ -14,5 +14,8 @@ namespace Esteira.Application.Interfaces.Aplicacoes
 
         // Criar Aplicação não depende de uma Aplicação existente: só o MOR.
         bool PodeCriar();
+
+        // A pessoa tem papel em ao menos uma Aplicação (A1b: menu "Aplicações" por papel).
+        Task<bool> TemAlgumPapelAsync(CancellationToken cancellationToken = default);
     }
 }

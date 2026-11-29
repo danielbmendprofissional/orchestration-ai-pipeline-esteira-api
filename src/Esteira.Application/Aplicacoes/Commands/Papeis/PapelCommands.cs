@@ -22,6 +22,8 @@ namespace Esteira.Application.Aplicacoes.Commands.Papeis
         public VincularPapelValidator()
         {
             RuleFor(x => x.Usuario).NotEmpty().WithErrorCode("papel.usuario-obrigatorio").WithMessage("Informe a pessoa.");
+            RuleFor(x => x.Usuario).MaximumLength(PapelAplicacaoEntity.MaxUsuario).WithErrorCode("papel.usuario-grande")
+                .WithMessage($"O usuário aceita até {PapelAplicacaoEntity.MaxUsuario} caracteres.");
             RuleFor(x => x.Papel)
                 .Must(p => EnumKebab.TentarLer<PapelAplicacao>(p, out _))
                 .WithErrorCode("papel.papel-invalido")
