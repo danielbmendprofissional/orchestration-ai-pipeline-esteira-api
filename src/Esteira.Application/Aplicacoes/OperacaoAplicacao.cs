@@ -29,6 +29,8 @@ namespace Esteira.Application.Aplicacoes
         // Aprovador técnico ou MOR (E3): aprovar ou reprovar o qa e o hml de um Fluxo.
         AprovarEtapa,
         // Publicador ou MOR (E3): confirmar a produção.
-        ConfirmarProducao
+        ConfirmarProducao,
+        // Publicador ou MOR (E3): usar o Atalho (pular qa e hml de um Fluxo).
+        UsarAtalho
     }
 }

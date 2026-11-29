@@ -20,6 +20,7 @@ namespace Esteira.Application.Aplicacoes
             OperacaoAplicacao.AceitarExcecaoEmLote => Papeis.Contains(PapelAplicacao.Publicador),
             OperacaoAplicacao.AprovarEtapa => Papeis.Contains(PapelAplicacao.AprovadorTecnico),
             OperacaoAplicacao.ConfirmarProducao => Papeis.Contains(PapelAplicacao.Publicador),
+            OperacaoAplicacao.UsarAtalho => Papeis.Contains(PapelAplicacao.Publicador),
             _ => false
         };
     }

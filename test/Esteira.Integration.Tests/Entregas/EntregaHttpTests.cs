@@ -143,7 +143,8 @@ namespace Esteira.Integration.Tests.Entregas
             schemas["EntregaDto"]!["properties"]!.AsObject().Select(p => p.Key)
                 .Should().BeEquivalentTo(["id", "aplicacao", "abertaPor", "abertaEm", "estado", "vezDe", "fluxos"]);
             schemas["EtapaDto"]!["properties"]!.AsObject().Select(p => p.Key)
-                .Should().BeEquivalentTo(["etapa", "estado", "codigoFalha", "pulada", "pipelineUrl", "atualizadaEm"]);
+                .Should().BeEquivalentTo(["etapa", "estado", "codigoFalha", "pulada", "pipelineUrl", "atualizadaEm",
+                    "decididaPor", "decididaEm", "motivoDaDecisao", "autoaprovacao", "confirmadaEm"]);
         }
     }
 }

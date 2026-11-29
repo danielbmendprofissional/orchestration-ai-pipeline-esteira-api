@@ -1,7 +1,9 @@
 using System.Text;
 using Esteira.Application.Aplicacoes;
 using Esteira.Application.Common.Extensions;
+using Esteira.Application.Entregas.Aprovacoes;
 using Esteira.Application.Interfaces.Aplicacoes;
+using Esteira.Application.Interfaces.Usuario;
 using Esteira.Domain.Common.Resultados;
 using Esteira.Domain.Entregas;
 using MediatR;
@@ -39,17 +41,24 @@ namespace Esteira.Application.Entregas.Queries.Obter
 
     public sealed record PuladaDto(string? Por, string? Motivo);
 
-    public sealed record EtapaDto(string Etapa, string Estado, string? CodigoFalha, PuladaDto? Pulada, string? PipelineUrl, DateTime AtualizadaEm);
+    // E3: decisão da Etapa (nulos sem decisão; sem flag).
+    public sealed record EtapaDto(
+        string Etapa, string Estado, string? CodigoFalha, PuladaDto? Pulada, string? PipelineUrl, DateTime AtualizadaEm,
+        string? DecididaPor, DateTime? DecididaEm, string? MotivoDaDecisao, bool Autoaprovacao, DateTime? ConfirmadaEm);
 
     public sealed record FluxoDaEntregaDto(
-        Guid Id, IdNomeDto Projeto, string TipoMudanca, string? Sha, IReadOnlyList<FatiaDaEntregaDto> Fatias, IReadOnlyList<EtapaDto> Etapas);
+        Guid Id, IdNomeDto Projeto, string TipoMudanca, string? Sha, IReadOnlyList<FatiaDaEntregaDto> Fatias, IReadOnlyList<EtapaDto> Etapas,
+        PermissoesDoFluxoDto Permissoes);
 
     public sealed record EntregaDto(
         Guid Id, IdNomeDto Aplicacao, NomeDto AbertaPor, DateTime AbertaEm, string Estado, string? VezDe, IReadOnlyList<FluxoDaEntregaDto> Fluxos);
 
     public sealed record ObterEntregaQuery(Guid Id) : IRequest<Result<EntregaDto>>;
 
-    public sealed class ObterEntregaHandler(IEntregaQuery query, IAutorizacaoAplicacao autorizacao, IUrlDoGitLab gitlab)
+    // `pessoas`/`usuario`/`opcoes` ausentes: sem permissões de ação (tudo false).
+    public sealed class ObterEntregaHandler(
+        IEntregaQuery query, IAutorizacaoAplicacao autorizacao, IUrlDoGitLab gitlab,
+        IPessoaRepositorio? pessoas = null, IUsuarioAtual? usuario = null, IOpcoesDeAprovacao? opcoes = null)
         : IRequestHandler<ObterEntregaQuery, Result<EntregaDto>>
     {
         public async Task<Result<EntregaDto>> Handle(ObterEntregaQuery request, CancellationToken cancellationToken)
@@ -66,6 +75,11 @@ namespace Esteira.Application.Entregas.Queries.Obter
             var estado = entrega.Estado;
             var projetos = leitura.Projetos.ToDictionary(p => p.Id);
 
+            var e3 = opcoes?.E3Ligada ?? false;
+            var abriu = false;
+            if (e3 && pessoas is not null && usuario is not null)
+                abriu = (await pessoas.ObterPorSubAsync(usuario.Id, cancellationToken))?.Id == entrega.AbertaPorPessoaId;
+
             var fluxos = entrega.Fluxos.Select(f =>
             {
                 var projeto = projetos.GetValueOrDefault(f.ProjetoId);
@@ -81,7 +95,13 @@ namespace Esteira.Application.Entregas.Queries.Obter
                         e.CodigoFalha,
                         e.Estado == EstadoEtapa.Pulada ? new PuladaDto(e.PuladaPor, e.PuladaMotivo) : null,
                         MontarUrl(projeto?.Caminho, e.PipelineGitLabId),
-                        e.AtualizadaEm)).ToList());
+                        e.AtualizadaEm,
+                        e.DecididaPorNome,
+                        e.DecididaEm,
+                        e.MotivoDaDecisao,
+                        e.Autoaprovacao,
+                        e.ConfirmadaEm)).ToList(),
+                    PermissoesDoFluxo.Calcular(f, acesso, abriu, e3));
             }).ToList();
 
             return Result<EntregaDto>.Sucesso(new EntregaDto(
