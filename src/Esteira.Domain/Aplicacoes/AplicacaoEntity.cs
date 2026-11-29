@@ -95,6 +95,10 @@ namespace Esteira.Domain.Aplicacoes
                 return new Erro("aplicacao.nome-obrigatorio", "Informe o nome da Aplicação.", TipoErro.Validation);
             if (string.IsNullOrWhiteSpace(sigla))
                 return new Erro("aplicacao.sigla-obrigatoria", "Informe a sigla da Aplicação.", TipoErro.Validation);
+            if (nome.Trim().Length > MaxNome)
+                return new Erro("aplicacao.nome-grande", $"O nome da Aplicação aceita até {MaxNome} caracteres.", TipoErro.Validation);
+            if (NormalizarSigla(sigla).Length > MaxSigla)
+                return new Erro("aplicacao.sigla-grande", $"A sigla da Aplicação aceita até {MaxSigla} caracteres.", TipoErro.Validation);
             return null;
         }
     }
