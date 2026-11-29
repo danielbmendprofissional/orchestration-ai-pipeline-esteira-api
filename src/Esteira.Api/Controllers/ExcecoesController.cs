@@ -45,6 +45,23 @@ namespace Esteira.Api.Controllers
                 : new ObjectResult(resultado);
         }
 
+        public sealed record ExcecaoEmLoteRequest(string? OrdenadoPor, string? Motivo, string? ValidaAte);
+
+        // Lote: só Publicador da Aplicação ou MOR. `etapa` = qa, hml ou prd. Nada é criado em nenhum erro.
+        [HttpPost("~/api/v1/entregas/{entregaId:guid}/fluxos/{fluxoId:guid}/etapas/{etapa}/excecoes-em-lote")]
+        [ProducesResponseType<ResultadoDoLote>(StatusCodes.Status200OK)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status422UnprocessableEntity)]
+        public async Task<Result<ResultadoDoLote>> AceitarEmLote(
+            Guid entregaId, Guid fluxoId, string etapa, [FromBody] ExcecaoEmLoteRequest corpo, CancellationToken cancellationToken)
+        {
+            DateOnly? validaAte = DateOnly.TryParseExact(corpo.ValidaAte, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var data) ? data : null;
+            return await mediator.Send(new AceitarExcecaoEmLoteCommand(entregaId, fluxoId, etapa, corpo.OrdenadoPor, corpo.Motivo, validaAte), cancellationToken);
+        }
+
         [HttpGet]
         [ProducesResponseType<IReadOnlyList<ExcecaoDto>>(StatusCodes.Status200OK)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status400BadRequest)]

@@ -21,6 +21,11 @@ namespace Esteira.Domain.Excecoes
         TipoExcecao Tipo, IReadOnlyList<AmbienteDeploy> Ambientes, DateOnly ValidaAte, string Motivo,
         long? RenovaId, long? EntregaId, long? FluxoId);
 
+    // Uma Exceção do lote: o Achado vem da última pipeline do Ambiente; `Ambiente` é o da Etapa; o motivo e `OrdenadaPor` são da ordem.
+    public sealed record NovoLoteDeExcecao(
+        long AplicacaoId, string ChaveDoTipo, string AchadoTitulo, string AchadoFonte, string? AchadoRegraId, SeveridadeAchado AchadoSeveridade,
+        AmbienteDeploy Ambiente, DateOnly ValidaAte, string Motivo, string OrdenadaPor, long? EntregaId, long? FluxoId);
+
     // Exceção (E2b, spec 04-excecoes.md): cobre um tipo de Achado numa Aplicação, nos Ambientes marcados, até ValidaAte.
     // Vencida não é estado: deriva de ValidaAte na leitura. Texto de terceiro/pessoa nunca é interpretado nem logado.
     public sealed class ExcecaoEntity : EntityBase
@@ -110,6 +115,42 @@ namespace Esteira.Domain.Excecoes
             };
             e._ambientes.AddRange(novo.Ambientes);
             return Result<ExcecaoEntity>.Sucesso(e);
+        }
+
+        // Forma da ordem do lote (antes de qualquer leitura): ordenadoPor 1–200, motivo 20–2000, validade entre amanhã e 90 dias.
+        public static Result ValidarOrdemDeLote(string? ordenadoPor, string? motivo, DateOnly? validaAte, DateTime em)
+        {
+            if (string.IsNullOrWhiteSpace(ordenadoPor) || ordenadoPor.Length > MaxOrdenadaPor)
+                return Result.Falha(new Erro("excecao.corpo-invalido", "Informe quem ordenou, com 1 a 200 caracteres.", TipoErro.Validation));
+            if (string.IsNullOrWhiteSpace(motivo) || motivo.Length is < MinMotivo or > MaxMotivo)
+                return Result.Falha(new Erro("excecao.corpo-invalido", "O motivo deve ter de 20 a 2000 caracteres.", TipoErro.Validation));
+            var hoje = DateOnly.FromDateTime(em);
+            if (validaAte is null || validaAte <= hoje || validaAte > hoje.AddDays(PrazoMaximoRiscoAceito))
+                return Result.Falha(new Erro("excecao.corpo-invalido", $"A validade do lote deve ser entre amanhã e {PrazoMaximoRiscoAceito} dias.", TipoErro.Validation));
+            return Result.Sucesso();
+        }
+
+        // Exceção do lote: já nasce `ativa` (risco-aceito, um Ambiente), decidida por quem aceitou o lote. Não é autoaprovação.
+        public static Result<ExcecaoEntity> DoLote(NovoLoteDeExcecao novo, PessoaDaExcecao pessoa, DateTime em)
+        {
+            Guard.AgainstNull(novo, nameof(novo));
+            Guard.AgainstNull(pessoa, nameof(pessoa));
+
+            var ordem = ValidarOrdemDeLote(novo.OrdenadaPor, novo.Motivo, novo.ValidaAte, em);
+            if (!ordem.IsSuccess)
+                return Result<ExcecaoEntity>.Falha(ordem.Errors.ToArray());
+
+            var criada = Pedir(new NovoPedidoDeExcecao(
+                novo.AplicacaoId, novo.ChaveDoTipo, novo.AchadoTitulo, novo.AchadoFonte, novo.AchadoRegraId, novo.AchadoSeveridade,
+                TipoExcecao.RiscoAceito, [novo.Ambiente], novo.ValidaAte, novo.Motivo, null, novo.EntregaId, novo.FluxoId), pessoa, em);
+            if (!criada.IsSuccess)
+                return criada;
+
+            var e = criada.Value;
+            e.Origem = OrigemExcecao.Lote;
+            e.OrdenadaPor = novo.OrdenadaPor;
+            e.Decidir(EstadoExcecao.Ativa, pessoa, null, em);
+            return criada;
         }
 
         // pendente -> ativa. Quem pediu só aprova a própria sendo MOR, com motivo (autoaprovação).

@@ -16,6 +16,11 @@ namespace Esteira.Application.Excecoes
         public static readonly Erro AchadoDesconhecido = new("excecao.achado-desconhecido", "A Esteira não recebeu um Achado deste tipo para a Aplicação.", TipoErro.Failure);
         public static readonly Erro GrupoInvalido = new("excecao.grupo-invalido", "O grupo deve ser pendentes, ativas, vencendo, vencidas, encerradas ou todas.", TipoErro.Validation);
 
+        // Lote (E2b.4).
+        public static readonly Erro EtapaNaoBloqueada = new("excecao.etapa-nao-bloqueada", "A Etapa não está bloqueada.", TipoErro.Conflict);
+        public static readonly Erro LoteSemBloqueantes = new("excecao.lote-sem-bloqueantes", "Nenhum Achado da última pipeline excede a Política do Ambiente.", TipoErro.Failure);
+        public static readonly Erro LoteGrandeDemais = new("excecao.lote-grande-demais", "O lote tem mais de 200 tipos de Achado; trate parte deles por pedido.", TipoErro.Failure);
+
         // 422 (regra violada pelo conteúdo do corpo), a mesma família de achado-desconhecido.
         public static Erro CorpoInvalido(string mensagem) => new("excecao.corpo-invalido", mensagem, TipoErro.Failure);
     }
