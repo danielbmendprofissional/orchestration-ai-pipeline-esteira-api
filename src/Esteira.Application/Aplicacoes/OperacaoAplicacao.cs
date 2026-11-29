@@ -19,6 +19,12 @@ namespace Esteira.Application.Aplicacoes
         // Aprovador técnico ou MOR (P2): aprovar ou reprovar uma Fatia Em revisão.
         DecidirFatia,
         // Membro ou MOR (E1): abrir uma Entrega.
-        AbrirEntrega
+        AbrirEntrega,
+        // Papel qualquer ou MOR (E2b): pedir Exceção de um Achado.
+        PedirExcecao,
+        // Aprovador técnico ou MOR (E2b): aprovar, reprovar e revogar Exceção.
+        DecidirExcecao,
+        // Publicador ou MOR (E2b): aceitar em lote os Achados bloqueantes de uma Etapa.
+        AceitarExcecaoEmLote
     }
 }

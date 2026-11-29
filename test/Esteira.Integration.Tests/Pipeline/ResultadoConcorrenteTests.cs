@@ -10,6 +10,7 @@ using Esteira.Data.Analises;
 using Esteira.Data.Aplicacoes;
 using Esteira.Data.Common.Persistence;
 using Esteira.Data.Entregas;
+using Esteira.Data.Excecoes;
 using Esteira.Domain.Analises;
 using Esteira.Domain.Entregas;
 using Esteira.Application.Entregas.Pipeline;
@@ -88,7 +89,7 @@ namespace Esteira.Integration.Tests.Pipeline
             await using var leitura = ContextoDoCadastro.NovoLeitura(infra);
             var handler = new RegistrarResultadoHandler(
                 new ProjetoPorCaminhoQuery(leitura), new EntregaRepositorio(escrita), new ProjetoRepositorio(escrita), new AplicacaoRepositorio(escrita),
-                new AnaliseRepositorio(escrita), new SemExcecoesVigentesQuery(), new UnitOfWorkComBarreira(new UnitOfWork(escrita), barreira),
+                new AnaliseRepositorio(escrita), new ExcecoesVigentesQuery(leitura, TimeProvider.System), new UnitOfWorkComBarreira(new UnitOfWork(escrita), barreira),
                 TimeProvider.System, opcoes: new OpcoesLigadas());
             var achado = new GateAchadoCorpo("high", "XSS", "zap.xss", "a.cs", 1, "d");
             var corpo = new GateCorpo("fluxo", "qa", c.Entrega.PublicId.ToString(), c.Fluxo.PublicId.ToString(), CenarioDePipeline.Sha, c.Caminho,

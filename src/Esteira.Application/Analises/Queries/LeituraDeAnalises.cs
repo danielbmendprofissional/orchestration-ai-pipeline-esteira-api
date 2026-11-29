@@ -24,7 +24,11 @@ namespace Esteira.Application.Analises.Queries
     public sealed record AnalisesDaEtapaDto(DecisaoDaEtapaDto? Gate, IReadOnlyList<AnaliseDaEtapaDto> Analises);
 
     // Texto de terceiro: devolvido como texto puro.
-    public sealed record AchadoDto(string Severidade, string Titulo, string? RegraId, string? Arquivo, int? Linha, string? Descricao);
+    // E2b: `ChaveDoTipo` é o que o pedido de Exceção cita; `Coberto`/`ExcecaoId` marcam o Achado coberto por Exceção vigente do Ambiente
+    // (o Achado continua visível).
+    public sealed record AchadoDto(
+        string Severidade, string Titulo, string? RegraId, string? Arquivo, int? Linha, string? Descricao,
+        string ChaveDoTipo = "", bool Coberto = false, Guid? ExcecaoId = null);
 
     public sealed record FluxoLocalizado(long AplicacaoId, long FluxoId);
 

@@ -882,6 +882,135 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                     b.ToTable("WebhookProjeto", "esteira");
                 });
 
+            modelBuilder.Entity("Esteira.Domain.Excecoes.ExcecaoEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("AchadoFonte")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("AchadoRegraId")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("AchadoSeveridade")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("AchadoTitulo")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<long>("AplicacaoId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("Autoaprovacao")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("ChaveDoTipo")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<DateTime?>("DecididaEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DecididaPorNome")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("DecididaPorSub")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<long?>("EntregaId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<long?>("FluxoId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Motivo")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("MotivoDaDecisao")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("OrdenadaPor")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("Origem")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("PedidaEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PedidaPorNome")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("PedidaPorSub")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("PublicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long?>("RenovaId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateOnly>("ValidaAte")
+                        .HasColumnType("date");
+
+                    b.Property<string>("_ambientes")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("Ambientes");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PublicId")
+                        .IsUnique();
+
+                    b.HasIndex("RenovaId");
+
+                    b.HasIndex("AplicacaoId", "ChaveDoTipo")
+                        .IsUnique()
+                        .HasFilter("\"Estado\" = 'pendente'");
+
+                    b.HasIndex("AplicacaoId", "Estado");
+
+                    b.ToTable("Excecao", "esteira");
+                });
+
             modelBuilder.Entity("Esteira.Domain.Fatias.AcaoBotEntity", b =>
                 {
                     b.Property<long>("Id")
@@ -1297,6 +1426,20 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                         .HasForeignKey("ProjetoId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Esteira.Domain.Excecoes.ExcecaoEntity", b =>
+                {
+                    b.HasOne("Esteira.Domain.Aplicacoes.AplicacaoEntity", null)
+                        .WithMany()
+                        .HasForeignKey("AplicacaoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Esteira.Domain.Excecoes.ExcecaoEntity", null)
+                        .WithMany()
+                        .HasForeignKey("RenovaId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Esteira.Domain.Fatias.AcaoBotEntity", b =>
