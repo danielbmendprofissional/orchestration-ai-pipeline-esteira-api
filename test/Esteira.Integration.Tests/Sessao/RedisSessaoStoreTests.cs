@@ -95,21 +95,6 @@ namespace Esteira.Integration.Tests.Sessao
         }
 
         [Fact]
-        public async Task Revogar_todas_do_usuario_apaga_as_dele_e_o_indice_sem_tocar_nas_de_outro()
-        {
-            await _store.CriarAsync(Sessao("s1"), TimeSpan.FromSeconds(60));
-            await _store.CriarAsync(Sessao("s2"), TimeSpan.FromSeconds(60));
-            await _store.CriarAsync(Sessao("s3", sub: "user-2"), TimeSpan.FromSeconds(60));
-
-            await _store.RevogarTodasDoUsuarioAsync("user-1");
-
-            (await _store.ObterAsync("s1")).Should().BeNull();
-            (await _store.ObterAsync("s2")).Should().BeNull();
-            (await _store.ObterAsync("s3")).Should().NotBeNull();
-            (await _admin.GetDatabase().KeyExistsAsync($"{_prefixo}usuario:user-1:sessoes")).Should().BeFalse();
-        }
-
-        [Fact]
         public async Task Contexto_de_login_e_de_uso_unico_e_expira()
         {
             var contexto = new ContextoLogin("verifier", "nonce", "/entregas");
@@ -171,7 +156,6 @@ namespace Esteira.Integration.Tests.Sessao
             await _store.TentarTravarRefreshAsync("s1");
             await _store.AtualizarAsync(Sessao("s1", access: "x"), TimeSpan.FromSeconds(60));
             await _store.RevogarAsync("s1");
-            await _store.RevogarTodasDoUsuarioAsync("user-1");
 
             // O usuário da API só enxerga `esteira:*` (a ACL devolve NOPERM no resto, e nenhuma chamada acima falhou).
             var todas = _admin.GetServer(_admin.GetEndPoints()[0]).Keys(pattern: "*").Select(k => k.ToString());

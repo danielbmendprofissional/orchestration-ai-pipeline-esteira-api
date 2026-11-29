@@ -8,12 +8,14 @@ using Esteira.Integration.Tests.Http;
 using Esteira.Integration.Tests.Infraestrutura;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Esteira.Integration.Tests.Sessao
 {
     // Critérios 9–13 da B3: refresh com trava e reuse detection, e logout, contra o Redis real e o Keycloak falso.
     [Trait("Fatia", "B3")]
+    [Trait("Fatia", "B4")]
     public sealed class RefreshLogoutHttpTests : IClassFixture<ApiDeTeste>, IAsyncLifetime
     {
         private readonly ApiDeTeste _api;
@@ -112,10 +114,10 @@ namespace Esteira.Integration.Tests.Sessao
         }
 
         [Fact]
-        public async Task Refresh_com_invalid_grant_revoga_todas_as_sessoes_do_usuario_expira_o_cookie_e_responde_401()
+        public async Task Refresh_com_invalid_grant_revoga_so_a_sessao_do_cookie_expira_o_cookie_e_a_outra_sessao_da_pessoa_segue_renovando()
         {
-            var (id1, _) = await CriarSessaoAsync(sub: "user-reuso");
-            var (id2, _) = await CriarSessaoAsync(sub: "user-reuso");
+            var (id1, _) = await CriarSessaoAsync(sub: "user-reuso", refresh: "refresh-1");
+            var (id2, _) = await CriarSessaoAsync(sub: "user-reuso", refresh: "refresh-2");
             var (idOutro, _) = await CriarSessaoAsync(sub: "outro-usuario");
             _provedor.ResponderRenovacao = _ => Result<TokensOidc>.Falha(new Erro("auth.sessao-invalida", "recusado", TipoErro.Unauthorized));
 
@@ -125,20 +127,58 @@ namespace Esteira.Integration.Tests.Sessao
             (await CodeDoErroAsync(resposta)).Should().Be("auth.sessao-invalida");
             DeveExpirarOCookie(resposta);
             (await _sessoes.ObterAsync(id1)).Should().BeNull();
-            (await _sessoes.ObterAsync(id2)).Should().BeNull();
+            (await _sessoes.ObterAsync(id2)).Should().NotBeNull();
             (await _sessoes.ObterAsync(idOutro)).Should().NotBeNull();
+
+            ProgramarRenovacaoBemSucedida();
+            var segunda = await EnviarAsync(HttpMethod.Post, "/api/v1/auth/refresh", id2);
+
+            segunda.StatusCode.Should().Be(HttpStatusCode.NoContent);
+            (await _sessoes.ObterAsync(id2))!.RefreshToken.Should().Be("refresh-novo");
+        }
+
+        [Fact]
+        public async Task Refresh_com_trava_presa_por_outro_dono_responde_503_sem_chamar_o_Keycloak()
+        {
+            var (id, _) = await CriarSessaoAsync(sub: "user-trava", refresh: "refresh-trava");
+            (await _sessoes.TentarTravarRefreshAsync(id)).Should().NotBeNull();
+
+            // O dono "não larga": renova o TTL de 10 s da trava enquanto a chamada espera, senão ela expiraria junto com a espera.
+            var banco = _api.Services.GetRequiredService<StackExchange.Redis.IConnectionMultiplexer>().GetDatabase();
+            var chaveTrava = $"{_api.Services.GetRequiredService<IConfiguration>()["Redis:KeyPrefix"]}refresh:{id}";
+            using var parar = new CancellationTokenSource();
+            var renovador = Task.Run(async () =>
+            {
+                while (!parar.IsCancellationRequested)
+                {
+                    await banco.KeyExpireAsync(chaveTrava, TimeSpan.FromSeconds(10));
+                    await Task.Delay(500);
+                }
+            });
+
+            var resposta = await EnviarAsync(HttpMethod.Post, "/api/v1/auth/refresh", id);
+            await parar.CancelAsync();
+            await renovador;
+
+            resposta.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+            (await CodeDoErroAsync(resposta)).Should().Be("auth.provedor-indisponivel");
+            _provedor.Renovacoes.Should().NotContain("refresh-trava", "o Keycloak não é chamado com a trava presa");
+            CookiesDeSessao(resposta).Should().BeEmpty();
+            (await _sessoes.ObterAsync(id)).Should().NotBeNull();
         }
 
         [Fact]
         public async Task Refresh_com_Keycloak_indisponivel_devolve_o_erro_e_mantem_a_sessao_e_o_cookie()
         {
             var (id, tokens) = await CriarSessaoAsync(sub: "user-fora-do-ar", refresh: "refresh-fora");
-            _provedor.ResponderRenovacao = _ => Result<TokensOidc>.Falha(new Erro("auth.provedor-indisponivel", "fora do ar", TipoErro.Failure));
+            _provedor.ResponderRenovacao = _ => Result<TokensOidc>.Falha(new Erro("auth.provedor-indisponivel", "fora do ar", TipoErro.Unavailable));
 
             var resposta = await EnviarAsync(HttpMethod.Post, "/api/v1/auth/refresh", id);
 
-            resposta.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity, "TipoErro.Failure da ADR-0003");
+            resposta.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable, "TipoErro.Unavailable da ADR-0003");
             (await CodeDoErroAsync(resposta)).Should().Be("auth.provedor-indisponivel");
+            using (var corpo = JsonDocument.Parse(await resposta.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)))
+                corpo.RootElement.GetProperty("errors")[0].GetProperty("type").GetString().Should().Be("Unavailable");
             CookiesDeSessao(resposta).Should().BeEmpty();
             (await _sessoes.ObterAsync(id))!.RefreshToken.Should().Be(tokens.RefreshToken);
         }

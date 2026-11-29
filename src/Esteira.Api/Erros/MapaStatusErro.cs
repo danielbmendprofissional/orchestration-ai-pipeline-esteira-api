@@ -15,7 +15,8 @@ namespace Esteira.Api.Erros
             [TipoErro.NotFound] = StatusCodes.Status404NotFound,
             [TipoErro.Conflict] = StatusCodes.Status409Conflict,
             [TipoErro.Failure] = StatusCodes.Status422UnprocessableEntity,
-            [TipoErro.TooManyRequests] = StatusCodes.Status429TooManyRequests
+            [TipoErro.TooManyRequests] = StatusCodes.Status429TooManyRequests,
+            [TipoErro.Unavailable] = StatusCodes.Status503ServiceUnavailable
         };
 
         public static int De(TipoErro tipo) => Status.TryGetValue(tipo, out var status)

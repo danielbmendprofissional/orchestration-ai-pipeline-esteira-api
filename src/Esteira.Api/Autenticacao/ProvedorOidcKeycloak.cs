@@ -64,7 +64,7 @@ namespace Esteira.Api.Autenticacao
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {
                 log.LogError(ex, "Keycloak indisponível na chamada de token");
-                return Result<TokensOidc>.Falha(new Erro("auth.provedor-indisponivel", "Serviço de login indisponível. Tente de novo.", TipoErro.Failure));
+                return Result<TokensOidc>.Falha(new Erro("auth.provedor-indisponivel", "Serviço de login indisponível. Tente de novo.", TipoErro.Unavailable));
             }
 
             using (resposta)
@@ -96,7 +96,7 @@ namespace Esteira.Api.Autenticacao
             // recusa (5xx, invalid_client por configuração) não é culpa da sessão e não pode derrubá-la.
             return corpo.Contains("invalid_grant", StringComparison.Ordinal)
                 ? Result<TokensOidc>.Falha(new Erro("auth.sessao-invalida", "Sua sessão não é mais válida. Entre de novo.", TipoErro.Unauthorized))
-                : Result<TokensOidc>.Falha(new Erro("auth.provedor-indisponivel", "Serviço de login indisponível. Tente de novo.", TipoErro.Failure));
+                : Result<TokensOidc>.Falha(new Erro("auth.provedor-indisponivel", "Serviço de login indisponível. Tente de novo.", TipoErro.Unavailable));
         }
 
         private static string CampoError(string corpo)
