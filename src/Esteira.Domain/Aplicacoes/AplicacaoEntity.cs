@@ -17,6 +17,11 @@ namespace Esteira.Domain.Aplicacoes
         public long? WorkspaceGitLabId { get; private set; }
         public string? WorkspaceGitLabCaminho { get; private set; }
 
+        // A1b: limites de tamanho (também HasMaxLength nas colunas).
+        public const int MaxNome = 120;
+        public const int MaxSigla = 20;
+        public const int MaxGrupoGitLabCaminho = 255;
+
         // X3: teto de custo por execução de agente do CI, em US$. Nulo = usa o padrão da Esteira.
         public const decimal TetoCustoMinimoUsd = 0.10m;
         public const decimal TetoCustoMaximoUsd = 50.00m;

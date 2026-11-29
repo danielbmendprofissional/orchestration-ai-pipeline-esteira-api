@@ -28,9 +28,9 @@ namespace Esteira.Data.Aplicacoes.Write
         public void Configure(EntityTypeBuilder<AplicacaoEntity> b)
         {
             b.ConfigurarBase("Aplicacao");
-            b.Property(x => x.Nome).IsRequired();
-            b.Property(x => x.Sigla).IsRequired();
-            b.Property(x => x.GrupoGitLabCaminho).IsRequired();
+            b.Property(x => x.Nome).IsRequired().HasMaxLength(AplicacaoEntity.MaxNome);
+            b.Property(x => x.Sigla).IsRequired().HasMaxLength(AplicacaoEntity.MaxSigla);
+            b.Property(x => x.GrupoGitLabCaminho).IsRequired().HasMaxLength(AplicacaoEntity.MaxGrupoGitLabCaminho);
             b.HasIndex(x => x.Sigla).IsUnique();
             b.HasIndex(x => x.GrupoGitLabId).IsUnique();
             // P1: workspace opcional; os dois campos juntos ou nenhum (também no banco).
@@ -92,7 +92,7 @@ namespace Esteira.Data.Aplicacoes.Write
         public void Configure(EntityTypeBuilder<DestinoEntity> b)
         {
             b.ConfigurarBase("Destino");
-            b.Property(x => x.Nome).IsRequired();
+            b.Property(x => x.Nome).IsRequired().HasMaxLength(DestinoEntity.MaxNome);
             b.Property(x => x.Ambiente).HasConversion(new EnumKebabConverter<AmbienteDeploy>());
 
             var comparer = new ValueComparer<Dictionary<string, string>>(
@@ -133,7 +133,7 @@ namespace Esteira.Data.Aplicacoes.Write
         public void Configure(EntityTypeBuilder<PapelAplicacaoEntity> b)
         {
             b.ConfigurarBase("PapelAplicacao");
-            b.Property(x => x.Usuario).IsRequired();
+            b.Property(x => x.Usuario).IsRequired().HasMaxLength(PapelAplicacaoEntity.MaxUsuario);
             b.Property(x => x.Papel).HasConversion(new EnumKebabConverter<PapelAplicacao>());
             b.HasIndex(x => new { x.AplicacaoId, x.Usuario, x.Papel }).IsUnique();
             b.HasOne<AplicacaoEntity>().WithMany().HasForeignKey(x => x.AplicacaoId).OnDelete(DeleteBehavior.Cascade);

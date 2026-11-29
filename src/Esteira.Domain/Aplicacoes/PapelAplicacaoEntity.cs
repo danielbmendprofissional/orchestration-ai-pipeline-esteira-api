@@ -5,6 +5,9 @@ namespace Esteira.Domain.Aplicacoes
 {
     public sealed class PapelAplicacaoEntity : EntityBase
     {
+        // A1b: limite de tamanho (também HasMaxLength na coluna).
+        public const int MaxUsuario = 100;
+
         private PapelAplicacaoEntity() { }
 
         public long AplicacaoId { get; private set; }

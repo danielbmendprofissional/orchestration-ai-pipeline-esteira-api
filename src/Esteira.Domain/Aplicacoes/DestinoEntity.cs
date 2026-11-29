@@ -8,6 +8,14 @@ namespace Esteira.Domain.Aplicacoes
     {
         private static readonly string[] IndiciosDeSegredo = ["PASSWORD", "SENHA", "SECRET", "TOKEN", "KEY", "CREDENTIAL"];
 
+        // A1b: limites (a validação de configuração e ordem é da A1b.2).
+        public const int MaxNome = 100;
+        public const int MaxChavesConfiguracao = 30;
+        public const int MaxChave = 64;
+        public const int MaxValor = 512;
+        public const int OrdemMinima = 0;
+        public const int OrdemMaxima = 1000;
+
         private DestinoEntity() { }
 
         public long ProjetoId { get; private set; }
