@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using AwesomeAssertions;
-using Esteira.Application.Analises;
 using Esteira.Data.Analises;
 using Esteira.Data.Common.Persistence;
 using Esteira.Domain.Analises;
@@ -72,16 +71,6 @@ namespace Esteira.Integration.Tests.Analises
             analise.FindProperty(nameof(AnaliseEntity.Veredito))!.GetValueConverter()!.ProviderClrType.Should().Be(typeof(string));
             achado.FindProperty(nameof(AchadoEntity.Severidade))!.GetValueConverter()!.ProviderClrType.Should().Be(typeof(string));
             achado.FindProperty(nameof(AchadoEntity.ChaveDoTipo))!.GetMaxLength().Should().Be(300);
-        }
-
-        [Fact, DisplayName("Nesta fatia ninguém tem Exceção: IExcecoesVigentesQuery devolve conjunto vazio")]
-        public async Task SemExcecoes()
-        {
-            IExcecoesVigentesQuery query = new SemExcecoesVigentesQuery();
-
-            var chaves = await query.ObterChavesCobertasAsync(1, AmbienteDeploy.Qa, TestContext.Current.CancellationToken);
-
-            chaves.Should().BeEmpty();
         }
     }
 }

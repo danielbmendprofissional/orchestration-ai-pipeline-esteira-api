@@ -39,7 +39,7 @@ namespace Esteira.Data.Analises
         {
             foreach (var entrada in contexto.ChangeTracker.Entries().ToList())
             {
-                if (entrada.Entity is not (AnaliseEntity or AchadoEntity or DecisaoDoGateEntity))
+                if (entrada.Entity is not (AnaliseEntity or AchadoEntity or DecisaoDoGateEntity or RegistroAuditoriaEntity))
                     continue;
                 if (entrada.State == EntityState.Added)
                     entrada.State = EntityState.Detached;

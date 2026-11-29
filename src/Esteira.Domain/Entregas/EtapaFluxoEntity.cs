@@ -62,6 +62,21 @@ namespace Esteira.Domain.Entregas
             return Result.Sucesso();
         }
 
+        public const string CodigoResultadoBloqueado = "resultado.bloqueado";
+
+        // E2b: Exceção aprovada (ou lote) que deixa de exceder a Política depois do deploy: bloqueada por `resultado.bloqueado` -> aguardando-aprovacao,
+        // sem reexecutar nada. Bloqueada por `gate.bloqueado` (antes do deploy) segue bloqueada até a reexecução; outro estado, recusa.
+        public Result Desbloquear(DateTime em)
+        {
+            if (Estado != EstadoEtapa.Bloqueada || CodigoFalha != CodigoResultadoBloqueado)
+                return TransicaoInvalida();
+
+            Estado = EstadoEtapa.AguardandoAprovacao;
+            CodigoFalha = null;
+            Marcar(em);
+            return Result.Sucesso();
+        }
+
         // Atalho: só a partir de nao-iniciado.
         public Result Pular(string por, string motivo, DateTime em)
         {

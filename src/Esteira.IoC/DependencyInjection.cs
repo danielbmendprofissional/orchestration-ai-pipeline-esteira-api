@@ -50,8 +50,10 @@ namespace Esteira.IoC
             services.AddScoped<Esteira.Application.Entregas.IOpcoesDaEntrega, OpcoesDaEntrega>();
             // X3: `Pipeline:TetoCustoPadraoUsd` (X3.3 consolida o uso no esteira-abrir e no detalhe).
             services.AddScoped<Esteira.Application.Aplicacoes.IOpcoesDosAgentes, OpcoesDosAgentes>();
-            // E2: ninguem tem Excecao ainda; a E2b troca a implementacao.
-            services.AddScoped<Esteira.Application.Analises.IExcecoesVigentesQuery, Esteira.Data.Analises.SemExcecoesVigentesQuery>();
+            // E2b: Excecoes vigentes (sem flag: sem Excecao gravada o conjunto e vazio). Reavaliacao da Etapa depois de ativar Excecao.
+            services.AddScoped<Esteira.Application.Analises.IExcecoesVigentesQuery, Esteira.Data.Excecoes.ExcecoesVigentesQuery>();
+            services.AddScoped<Esteira.Application.Excecoes.IReavaliacaoRepositorio, Esteira.Data.Excecoes.ReavaliacaoRepositorio>();
+            services.AddScoped<Esteira.Application.Excecoes.IReavaliadorDeEtapas, Esteira.Application.Excecoes.ReavaliarEtapasHandler>();
             // E2.2: `esteira-gate` (rota, avaliacao pela Politica, bloqueio da Etapa).
             services.AddScoped<Esteira.Application.Analises.IAnaliseRepositorio, Esteira.Data.Analises.AnaliseRepositorio>();
             services.AddScoped<Esteira.Application.Analises.Gate.IGateDaPipeline, Esteira.Application.Analises.Gate.AvaliarGateHandler>();

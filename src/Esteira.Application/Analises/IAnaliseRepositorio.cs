@@ -16,7 +16,7 @@ namespace Esteira.Application.Analises
             long fluxoId, AmbienteDeploy ambiente, MomentoDoGate momento, AvaliacaoDoGate avaliacao,
             long pipelineGitLabId, DateTime em, CancellationToken cancellationToken = default);
 
-        // Depois de um conflito de gravação: solta o que esta chamada deixou pendente para regravar do zero.
+        // Depois de um conflito de gravação: solta o que esta chamada deixou pendente (Análises, decisão e registros de Auditoria) para regravar do zero.
         void DescartarPendentes();
     }
 }
