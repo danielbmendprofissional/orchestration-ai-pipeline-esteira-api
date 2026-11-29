@@ -36,7 +36,7 @@ namespace Esteira.Integration.Tests.Fatias
 
             public Task<Result<MergeRequestDaAcaoGitLabDto>> ReabrirMergeRequestAsync( string grupoCaminho, long projetoId, long mrIid, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-            public Task<Result<MergeRequestDaAcaoGitLabDto>> MergearMergeRequestAsync( string grupoCaminho, long projetoId, long mrIid, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            public Task<Result<MergeRequestDaAcaoGitLabDto>> MergearMergeRequestAsync( string grupoCaminho, long projetoId, long mrIid, string sha, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
             public Task<Result<TriggerTokenGitLabDto>> CriarTriggerTokenAsync( string grupoCaminho, long projetoId, string descricao, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 

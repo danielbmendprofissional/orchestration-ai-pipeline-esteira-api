@@ -187,8 +187,12 @@ namespace Esteira.Application.Fatias.Decisoes
                 if (!string.Equals(mr.Value.StatusPipeline, StatusVerde, StringComparison.OrdinalIgnoreCase))
                     return await conclusao.FalharAsync(acao, CodigoCiNaoVerde, ct);
 
+                // Sem sha da cabeça não há como prender o merge: trata como CI não verde, sem mergear.
+                if (string.IsNullOrEmpty(mr.Value.ShaCabeca))
+                    return await conclusao.FalharAsync(acao, CodigoCiNaoVerde, ct);
+
                 // Critério 1: merge commit, sem squash e sem apagar a branch de origem (a porta já manda assim).
-                var merge = await gitlab.MergearMergeRequestAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, acao.MrIid, ct);
+                var merge = await gitlab.MergearMergeRequestAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, acao.MrIid, mr.Value.ShaCabeca, ct);
                 if (!merge.IsSuccess)
                     return await TratarErroAsync(acao, merge.Errors[0], ct);
                 if (!string.Equals(merge.Value.Estado, "merged", StringComparison.OrdinalIgnoreCase))
