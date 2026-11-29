@@ -287,7 +287,7 @@ namespace Esteira.Application.Tests.Fatias
         private void AprovarMr()
         {
             Mr(ProjetoGitLabApi, "opened", "success");
-            _gitlab.MergearMergeRequestAsync(Grupo, ProjetoGitLabApi, 3, Arg.Any<CancellationToken>())
+            _gitlab.MergearMergeRequestAsync(Grupo, ProjetoGitLabApi, 3, Arg.Any<string>(), Arg.Any<CancellationToken>())
                 .Returns(Result<MergeRequestDaAcaoGitLabDto>.Sucesso(new(3, "merged", "feature/p2b-x", "sha1", "success")));
             _gitlab.ListarNotasMergeRequestAsync(Grupo, ProjetoGitLabApi, 3, Arg.Any<CancellationToken>())
                 .Returns(Result<IReadOnlyList<string>>.Sucesso([]));

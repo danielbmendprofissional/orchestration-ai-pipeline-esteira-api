@@ -7,10 +7,10 @@ using Esteira.Domain.Fatias;
 
 namespace Esteira.Application.Fatias.Decisoes
 {
-    // `Motivo` quando `Pode` é falso: papel | sem-mr-aberta | ci-nao-verde | decisao-em-andamento | review-ja-pedido.
+    // `Motivo` quando `Pode` é falso: papel | sem-mr-aberta | sem-mr-fechada | ci-nao-verde | decisao-em-andamento | review-ja-pedido.
     public sealed record PermissaoDaAcaoDto(bool Pode, string? Motivo);
 
-    public sealed record AcoesDaFatiaDto(PermissaoDaAcaoDto PodeAbrirReview, PermissaoDaAcaoDto PodeAprovar, PermissaoDaAcaoDto PodeReprovar);
+    public sealed record AcoesDaFatiaDto(PermissaoDaAcaoDto PodeAbrirReview, PermissaoDaAcaoDto PodeAprovar, PermissaoDaAcaoDto PodeReprovar, PermissaoDaAcaoDto PodeReabrir);
 
     // `Estado`: nenhum | pedido | aberto | falhou. `Link` só com o review aberto, Fatia que toca o front e `Review:UrlModelo` válido.
     public sealed record ReviewDaFatiaDto(string Estado, string? Link);
@@ -20,7 +20,7 @@ namespace Esteira.Application.Fatias.Decisoes
         Guid Id, string Tipo, string Estado, string? Repositorio, long MrIid, string? PedidaPor, DateTime PedidaEm, DateTime AtualizadaEm,
         string? CodigoErro, string? Comentario, PermissaoDaAcaoDto PodeReexecutar);
 
-    // `Decisao`: nenhuma | aprovando | reprovando | falhou.
+    // `Decisao`: nenhuma | aprovando | reprovando | reabrindo | falhou.
     public sealed record RevisaoDaFatia(AcoesDaFatiaDto Acoes, ReviewDaFatiaDto Review, string Decisao, IReadOnlyList<AcaoDaFatiaDto> Lista);
 
     // Regras de apresentação da P2 (spec, "Painel e gaveta"): só papel, estado da Fatia e Ações gravadas; nada vem do GitLab além
@@ -29,6 +29,7 @@ namespace Esteira.Application.Fatias.Decisoes
     {
         public const string Papel = "papel";
         public const string SemMrAberta = "sem-mr-aberta";
+        public const string SemMrFechada = "sem-mr-fechada";
         public const string CiNaoVerde = "ci-nao-verde";
         public const string DecisaoEmAndamento = "decisao-em-andamento";
         public const string ReviewJaPedido = "review-ja-pedido";
@@ -47,13 +48,22 @@ namespace Esteira.Application.Fatias.Decisoes
                 ? []
                 : (fatia.Detalhe?.Mrs ?? []).Where(m => string.Equals(m.Estado, "opened", StringComparison.OrdinalIgnoreCase)).ToList();
 
+            // Alvo do Reabrir (mesma regra do preparador): Fatia em correção, MR fechada de maior iid por repositório sem outra aberta/mergeada.
+            var todas = fatia.Detalhe?.Mrs ?? [];
+            bool Eh(MrDaGaveta m, string e) => string.Equals(m.Estado, e, StringComparison.OrdinalIgnoreCase);
+            var fechadas = fatia.Estado.Estado != EstadoDaFatia.EmRevisao || !fatia.Estado.EmCorrecao
+                ? []
+                : todas.Where(m => Eh(m, "closed") && !todas.Any(o => o.Repositorio == m.Repositorio && (Eh(o, "opened") || Eh(o, "merged"))))
+                    .GroupBy(m => m.Repositorio).Select(g => g.OrderByDescending(m => m.Iid).First())
+                    .Where(m => app.Projetos.Any(p => p.Repositorio == m.Repositorio)).ToList();
+
             // A mesma escolha do comando Abrir review: a MR aberta mais antiga de cada repositório.
             var alvos = abertas.GroupBy(m => m.Repositorio).OrderBy(g => g.Key).Select(g => g.OrderBy(m => m.Iid).First())
                 .Select(m => (Mr: m, ProjetoId: app.Projetos.FirstOrDefault(p => p.Repositorio == m.Repositorio)?.Id ?? 0)).ToList();
 
             var review = DerivarReview(fatia, daFatia, alvos, urlModelo);
             var decisao = DerivarDecisao(daFatia);
-            var emAndamento = daFatia.Any(a => a.Tipo is TipoAcaoBot.Aprovar or TipoAcaoBot.Reprovar && a.Estado is EstadoAcaoBot.Pedida or EstadoAcaoBot.Executando);
+            var emAndamento = daFatia.Any(a => a.Tipo is TipoAcaoBot.Aprovar or TipoAcaoBot.Reprovar or TipoAcaoBot.Reabrir && a.Estado is EstadoAcaoBot.Pedida or EstadoAcaoBot.Executando);
 
             PermissaoDaAcaoDto Barrar(OperacaoAplicacao operacao, Func<PermissaoDaAcaoDto?> mais)
                 => !acesso.Pode(operacao) ? new(false, Papel)
@@ -70,6 +80,11 @@ namespace Esteira.Application.Fatias.Decisoes
                 : null);
             var podeReprovar = Barrar(OperacaoAplicacao.DecidirFatia, () => emAndamento ? new(false, DecisaoEmAndamento) : null);
 
+            var podeReabrir = !acesso.Pode(OperacaoAplicacao.DecidirFatia) ? new PermissaoDaAcaoDto(false, Papel)
+                : fechadas.Count == 0 ? new(false, SemMrFechada)
+                : emAndamento ? new(false, DecisaoEmAndamento)
+                : Sim;
+
             // Reexecutar (P2b): papel da operação do pedido original, falhou, última do tipo na MR, MR ainda aberta e, nas decisões,
             // nenhuma outra em andamento. As mesmas regras do comando; o comando relê tudo no GitLab e no banco.
             PermissaoDaAcaoDto PodeReexecutar(AcaoNaFatia a)
@@ -81,9 +96,10 @@ namespace Esteira.Application.Fatias.Decisoes
                     return new(false, NaoFalhou);
                 if (daFatia.Skip(daFatia.IndexOf(a) + 1).Any(x => x.Tipo == a.Tipo && x.ProjetoId == a.ProjetoId && x.MrIid == a.MrIid))
                     return new(false, NaoEUltima);
-                if (!abertas.Any(m => m.Iid == a.MrIid && app.Projetos.FirstOrDefault(p => p.Repositorio == m.Repositorio)?.Id == a.ProjetoId))
-                    return new(false, SemMrAberta);
-                if (a.Tipo is TipoAcaoBot.Aprovar or TipoAcaoBot.Reprovar && emAndamento)
+                var alvosDaMr = a.Tipo == TipoAcaoBot.Reabrir ? fechadas : abertas;
+                if (!alvosDaMr.Any(m => m.Iid == a.MrIid && app.Projetos.FirstOrDefault(p => p.Repositorio == m.Repositorio)?.Id == a.ProjetoId))
+                    return new(false, a.Tipo == TipoAcaoBot.Reabrir ? SemMrFechada : SemMrAberta);
+                if (a.Tipo is TipoAcaoBot.Aprovar or TipoAcaoBot.Reprovar or TipoAcaoBot.Reabrir && emAndamento)
                     return new(false, DecisaoEmAndamento);
                 return Sim;
             }
@@ -92,7 +108,7 @@ namespace Esteira.Application.Fatias.Decisoes
                 a.Id, EnumKebab.Texto(a.Tipo), EnumKebab.Texto(a.Estado), a.Repositorio is { } r ? PainelErros.Texto(r) : null, a.MrIid,
                 a.PedidaPor, a.PedidaEm, a.AtualizadaEm, a.CodigoErro, a.Tipo == TipoAcaoBot.Reprovar ? a.Comentario : null, PodeReexecutar(a))).ToList();
 
-            return new RevisaoDaFatia(new AcoesDaFatiaDto(podeAbrir, podeAprovar, podeReprovar), review, decisao, lista);
+            return new RevisaoDaFatia(new AcoesDaFatiaDto(podeAbrir, podeAprovar, podeReprovar, podeReabrir), review, decisao, lista);
         }
 
         private static ReviewDaFatiaDto DerivarReview(
@@ -114,10 +130,10 @@ namespace Esteira.Application.Fatias.Decisoes
 
         private static string DerivarDecisao(List<AcaoNaFatia> daFatia)
         {
-            var decisoes = daFatia.Where(a => a.Tipo is TipoAcaoBot.Aprovar or TipoAcaoBot.Reprovar).ToList();
+            var decisoes = daFatia.Where(a => a.Tipo is TipoAcaoBot.Aprovar or TipoAcaoBot.Reprovar or TipoAcaoBot.Reabrir).ToList();
             var viva = decisoes.LastOrDefault(a => a.Estado is EstadoAcaoBot.Pedida or EstadoAcaoBot.Executando);
             if (viva is not null)
-                return viva.Tipo == TipoAcaoBot.Aprovar ? "aprovando" : "reprovando";
+                return viva.Tipo switch { TipoAcaoBot.Aprovar => "aprovando", TipoAcaoBot.Reabrir => "reabrindo", _ => "reprovando" };
 
             return decisoes.LastOrDefault()?.Estado == EstadoAcaoBot.Falhou ? "falhou" : "nenhuma";
         }

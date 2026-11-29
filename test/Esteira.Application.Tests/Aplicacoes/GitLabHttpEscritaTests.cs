@@ -128,13 +128,13 @@ namespace Esteira.Application.Tests.Aplicacoes
             var (gitlab, handler, _) = Criar(_ => Json(HttpStatusCode.OK,
                 """{"iid":7,"state":"merged","source_branch":"f","sha":"a"}"""));
 
-            var r = await gitlab.MergearMergeRequestAsync("valuto", 10, 7, Ct);
+            var r = await gitlab.MergearMergeRequestAsync("valuto", 10, 7, "a", Ct);
 
             r.Value.Estado.Should().Be("merged");
             var pedido = handler.Pedidos.Should().ContainSingle().Subject;
             pedido.Method.Should().Be(HttpMethod.Put);
             pedido.RequestUri!.AbsolutePath.Should().Be("/api/v4/projects/10/merge_requests/7/merge");
-            handler.Corpos.Single().Should().Be("""{"squash":false,"should_remove_source_branch":false}""");
+            handler.Corpos.Single().Should().Be("""{"sha":"a","squash":false,"should_remove_source_branch":false}""");
         }
 
         [Fact, DisplayName("CriarTriggerToken 201: POST em /triggers com a descrição e devolve id e token")]
@@ -235,6 +235,35 @@ namespace Esteira.Application.Tests.Aplicacoes
             r.Errors.Should().ContainSingle().Which.Code.Should().Be("gitlab.mr-nao-encontrada");
         }
 
+        [Fact, DisplayName("P2c 2: Mergear manda o sha, squash=false e should_remove_source_branch=false no PUT /merge")]
+        [Trait("Fatia", "P2c")]
+        public async Task Mergear_manda_sha()
+        {
+            var (gitlab, handler, _) = Criar(_ => Json(HttpStatusCode.OK,
+                """{"iid":7,"state":"merged","source_branch":"f","sha":"abc123"}"""));
+
+            var r = await gitlab.MergearMergeRequestAsync("valuto", 10, 7, "abc123", Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            using var json = System.Text.Json.JsonDocument.Parse(handler.Corpos.Single());
+            json.RootElement.GetProperty("sha").GetString().Should().Be("abc123");
+            json.RootElement.GetProperty("squash").GetBoolean().Should().BeFalse();
+            json.RootElement.GetProperty("should_remove_source_branch").GetBoolean().Should().BeFalse();
+            handler.Pedidos.Single().RequestUri!.AbsolutePath.Should().Be("/api/v4/projects/10/merge_requests/7/merge");
+        }
+
+        [Fact, DisplayName("P2c 2: 409 (cabeça mudou) vira gitlab.merge-recusado numa só chamada, sem retry")]
+        [Trait("Fatia", "P2c")]
+        public async Task Mergear_409_sem_retry()
+        {
+            var (gitlab, handler, _) = Criar(_ => Json(HttpStatusCode.Conflict, """{"message":"SHA does not match HEAD of source branch"}"""));
+
+            var r = await gitlab.MergearMergeRequestAsync("valuto", 10, 7, "velho", Ct);
+
+            r.Errors.Should().ContainSingle().Which.Code.Should().Be("gitlab.merge-recusado");
+            handler.Pedidos.Should().ContainSingle();
+        }
+
         [Theory, DisplayName("Merge recusado (409/406/405): gitlab.merge-recusado")]
         [InlineData(HttpStatusCode.Conflict)]
         [InlineData(HttpStatusCode.NotAcceptable)]
@@ -243,7 +272,7 @@ namespace Esteira.Application.Tests.Aplicacoes
         {
             var (gitlab, _, _) = Criar(_ => Json(status, """{"message":"405 Method Not Allowed"}"""));
 
-            var r = await gitlab.MergearMergeRequestAsync("valuto", 10, 7, Ct);
+            var r = await gitlab.MergearMergeRequestAsync("valuto", 10, 7, "a", Ct);
 
             r.Errors.Should().ContainSingle().Which.Code.Should().Be("gitlab.merge-recusado");
         }
@@ -288,8 +317,8 @@ namespace Esteira.Application.Tests.Aplicacoes
             var (g5xx, _, log5xx) = Criar(_ => Json(HttpStatusCode.InternalServerError, "x"));
             var (gEx, _, logEx) = Criar(_ => throw new HttpRequestException($"falha com {Token}"));
 
-            var r1 = await g5xx.MergearMergeRequestAsync("valuto", 10, 7, Ct);
-            var r2 = await gEx.MergearMergeRequestAsync("valuto", 10, 7, Ct);
+            var r1 = await g5xx.MergearMergeRequestAsync("valuto", 10, 7, "a", Ct);
+            var r2 = await gEx.MergearMergeRequestAsync("valuto", 10, 7, "a", Ct);
 
             foreach (var r in new[] { r1, r2 })
             {
