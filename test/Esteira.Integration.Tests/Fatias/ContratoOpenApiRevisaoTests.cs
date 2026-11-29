@@ -53,7 +53,7 @@ namespace Esteira.Integration.Tests.Fatias
                 foreach (var campo in new[] { "acoes", "review", "decisao" })
                     schemas[dto]!["properties"]!.AsObject().ContainsKey(campo).Should().BeTrue($"{dto}.{campo}");
             schemas["GavetaDto"]!["properties"]!.AsObject().ContainsKey("acoesPedidas").Should().BeTrue();
-            schemas["AcoesDaFatiaDto"]!["properties"]!.AsObject().Select(p => p.Key).Should().BeEquivalentTo("podeAbrirReview", "podeAprovar", "podeReprovar");
+            schemas["AcoesDaFatiaDto"]!["properties"]!.AsObject().Select(p => p.Key).Should().BeEquivalentTo("podeAbrirReview", "podeAprovar", "podeReprovar", "podeReabrir");
             schemas["PermissaoDaAcaoDto"]!["properties"]!.AsObject().Select(p => p.Key).Should().BeEquivalentTo("pode", "motivo");
             schemas["ReviewDaFatiaDto"]!["properties"]!.AsObject().Select(p => p.Key).Should().BeEquivalentTo("estado", "link");
             schemas["AcaoDaFatiaDto"]!["properties"]!.AsObject().Select(p => p.Key)

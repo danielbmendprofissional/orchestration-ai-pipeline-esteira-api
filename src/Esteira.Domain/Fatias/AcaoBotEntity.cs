@@ -5,7 +5,7 @@ using Esteira.Domain.Common.Validations;
 namespace Esteira.Domain.Fatias
 {
     // Persistidos como texto em kebab-case (abrir-review, aprovar, reprovar / pedida, executando...).
-    public enum TipoAcaoBot { AbrirReview, Aprovar, Reprovar }
+    public enum TipoAcaoBot { AbrirReview, Aprovar, Reprovar, Reabrir }
 
     public enum EstadoAcaoBot { Pedida, Executando, Confirmada, Falhou, Cancelada }
 
@@ -127,6 +127,7 @@ namespace Esteira.Domain.Fatias
             TipoAcaoBot.AbrirReview => "abrir-review",
             TipoAcaoBot.Aprovar => "aprovar",
             TipoAcaoBot.Reprovar => "reprovar",
+            TipoAcaoBot.Reabrir => "reabrir",
             _ => throw new ArgumentOutOfRangeException(nameof(tipo))
         };
     }
