@@ -53,6 +53,10 @@ namespace Esteira.Data.Entregas.Write
             b.Property(x => x.CodigoFalha);
             b.Property(x => x.PuladaPor).HasMaxLength(200);
             b.Property(x => x.PuladaMotivo).HasMaxLength(1000);
+            b.Property(x => x.DecididaPorSub).HasMaxLength(200);
+            b.Property(x => x.DecididaPorNome).HasMaxLength(200);
+            b.Property(x => x.MotivoDaDecisao).HasMaxLength(2000);
+            b.Property(x => x.Autoaprovacao).HasDefaultValue(false);
             // Concorrência otimista: esteira-abrir e webhook podem gravar a mesma Etapa juntos.
             b.Property<uint>("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
             b.HasIndex(x => new { x.FluxoId, x.Etapa }).IsUnique();

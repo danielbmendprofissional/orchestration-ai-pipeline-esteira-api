@@ -673,8 +673,27 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                     b.Property<DateTime>("AtualizadaEm")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("Autoaprovacao")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("CodigoFalha")
                         .HasColumnType("text");
+
+                    b.Property<DateTime?>("ConfirmadaEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("DecididaEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DecididaPorNome")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("DecididaPorSub")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<string>("Estado")
                         .IsRequired()
@@ -686,6 +705,10 @@ namespace Esteira.Data.Common.Persistence.Migracoes
 
                     b.Property<long>("FluxoId")
                         .HasColumnType("bigint");
+
+                    b.Property<string>("MotivoDaDecisao")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
 
                     b.Property<long?>("PipelineGitLabId")
                         .HasColumnType("bigint");

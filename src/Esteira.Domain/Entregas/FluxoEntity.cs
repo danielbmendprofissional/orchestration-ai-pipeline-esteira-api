@@ -66,6 +66,18 @@ namespace Esteira.Domain.Entregas
                 : Result.Falha(new Erro("pipeline.sha-diferente", "O Fluxo já tem outro SHA registrado.", TipoErro.Conflict));
         }
 
+        // E3: qa e hml concluido/pulada levam a prd de nao-iniciado a aguardando-aprovacao (a vez do Publicador). Idempotente.
+        public Result AplicarAprovacao(DateTime em)
+        {
+            static bool Decidida(EtapaFluxoEntity e) => e.Estado is EstadoEtapa.Concluido or EstadoEtapa.Pulada;
+
+            if (!Decidida(Etapa(EtapaDoFluxo.Qa)) || !Decidida(Etapa(EtapaDoFluxo.Hml)))
+                return Result.Sucesso();
+
+            var prd = Etapa(EtapaDoFluxo.Prd);
+            return prd.Estado == EstadoEtapa.NaoIniciado ? prd.AguardarAprovacao(em) : Result.Sucesso();
+        }
+
         // feature_flags do Ambiente (spec E1): qa/hml ligam e produção desliga cada Fatia com flag; Fatia sem flag não aparece.
         // Ordem ordinal pelo código, para a resposta ser estável.
         public string FeatureFlags(AmbienteDeploy ambiente)

@@ -1,3 +1,4 @@
+using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Common.Base;
 using Esteira.Domain.Common.Resultados;
 
@@ -7,7 +8,7 @@ namespace Esteira.Domain.Entregas
     // os demais estados (bloqueada, cancelado: E2/E3/E6).
     public enum EtapaDoFluxo { Abertura, Qa, Hml, Prd }
 
-    public enum EstadoEtapa { NaoIniciado, Executando, AguardandoAprovacao, Concluido, Pulada, Falhou, Bloqueada }
+    public enum EstadoEtapa { NaoIniciado, Executando, AguardandoAprovacao, Concluido, Pulada, Falhou, Bloqueada, Reprovada }
 
     // Uma Etapa de um Fluxo (E1b). Só os métodos nomeados abaixo mudam o Estado, e recusam transição fora da tabela
     // (spec 02-tela-da-entrega.md, "Backend"). Quem chama (esteira-abrir, webhook) trata a recusa como no-op: a Etapa é só exibição.
@@ -32,6 +33,14 @@ namespace Esteira.Domain.Entregas
         public string? CodigoFalha { get; private set; }
         public string? PuladaPor { get; private set; }
         public string? PuladaMotivo { get; private set; }
+        // E3: quem aprovou, reprovou ou confirmou; nulos até a decisão.
+        public string? DecididaPorSub { get; private set; }
+        public string? DecididaPorNome { get; private set; }
+        public DateTime? DecididaEm { get; private set; }
+        public string? MotivoDaDecisao { get; private set; }
+        public bool Autoaprovacao { get; private set; }
+        // Só na prd: o Publicador confirmou, o bot ainda não executou.
+        public DateTime? ConfirmadaEm { get; private set; }
         // Data do último evento aplicado: evento mais velho que isto é descartado.
         public DateTime UltimoEventoEm { get; private set; }
         public DateTime AtualizadaEm { get; private set; }
@@ -77,10 +86,10 @@ namespace Esteira.Domain.Entregas
             return Result.Sucesso();
         }
 
-        // Atalho: só a partir de nao-iniciado.
+        // Atalho: nao-iniciado, executando, aguardando-aprovacao, bloqueada ou falhou -> pulada.
         public Result Pular(string por, string motivo, DateTime em)
         {
-            if (Estado != EstadoEtapa.NaoIniciado)
+            if (Estado is not (EstadoEtapa.NaoIniciado or EstadoEtapa.Executando or EstadoEtapa.AguardandoAprovacao or EstadoEtapa.Bloqueada or EstadoEtapa.Falhou))
                 return TransicaoInvalida();
 
             Estado = EstadoEtapa.Pulada;
@@ -89,6 +98,93 @@ namespace Esteira.Domain.Entregas
             Marcar(em);
             return Result.Sucesso();
         }
+
+        // E3: Aprovador técnico aprova qa/hml aguardando-aprovacao. `abertaPorPessoaId` e `ehMor` vêm de quem chama; o MOR que abriu
+        // a Entrega aprova como autoaprovação (motivo obrigatório).
+        public Result Aprovar(PessoaEntity pessoa, long abertaPorPessoaId, bool ehMor, string? motivo, DateTime em)
+        {
+            if (Etapa is not (EtapaDoFluxo.Qa or EtapaDoFluxo.Hml) || Estado != EstadoEtapa.AguardandoAprovacao)
+                return EstadoInvalido();
+
+            var erro = ValidarDecisao(pessoa, abertaPorPessoaId, ehMor, motivo, out var autoaprovacao);
+            if (erro is not null) return Result.Falha(erro);
+
+            Estado = EstadoEtapa.Concluido;
+            Registrar(pessoa, autoaprovacao, motivo, em);
+            Marcar(em);
+            return Result.Sucesso();
+        }
+
+        // E3: reprova qa/hml aguardando-aprovacao; motivo obrigatório; sem a restrição de quem abriu.
+        public Result Reprovar(PessoaEntity pessoa, string motivo, DateTime em)
+        {
+            if (Etapa is not (EtapaDoFluxo.Qa or EtapaDoFluxo.Hml) || Estado != EstadoEtapa.AguardandoAprovacao)
+                return EstadoInvalido();
+            if (!MotivoValido(motivo))
+                return Result.Falha(CorpoInvalido());
+
+            Estado = EstadoEtapa.Reprovada;
+            Registrar(pessoa, false, motivo, em);
+            Marcar(em);
+            return Result.Sucesso();
+        }
+
+        // E3: o Publicador confirma a produção. Não muda o Estado (quem leva a prd a executando é o esteira-abrir) e não avança
+        // o relógio do último evento, para não descartar webhook legítimo.
+        public Result Confirmar(PessoaEntity pessoa, long abertaPorPessoaId, bool ehMor, string? motivo, DateTime em)
+        {
+            if (Etapa != EtapaDoFluxo.Prd || Estado != EstadoEtapa.AguardandoAprovacao || ConfirmadaEm is not null)
+                return EstadoInvalido();
+
+            var erro = ValidarDecisao(pessoa, abertaPorPessoaId, ehMor, motivo, out var autoaprovacao);
+            if (erro is not null) return Result.Falha(erro);
+
+            Registrar(pessoa, autoaprovacao, motivo, em);
+            ConfirmadaEm = em;
+            AtualizadaEm = em;
+            return Result.Sucesso();
+        }
+
+        // nao-iniciado -> aguardando-aprovacao, só na prd (chamado pelo Fluxo quando qa e hml estão decididos).
+        internal Result AguardarAprovacao(DateTime em)
+        {
+            if (Etapa != EtapaDoFluxo.Prd || Estado != EstadoEtapa.NaoIniciado)
+                return TransicaoInvalida();
+
+            Estado = EstadoEtapa.AguardandoAprovacao;
+            Marcar(em);
+            return Result.Sucesso();
+        }
+
+        // Ordem: quem abriu (403), depois o motivo (422). Quem abriu e é MOR = autoaprovação.
+        private static Erro? ValidarDecisao(PessoaEntity pessoa, long abertaPorPessoaId, bool ehMor, string? motivo, out bool autoaprovacao)
+        {
+            autoaprovacao = pessoa.Id == abertaPorPessoaId;
+            if (autoaprovacao && !ehMor)
+                return new Erro("aprovacao.quem-abriu-nao-decide", "Quem abriu a Entrega não decide as etapas dela.", TipoErro.Forbidden);
+
+            if (motivo is not null ? !MotivoValido(motivo) : autoaprovacao)
+                return CorpoInvalido();
+
+            return null;
+        }
+
+        private void Registrar(PessoaEntity pessoa, bool autoaprovacao, string? motivo, DateTime em)
+        {
+            DecididaPorSub = pessoa.Sub;
+            DecididaPorNome = pessoa.Nome;
+            DecididaEm = em;
+            MotivoDaDecisao = motivo;
+            Autoaprovacao = autoaprovacao;
+        }
+
+        private static bool MotivoValido(string? motivo) => motivo is { Length: >= 10 and <= 2000 };
+
+        private static Erro CorpoInvalido()
+            => new("aprovacao.corpo-invalido", "O motivo deve ter de 10 a 2000 caracteres (obrigatório em reprovação e autoaprovação).", TipoErro.Validation);
+
+        private static Result EstadoInvalido()
+            => Result.Falha(new Erro("aprovacao.estado-invalido", "A Etapa não está no estado que a ação exige.", TipoErro.Conflict));
 
         // Webhook: status da pipeline guardada na Etapa. Só vale com a Etapa executando e com evento posterior ao último aplicado.
         public Result AplicarStatusDaPipeline(string? status, DateTime eventoEm)
