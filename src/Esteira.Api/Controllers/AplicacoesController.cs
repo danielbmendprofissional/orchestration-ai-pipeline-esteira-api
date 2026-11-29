@@ -10,6 +10,7 @@ using Esteira.Application.Aplicacoes.Commands.DefinirTetoCusto;
 using Esteira.Application.Aplicacoes.Commands.DefinirWorkspace;
 using Esteira.Application.Aplicacoes.Commands.Criar;
 using Esteira.Application.Aplicacoes.Commands.Papeis;
+using Esteira.Application.Aplicacoes.Queries.ConsultarGrupoGitLab;
 using Esteira.Application.Aplicacoes.Queries.Listar;
 using Esteira.Application.Aplicacoes.Queries.ListarPapeis;
 using Esteira.Application.Aplicacoes.Queries.ListarProjetosGitLab;
@@ -56,6 +57,17 @@ namespace Esteira.Api.Controllers
 
             return await mediator.Send(new ListarAplicacoesQuery(paginacao.Value, busca, ativa), cancellationToken);
         }
+
+        // A1b: consulta do grupo (query string: o caminho de subgrupo tem `/`). Só MOR; não grava nem audita. Flag própria Features:A1b.
+        [HttpGet("gitlab/grupo")]
+        [FeatureFlag("A1b")]
+        [ProducesResponseType<GrupoGitLabConsultadoDto>(StatusCodes.Status200OK)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status422UnprocessableEntity)]
+        public async Task<Result<GrupoGitLabConsultadoDto>> ConsultarGrupoGitLab([FromQuery] string? caminho, CancellationToken cancellationToken)
+            => await mediator.Send(new ConsultarGrupoGitLabQuery(caminho ?? string.Empty), cancellationToken);
 
         [HttpPost]
         [ProducesResponseType<AplicacaoListaDto>(StatusCodes.Status201Created)]
