@@ -95,11 +95,8 @@ namespace Esteira.Domain.Tests.Entregas
             }
         }
 
-        [Theory, DisplayName("Atalho só a partir de nao-iniciado: Etapa em outro estado fica como está")]
-        [InlineData(EstadoEtapa.Executando)]
+        [Theory, DisplayName("Atalho recusa Etapa já decidida (concluido/pulada); os estados que aceita ficam em EtapaFluxoAprovacaoTests (E3)")]
         [InlineData(EstadoEtapa.Concluido)]
-        [InlineData(EstadoEtapa.Falhou)]
-        [InlineData(EstadoEtapa.AguardandoAprovacao)]
         [InlineData(EstadoEtapa.Pulada)]
         public void AtalhoForaDaTabela(EstadoEtapa origem)
         {

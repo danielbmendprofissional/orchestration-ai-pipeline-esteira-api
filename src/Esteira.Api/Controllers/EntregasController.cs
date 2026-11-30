@@ -1,5 +1,6 @@
 using Esteira.Api.Erros;
 using Esteira.Api.Features;
+using Esteira.Application.Entregas.Aprovacoes;
 using Esteira.Application.Entregas.Queries.Obter;
 using Esteira.Domain.Common.Resultados;
 using MediatR;
@@ -19,5 +20,61 @@ namespace Esteira.Api.Controllers
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
         public async Task<Result<EntregaDto>> Obter(Guid id, CancellationToken cancellationToken)
             => await mediator.Send(new ObterEntregaQuery(id), cancellationToken);
+
+        // Campo anulável de propósito: a ausência cai em `aprovacao.corpo-invalido` (422), não em 400 de binding.
+        public sealed record MotivoRequest(string? Motivo);
+
+        // E3 (Features:E3 liga só estas rotas). qa|hml na rota; o resto não casa (404). Corpo opcional em aprovar/confirmar.
+        [HttpPost("{entregaId:guid}/fluxos/{fluxoId:guid}/etapas/{etapa:regex(^(qa|hml)$)}/aprovar")]
+        [FeatureFlag("E3")]
+        [ProducesResponseType<EtapaDecididaDto>(StatusCodes.Status200OK)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status422UnprocessableEntity)]
+        public async Task<Result<EtapaDecididaDto>> Aprovar(
+            Guid entregaId, Guid fluxoId, string etapa, [FromBody] MotivoRequest? corpo, CancellationToken cancellationToken)
+            => await mediator.Send(new AprovarEtapaCommand(entregaId, fluxoId, etapa, corpo?.Motivo), cancellationToken);
+
+        [HttpPost("{entregaId:guid}/fluxos/{fluxoId:guid}/etapas/{etapa:regex(^(qa|hml)$)}/reprovar")]
+        [FeatureFlag("E3")]
+        [ProducesResponseType<EtapaDecididaDto>(StatusCodes.Status200OK)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status422UnprocessableEntity)]
+        public async Task<Result<EtapaDecididaDto>> Reprovar(
+            Guid entregaId, Guid fluxoId, string etapa, [FromBody] MotivoRequest? corpo, CancellationToken cancellationToken)
+            => await mediator.Send(new ReprovarEtapaCommand(entregaId, fluxoId, etapa, corpo?.Motivo), cancellationToken);
+
+        [HttpPost("{entregaId:guid}/fluxos/{fluxoId:guid}/etapas/prd/confirmar")]
+        [FeatureFlag("E3")]
+        [ProducesResponseType<EtapaDecididaDto>(StatusCodes.Status200OK)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status422UnprocessableEntity)]
+        public async Task<Result<EtapaDecididaDto>> Confirmar(
+            Guid entregaId, Guid fluxoId, [FromBody] MotivoRequest? corpo, CancellationToken cancellationToken)
+            => await mediator.Send(new ConfirmarProducaoCommand(entregaId, fluxoId, corpo?.Motivo), cancellationToken);
+
+        public sealed record AtalhoRequest(string? OrdenadoPor, string? Motivo, bool AceitarBloqueantes, DateOnly? ValidaAte);
+
+        // E3.3: Atalho do Fluxo (Publicador ou MOR). 404 igual para sem papel e inexistente; 403 só com papel sem a ação.
+        [HttpPost("{entregaId:guid}/fluxos/{fluxoId:guid}/atalho")]
+        [FeatureFlag("E3")]
+        [ProducesResponseType<AtalhoDto>(StatusCodes.Status200OK)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status422UnprocessableEntity)]
+        public async Task<Result<AtalhoDto>> Atalho(
+            Guid entregaId, Guid fluxoId, [FromBody] AtalhoRequest? corpo, CancellationToken cancellationToken)
+            => await mediator.Send(new UsarAtalhoCommand(
+                entregaId, fluxoId, corpo?.OrdenadoPor, corpo?.Motivo, corpo?.AceitarBloqueantes ?? false, corpo?.ValidaAte), cancellationToken);
     }
 }

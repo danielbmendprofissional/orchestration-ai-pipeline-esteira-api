@@ -233,8 +233,8 @@ namespace Esteira.Application.Entregas.Pipeline
 
             if (entrada.Process == "fluxo" && ambiente == AmbienteDeploy.Producao)
             {
-                Aplicar(EtapaDoFluxo.Qa, e => e.Pular(entrada.AtalhoPor!, entrada.AtalhoMotivo!, em));
-                Aplicar(EtapaDoFluxo.Hml, e => e.Pular(entrada.AtalhoPor!, entrada.AtalhoMotivo!, em));
+                Aplicar(EtapaDoFluxo.Qa, e => PularSeNaoIniciada(e, entrada.AtalhoPor!, entrada.AtalhoMotivo!, em));
+                Aplicar(EtapaDoFluxo.Hml, e => PularSeNaoIniciada(e, entrada.AtalhoPor!, entrada.AtalhoMotivo!, em));
                 Aplicar(EtapaDoFluxo.Prd, e => e.IniciarExecucao(pipelineId, em));
             }
             else
@@ -244,6 +244,10 @@ namespace Esteira.Application.Entregas.Pipeline
             }
             return mudadas;
         }
+
+        // O Atalho da pipeline (E1b) só pula Etapa em nao-iniciado; a ampliação do `Pular` (E3) é do Atalho da tela.
+        private static Result PularSeNaoIniciada(EtapaFluxoEntity e, string por, string motivo, DateTime em) =>
+            e.Estado == EstadoEtapa.NaoIniciado ? e.Pular(por, motivo, em) : Result.Falha(new Erro("etapa.transicao-invalida", "Etapa já saiu de nao-iniciado.", TipoErro.Conflict));
 
         // Depois do commit. Falha do tempo real nunca derruba o esteira-abrir (o front recarrega ao reconectar).
         private async Task PublicarAsync(EntregaEntity entrega, FluxoEntity fluxo, List<EtapaFluxoEntity> mudancas, CancellationToken ct)
