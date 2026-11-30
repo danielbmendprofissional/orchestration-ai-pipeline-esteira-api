@@ -39,7 +39,7 @@ namespace Esteira.Api.Autenticacao
             if (dono is null)
             {
                 log.LogWarning("Trava de refresh não liberou a tempo para a sessão");
-                return Result.Falha(new Erro("auth.provedor-indisponivel", "Tente de novo em instantes.", TipoErro.Failure));
+                return Result.Falha(new Erro("auth.provedor-indisponivel", "Tente de novo em instantes.", TipoErro.Unavailable));
             }
 
             try
@@ -132,9 +132,10 @@ namespace Esteira.Api.Autenticacao
         {
             if (erro.Code == "auth.sessao-invalida")
             {
-                // Reuse detection: refresh token já usado ou revogado = possível roubo; derruba todas as sessões da pessoa.
-                log.LogWarning("Refresh recusado (invalid_grant): revogando todas as sessões do usuário");
-                await sessoes.RevogarTodasDoUsuarioAsync(sessao.Sub);
+                // invalid_grant: refresh expirado, SSO ocioso ou token reusado. A reuse detection mora no Keycloak
+                // (rotação com revogação); o BFF encerra só a sessão que tentou renovar.
+                log.LogWarning("Refresh recusado (invalid_grant): encerrando a sessão do cookie");
+                await sessoes.RevogarAsync(sessao.Id);
             }
 
             return Result.Falha(erro);

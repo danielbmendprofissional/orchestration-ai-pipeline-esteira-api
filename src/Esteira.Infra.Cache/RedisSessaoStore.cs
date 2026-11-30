@@ -71,17 +71,6 @@ namespace Esteira.Infra.Cache
                 await Banco.SetRemoveAsync(ChaveIndice(sessao.Sub), id);
         }
 
-        public async Task RevogarTodasDoUsuarioAsync(string sub)
-        {
-            var indice = ChaveIndice(sub);
-            var ids = await Banco.SetMembersAsync(indice);
-
-            foreach (var id in ids)
-                await Banco.KeyDeleteAsync(ChaveSessao(id.ToString()));
-
-            await Banco.KeyDeleteAsync(indice);
-        }
-
         public Task GuardarLoginAsync(string state, ContextoLogin contexto, TimeSpan duracao)
             => Banco.StringSetAsync(ChaveLogin(state), JsonSerializer.Serialize(contexto), duracao);
 

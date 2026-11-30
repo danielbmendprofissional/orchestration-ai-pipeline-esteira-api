@@ -57,7 +57,7 @@ namespace Esteira.Integration.Tests.Http
         [Theory, DisplayName("Deve descrever no OpenAPI o corpo errors[] dos erros de sessão")]
         [InlineData("/api/v1/usuarios/me", "get", "401")]
         [InlineData("/api/v1/auth/refresh", "post", "401")]
-        [InlineData("/api/v1/auth/refresh", "post", "422")]
+        [InlineData("/api/v1/auth/refresh", "post", "503")]
         public async Task Erros_DevemReferenciarARespostaDeErro(string rota, string metodo, string status)
         {
             var doc = await LerOpenApiAsync();

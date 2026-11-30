@@ -13,9 +13,6 @@ namespace Esteira.Application.Interfaces.Sessao
 
         Task RevogarAsync(string id);
 
-        // Reuse detection: apaga todas as sessões do usuário.
-        Task RevogarTodasDoUsuarioAsync(string sub);
-
         Task GuardarLoginAsync(string state, ContextoLogin contexto, TimeSpan duracao);
 
         // Uso único: devolve o contexto e o apaga; null se o state é desconhecido, expirou ou já foi usado.
