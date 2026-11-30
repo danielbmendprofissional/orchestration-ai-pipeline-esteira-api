@@ -10,5 +10,9 @@ namespace Esteira.Integration.Tests.Http
     {
         [Fact]
         public void TooManyRequests_vira_429() => MapaStatusErro.De(TipoErro.TooManyRequests).Should().Be(429);
+
+        [Fact]
+        [Trait("Fatia", "B4")]
+        public void Unavailable_vira_503() => MapaStatusErro.De(TipoErro.Unavailable).Should().Be(503);
     }
 }

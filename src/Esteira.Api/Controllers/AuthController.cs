@@ -41,7 +41,7 @@ namespace Esteira.Api.Controllers
         [HttpPost("refresh")]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
-        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status422UnprocessableEntity)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status503ServiceUnavailable)]
         public async Task<Result> Refresh()
         {
             var resultado = await fluxoSessao.RenovarAsync(SessaoId);

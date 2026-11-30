@@ -10,6 +10,7 @@ namespace Esteira.Domain.Common.Resultados
         Forbidden,
         Unauthorized,
         Failure,
-        TooManyRequests
+        TooManyRequests,
+        Unavailable // dependência externa fora do ar → 503 (ADR-0003)
     }
 }
