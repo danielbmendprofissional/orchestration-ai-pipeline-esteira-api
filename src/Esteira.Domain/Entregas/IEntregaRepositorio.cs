@@ -19,8 +19,13 @@ namespace Esteira.Domain.Entregas
 
         // Relê a Etapa do banco (após conflito de concorrência): o estado do vencedor substitui o valor local.
         Task RecarregarAsync(EtapaFluxoEntity etapa, CancellationToken cancellationToken = default);
+
+        // E4.2: o Fluxo pelo Id (tracking, com Etapas e Fatias) e o PublicId da Entrega dele, para o consumer do `disparar-fluxo`.
+        Task<FluxoParaDisparo?> ObterFluxoParaDisparoAsync(long fluxoId, CancellationToken cancellationToken = default);
     }
 
     // A Etapa achada pela pipeline e os identificadores públicos do Fluxo e da Entrega, para o evento.
     public sealed record EtapaDaPipeline(EtapaFluxoEntity Etapa, Guid FluxoPublicId, Guid EntregaPublicId);
+
+    public sealed record FluxoParaDisparo(FluxoEntity Fluxo, Guid EntregaPublicId);
 }

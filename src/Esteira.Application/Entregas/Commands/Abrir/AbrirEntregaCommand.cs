@@ -8,6 +8,11 @@ using Esteira.Application.Interfaces.Usuario;
 using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Common.Resultados;
 using Esteira.Domain.Entregas;
+using Esteira.Domain.Fatias;
+using Esteira.Application.Interfaces.Fatias;
+using Esteira.Application.Interfaces.Integracoes;
+using Esteira.Application.Interfaces.UnitOfWork;
+using MassTransit;
 using MediatR;
 
 namespace Esteira.Application.Entregas.Commands.Abrir
@@ -17,9 +22,9 @@ namespace Esteira.Application.Entregas.Commands.Abrir
     public sealed record FluxoParaAbrir(Guid ProjetoId, TipoMudanca TipoMudanca, IReadOnlyList<FatiaParaAbrir> Fatias);
 
     // Sem rota HTTP (E1): quem chama é a E1a. Devolve o PublicId da Entrega aberta.
-    // ICommand (sem transação explícita): o TransactionBehavior salva só se o Result for sucesso.
+    // ITransactionRequest: com Features:E4 a Entrega, o SHA e as Ações do bot (outbox) vão numa transação só (E4.2).
     public sealed record AbrirEntregaCommand(Guid AplicacaoId, IReadOnlyList<FluxoParaAbrir> Fluxos)
-        : IRequest<Result<Guid>>, ICommand;
+        : IRequest<Result<Guid>>, ITransactionRequest;
 
     public sealed class AbrirEntregaHandler(
         IAcessoAplicacaoQuery acesso,
@@ -30,10 +35,21 @@ namespace Esteira.Application.Entregas.Commands.Abrir
         IEntregaRepositorio entregas,
         IUsuarioAtual usuario,
         IAuditoria auditoria,
-        TimeProvider relogio) : IRequestHandler<AbrirEntregaCommand, Result<Guid>>
+        TimeProvider relogio,
+        IGitLab? gitlab = null,
+        IAcaoBotRepositorio? acoes = null,
+        IUnitOfWork? uow = null,
+        IPublishEndpoint? publicador = null,
+        IOpcoesDaOrquestracao? orquestracao = null) : IRequestHandler<AbrirEntregaCommand, Result<Guid>>
     {
         private static readonly Erro SemPermissao = new(
             "entrega.sem-permissao", "Só Membro da Aplicação ou MOR abre uma Entrega.", TipoErro.Forbidden);
+
+        private const string RefPrincipal = "main";
+        private const string CodigoSemVerde = "gitlab.sem-pipeline-verde";
+
+        private static readonly Erro MainVermelha = new(
+            "entrega.main-vermelha", "A main do Projeto não tem pipeline verde; corrija a main antes de abrir a Entrega.", TipoErro.Conflict);
 
         private static readonly Erro ProjetoInvalido = new(
             "entrega.projeto-invalido", "O Projeto não pertence à Aplicação ou está inativo.", TipoErro.Validation);
@@ -73,10 +89,54 @@ namespace Esteira.Application.Entregas.Commands.Abrir
             if (!entrega.IsSuccess)
                 return Result<Guid>.Falha(entrega.Errors.ToArray());
 
+            // E4.2: com Features:E4, a `main` de cada Projeto do esquema precisa de pipeline verde ANTES de gravar qualquer coisa.
+            var disparos = new List<(FluxoEntity Fluxo, ProjetoEntity Projeto)>();
+            if (orquestracao is { E4Ligada: true } && gitlab is not null)
+            {
+                foreach (var fluxo in entrega.Value.Fluxos)
+                {
+                    var projeto = fluxos.Single(f => f.Projeto.Id == fluxo.ProjetoId).Projeto;
+                    if (projeto.DaPropriaEsteira)
+                        continue;
+
+                    var verde = await gitlab.ObterUltimoShaVerdeAsync(aplicacao.GrupoGitLabCaminho, projeto.ProjetoGitLabId, RefPrincipal, cancellationToken);
+                    if (!verde.IsSuccess)
+                        return verde.Errors[0].Code == CodigoSemVerde
+                            ? MainVermelha
+                            : Result<Guid>.Falha(verde.Errors.ToArray());
+
+                    var registrado = fluxo.RegistrarSha(verde.Value);
+                    if (!registrado.IsSuccess)
+                        return Result<Guid>.Falha(registrado.Errors.ToArray());
+
+                    disparos.Add((fluxo, projeto));
+                }
+            }
+
             await entregas.AdicionarAsync(entrega.Value, cancellationToken);
             auditoria.Registrar("Entrega", entrega.Value.PublicId, AcaoAuditoria.Criou, null,
                 new { entrega.Value.AplicacaoId, Situacao = EnumKebab.Texto(entrega.Value.Situacao), Fluxos = fluxos.Count },
                 new DadosDoRegistro(id.Value, CategoriaAuditoria.Entrega, ObjetoCodigo: entrega.Value.PublicId.ToString()));
+
+            if (disparos.Count > 0 && acoes is not null && uow is not null && publicador is not null)
+            {
+                // A Ação aponta para o Fluxo: o Id vem do banco, dentro desta mesma transação (o Commit do behavior fecha tudo).
+                await uow.SaveChangesAsync();
+                foreach (var (fluxo, projeto) in disparos)
+                {
+                    var acao = AcaoBotEntity.CriarDeFluxo(
+                        aplicacao.Id, projeto.Id, fluxo.Id, TipoAcaoBot.DispararFluxo, AmbienteDeploy.Qa,
+                        fluxo.Etapa(EtapaDoFluxo.Qa).TentativasDeDisparo, pessoa.Id, relogio.GetUtcNow().UtcDateTime);
+                    if (!acao.IsSuccess)
+                        return Result<Guid>.Falha(acao.Errors.ToArray());
+
+                    await acoes.AdicionarAsync(acao.Value, cancellationToken);
+                    await publicador.Publish(
+                        new AcaoBotPedida(acao.Value.PublicId, EnumKebab.Texto(acao.Value.Tipo), string.Empty, acao.Value.ChaveIdempotencia),
+                        cancellationToken);
+                }
+            }
+
             return Result<Guid>.Sucesso(entrega.Value.PublicId);
         }
     }

@@ -37,6 +37,8 @@ namespace Esteira.Integration.Tests.Entregas
             public Task<string?> ObterShaGravadoDoFluxoAsync(long fluxoId, CancellationToken cancellationToken = default) => interno.ObterShaGravadoDoFluxoAsync(fluxoId, cancellationToken);
             public Task<EtapaDaPipeline?> ObterEtapaPorPipelineAsync(long projetoId, long pipelineGitLabId, CancellationToken cancellationToken = default) => interno.ObterEtapaPorPipelineAsync(projetoId, pipelineGitLabId, cancellationToken);
             public Task RecarregarAsync(EtapaFluxoEntity etapa, CancellationToken cancellationToken = default) => interno.RecarregarAsync(etapa, cancellationToken);
+
+            public Task<FluxoParaDisparo?> ObterFluxoParaDisparoAsync(long fluxoId, CancellationToken cancellationToken = default) => interno.ObterFluxoParaDisparoAsync(fluxoId, cancellationToken);
         }
 
         private sealed class GanchoDeLeitura

@@ -4,6 +4,7 @@ using Esteira.Application.Interfaces.Integracoes;
 using Esteira.Application.Interfaces.UnitOfWork;
 using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Common.Resultados;
+using Esteira.Domain.Entregas;
 using Esteira.Domain.Fatias;
 using Microsoft.Extensions.Logging;
 
@@ -49,7 +50,8 @@ namespace Esteira.Application.Fatias.Decisoes
         ConclusaoDaAcaoBot conclusao,
         IUnitOfWork uow,
         TimeProvider relogio,
-        ILogger<ExecutorDeAcaoBot> log)
+        ILogger<ExecutorDeAcaoBot> log,
+        IEntregaRepositorio? entregas = null)
     {
         private const string CodigoIndisponivel = "gitlab.indisponivel";
         private const string CodigoMrNaoEstaAberta = "gitlab.mr-nao-esta-aberta";
@@ -58,6 +60,8 @@ namespace Esteira.Application.Fatias.Decisoes
         private const string CodigoMergeRecusado = "gitlab.merge-recusado";
         // Defensivo: a Ação aponta para uma Aplicação/Projeto que não existe (invariante de dados quebrada).
         private const string CodigoProjetoNaoEncontrado = "acao-bot.projeto-nao-encontrado";
+        private const string CodigoSemTriggerToken = "acao-bot.sem-trigger-token";
+        private const string CodigoFluxoSemSha = "acao-bot.fluxo-sem-sha";
         private const string StatusVerde = "success";
         private const string DescricaoDoToken = "esteira-acao-";
         private static readonly TimeSpan JanelaDeLimpeza = TimeSpan.FromHours(1);
@@ -114,6 +118,7 @@ namespace Esteira.Application.Fatias.Decisoes
                 TipoAcaoBot.Aprovar => await ExecutarAprovarAsync(acao, cancellationToken),
                 TipoAcaoBot.Reprovar => await ExecutarReprovarAsync(acao, cancellationToken),
                 TipoAcaoBot.Reabrir => await ExecutarReabrirAsync(acao, cancellationToken),
+                TipoAcaoBot.DispararFluxo => await ExecutarDispararFluxoAsync(acao, cancellationToken),
                 _ => ResultadoDaExecucao.NaoImplementada
             };
         }
@@ -168,6 +173,66 @@ namespace Esteira.Application.Fatias.Decisoes
                 // Apaga o token em todo caminho (sucesso, erro e cancelamento); falha só vai para o log, sem o valor.
                 await ApagarTriggerTokenAsync(doGitLab, token.Value.Id, acao);
             }
+        }
+
+        // disparar-fluxo (E4.2, critérios 3 e 4): cria a tag `fluxo/<id>` no SHA do Fluxo (idempotente) e dispara a pipeline da tag por
+        // trigger token (criado na hora e apagado em todo caminho). A Ação confirma com o PipelineId; reentrega com PipelineId confirma
+        // sem disparar de novo. Falha definitiva (a Conclusão leva a Etapa a `falhou`) ou transitória (retry do consumer).
+        private async Task<ResultadoDaExecucao> ExecutarDispararFluxoAsync(AcaoBotEntity acao, CancellationToken ct)
+        {
+            if (acao.Ambiente != AmbienteDeploy.Qa)
+                return ResultadoDaExecucao.NaoImplementada;
+
+            var doGitLab = await contexto.ResolverAsync(acao, ct);
+            if (doGitLab is null)
+                return await conclusao.FalharAsync(acao, CodigoProjetoNaoEncontrado, ct);
+
+            // Retomada (crash depois de criar a pipeline): não cria outra.
+            if (acao.PipelineId is not null)
+                return await conclusao.ConfirmarAsync(acao, ct);
+
+            var alvo = acao.FluxoId is { } fluxoId && entregas is not null
+                ? await entregas.ObterFluxoParaDisparoAsync(fluxoId, ct)
+                : null;
+            if (alvo?.Fluxo.Sha is not { } sha)
+                return await conclusao.FalharAsync(acao, CodigoFluxoSemSha, ct);
+
+            var tag = $"fluxo/{alvo.Fluxo.PublicId}";
+            var criouTag = await gitlab.CriarTagAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, tag, sha, ct);
+            if (!criouTag.IsSuccess)
+                return await TratarErroAsync(acao, criouTag.Errors[0], ct);
+
+            var token = await gitlab.CriarTriggerTokenAsync(
+                doGitLab.Grupo, doGitLab.ProjetoGitLabId, $"{DescricaoDoToken}{acao.ChaveIdempotencia}", ct);
+            if (!token.IsSuccess)
+                return EhTransitorio(token.Errors[0])
+                    ? ResultadoDaExecucao.Transitoria(token.Errors[0].Code)
+                    : await conclusao.FalharAsync(acao, CodigoSemTriggerToken, ct);
+
+            try
+            {
+                var variaveis = new Dictionary<string, string>
+                {
+                    ["PIPELINE_PROCESS"] = "fluxo",
+                    ["PIPELINE_ENV"] = "qa",
+                    ["ENTREGA_ID"] = alvo.EntregaPublicId.ToString(),
+                    ["FLUXO_ID"] = alvo.Fluxo.PublicId.ToString(),
+                    ["FLUXO_SHA"] = sha,
+                };
+                var pipeline = await gitlab.CriarPipelinePorTriggerAsync(
+                    doGitLab.Grupo, doGitLab.ProjetoGitLabId, token.Value.Token, tag, variaveis, ct);
+                if (!pipeline.IsSuccess)
+                    return await TratarErroAsync(acao, pipeline.Errors[0], ct);
+
+                acao.RegistrarPipeline(pipeline.Value);
+                await uow.SaveChangesAsync();
+            }
+            finally
+            {
+                await ApagarTriggerTokenAsync(doGitLab, token.Value.Id, acao);
+            }
+
+            return await conclusao.ConfirmarAsync(acao, ct);
         }
 
         private async Task<ResultadoDaExecucao> ExecutarAprovarAsync(AcaoBotEntity acao, CancellationToken ct)

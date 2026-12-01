@@ -1,0 +1,138 @@
+using System.ComponentModel;
+using System.Net;
+using System.Text;
+using AwesomeAssertions;
+using Esteira.AcL.GitLab;
+using Esteira.Domain.Common.Resultados;
+using Microsoft.Extensions.Logging.Testing;
+using Microsoft.Extensions.Options;
+
+namespace Esteira.Application.Tests.Aplicacoes
+{
+    // E4.2 (critérios 2 e 3): a porta IGitLab ganha o último SHA verde e a tag `fluxo/<id>` idempotente. GitLab falso.
+    [Trait("Fatia", "E4")]
+    public class GitLabHttpFluxoE4Tests
+    {
+        private const string Token = "glpat-BOT-SEGREDO-123";
+        private const string Sha = "0123456789abcdef0123456789abcdef01234567";
+        private const string OutroSha = "fedcba9876543210fedcba9876543210fedcba98";
+        private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+        private sealed class HandlerFalso(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
+        {
+            public List<HttpRequestMessage> Pedidos { get; } = [];
+            public List<string> Corpos { get; } = [];
+
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            {
+                Pedidos.Add(request);
+                Corpos.Add(request.Content is null ? string.Empty : request.Content.ReadAsStringAsync(cancellationToken).GetAwaiter().GetResult());
+                return Task.FromResult(responder(request));
+            }
+        }
+
+        private static HttpResponseMessage Json(HttpStatusCode status, string corpo)
+            => new(status) { Content = new StringContent(corpo, Encoding.UTF8, "application/json") };
+
+        private static (GitLabHttp Gitlab, HandlerFalso Handler) Criar(Func<HttpRequestMessage, HttpResponseMessage> responder)
+        {
+            var handler = new HandlerFalso(responder);
+            var opcoes = new GitLabOptions();
+            opcoes.Bots["valuto"] = new GitLabBotOptions { Token = Token };
+            var http = new HttpClient(handler) { BaseAddress = new Uri("https://gitlab.exemplo/") };
+            return (new GitLabHttp(http, Options.Create(opcoes), new FakeLogger<GitLabHttp>()), handler);
+        }
+
+        [Fact, DisplayName("ObterUltimoShaVerde: pega a pipeline success mais recente da ref e devolve o SHA dela")]
+        public async Task UltimoShaVerde_Devolve()
+        {
+            var (gitlab, handler) = Criar(_ => Json(HttpStatusCode.OK, $$"""[{"id":9,"sha":"{{Sha}}","status":"success"}]"""));
+
+            var r = await gitlab.ObterUltimoShaVerdeAsync("valuto", 10, "main", Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            r.Value.Should().Be(Sha);
+            var pedido = handler.Pedidos.Should().ContainSingle().Subject;
+            pedido.Method.Should().Be(HttpMethod.Get);
+            pedido.RequestUri!.AbsolutePath.Should().Be("/api/v4/projects/10/pipelines");
+            pedido.RequestUri.Query.Should().Contain("ref=main").And.Contain("status=success").And.Contain("order_by=id").And.Contain("sort=desc");
+            pedido.Headers.GetValues("PRIVATE-TOKEN").Should().ContainSingle().Which.Should().Be(Token);
+        }
+
+        [Fact, DisplayName("ObterUltimoShaVerde sem nenhuma pipeline verde: erro gitlab.sem-pipeline-verde")]
+        public async Task UltimoShaVerde_SemVerde()
+        {
+            var (gitlab, _) = Criar(_ => Json(HttpStatusCode.OK, "[]"));
+
+            var r = await gitlab.ObterUltimoShaVerdeAsync("valuto", 10, "main", Ct);
+
+            r.IsSuccess.Should().BeFalse();
+            r.Errors[0].Code.Should().Be("gitlab.sem-pipeline-verde");
+        }
+
+        [Fact, DisplayName("CriarTag 201: POST em /repository/tags com o nome e o SHA como ref")]
+        public async Task CriarTag_201()
+        {
+            var (gitlab, handler) = Criar(_ => Json(HttpStatusCode.Created, $$$"""{"name":"fluxo/abc","commit":{"id":"{{{Sha}}}"}}"""));
+
+            var r = await gitlab.CriarTagAsync("valuto", 10, "fluxo/abc", Sha, Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            var pedido = handler.Pedidos.Should().ContainSingle().Subject;
+            pedido.Method.Should().Be(HttpMethod.Post);
+            pedido.RequestUri!.AbsolutePath.Should().Be("/api/v4/projects/10/repository/tags");
+            handler.Corpos.Single().Should().Be($$"""{"tag_name":"fluxo/abc","ref":"{{Sha}}"}""");
+        }
+
+        [Fact, DisplayName("CriarTag com a tag já existente no mesmo SHA: sucesso (idempotente)")]
+        public async Task CriarTag_JaNoMesmoSha()
+        {
+            var (gitlab, handler) = Criar(p => p.Method == HttpMethod.Post
+                ? Json(HttpStatusCode.BadRequest, """{"message":"Tag fluxo/abc already exists"}""")
+                : Json(HttpStatusCode.OK, $$$"""{"name":"fluxo/abc","commit":{"id":"{{{Sha}}}"}}"""));
+
+            var r = await gitlab.CriarTagAsync("valuto", 10, "fluxo/abc", Sha, Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            handler.Pedidos.Last().Method.Should().Be(HttpMethod.Get);
+            handler.Pedidos.Last().RequestUri!.AbsolutePath.Should().Be("/api/v4/projects/10/repository/tags/fluxo%2Fabc");
+        }
+
+        [Fact, DisplayName("CriarTag com a tag já existente em outro SHA: gitlab.tag-ja-existe")]
+        public async Task CriarTag_EmOutroSha()
+        {
+            var (gitlab, _) = Criar(p => p.Method == HttpMethod.Post
+                ? Json(HttpStatusCode.BadRequest, """{"message":"Tag fluxo/abc already exists"}""")
+                : Json(HttpStatusCode.OK, $$$"""{"name":"fluxo/abc","commit":{"id":"{{{OutroSha}}}"}}"""));
+
+            var r = await gitlab.CriarTagAsync("valuto", 10, "fluxo/abc", Sha, Ct);
+
+            r.IsSuccess.Should().BeFalse();
+            r.Errors[0].Code.Should().Be("gitlab.tag-ja-existe");
+            r.Errors[0].Type.Should().Be(TipoErro.Conflict);
+        }
+
+        [Fact, DisplayName("ApagarTag 204: DELETE na tag com o nome codificado")]
+        public async Task ApagarTag_204()
+        {
+            var (gitlab, handler) = Criar(_ => new HttpResponseMessage(HttpStatusCode.NoContent));
+
+            var r = await gitlab.ApagarTagAsync("valuto", 10, "fluxo/abc", Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            var pedido = handler.Pedidos.Should().ContainSingle().Subject;
+            pedido.Method.Should().Be(HttpMethod.Delete);
+            pedido.RequestUri!.AbsolutePath.Should().Be("/api/v4/projects/10/repository/tags/fluxo%2Fabc");
+        }
+
+        [Fact, DisplayName("ApagarTag 404: a tag já não existe, então é sucesso (idempotente)")]
+        public async Task ApagarTag_404()
+        {
+            var (gitlab, _) = Criar(_ => Json(HttpStatusCode.NotFound, """{"message":"404 Tag Not Found"}"""));
+
+            var r = await gitlab.ApagarTagAsync("valuto", 10, "fluxo/abc", Ct);
+
+            r.IsSuccess.Should().BeTrue();
+        }
+    }
+}

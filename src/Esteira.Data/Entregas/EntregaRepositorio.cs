@@ -48,5 +48,20 @@ namespace Esteira.Data.Entregas
 
         public Task RecarregarAsync(EtapaFluxoEntity etapa, CancellationToken cancellationToken = default)
             => contexto.Entry(etapa).ReloadAsync(cancellationToken);
+
+        public async Task<FluxoParaDisparo?> ObterFluxoParaDisparoAsync(long fluxoId, CancellationToken cancellationToken = default)
+        {
+            var fluxo = await contexto.Set<FluxoEntity>()
+                .Include(f => f.Fatias)
+                .Include(f => f.Etapas)
+                .AsSplitQuery()
+                .FirstOrDefaultAsync(f => f.Id == fluxoId, cancellationToken);
+            if (fluxo is null)
+                return null;
+
+            var entregaPublicId = await contexto.Set<EntregaEntity>().AsNoTracking()
+                .Where(e => e.Id == fluxo.EntregaId).Select(e => e.PublicId).FirstAsync(cancellationToken);
+            return new FluxoParaDisparo(fluxo, entregaPublicId);
+        }
     }
 }

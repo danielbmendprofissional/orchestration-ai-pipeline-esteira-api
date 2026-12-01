@@ -147,6 +147,21 @@ namespace Esteira.Domain.Entregas
             return Result.Sucesso();
         }
 
+        public const string CodigoFalhaDeDisparo = "acao-bot.falhou";
+
+        // E4: o bot não conseguiu disparar a pipeline da Etapa (tag em outro SHA, sem trigger token, GitLab fora).
+        // nao-iniciado ou falhou -> falhou com acao-bot.falhou (idempotente na reentrega). A ocupação do Ambiente é mantida por quem chama.
+        public Result FalharNoDisparo(DateTime em)
+        {
+            if (Estado is not (EstadoEtapa.NaoIniciado or EstadoEtapa.Falhou))
+                return TransicaoInvalida();
+
+            Estado = EstadoEtapa.Falhou;
+            CodigoFalha = CodigoFalhaDeDisparo;
+            Marcar(em);
+            return Result.Sucesso();
+        }
+
         // E4: Reexecutar só vale com a Etapa falhou. Sobe a contagem e não muda o Estado (quem leva a executando é o esteira-abrir).
         public Result Reexecutar(DateTime em)
         {

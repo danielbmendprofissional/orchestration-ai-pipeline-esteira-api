@@ -117,5 +117,19 @@ namespace Esteira.Application.Interfaces.Integracoes
         // Sem código próprio para 404 (pipeline já sumiu): cai em gitlab.indisponivel, como os outros endpoints de pipeline.
         Task<Result<PipelineGitLabDto>> CancelarPipelineAsync(
             string grupoCaminho, long projetoId, long pipelineId, CancellationToken cancellationToken = default);
+
+        // ---- Fluxo (E4, ADR-0010): o bot escolhe o SHA e cria/apaga a tag `fluxo/<id>` ----
+
+        // SHA da pipeline `success` mais recente da referência (a `main`). Nenhuma pipeline verde -> gitlab.sem-pipeline-verde (NotFound).
+        Task<Result<string>> ObterUltimoShaVerdeAsync(
+            string grupoCaminho, long projetoId, string referencia, CancellationToken cancellationToken = default);
+
+        // Cria a tag no SHA. Idempotente: tag que já aponta para o mesmo SHA é sucesso; em outro SHA -> gitlab.tag-ja-existe (Conflict).
+        Task<Result> CriarTagAsync(
+            string grupoCaminho, long projetoId, string nome, string sha, CancellationToken cancellationToken = default);
+
+        // Apaga a tag. Idempotente: tag que não existe (404) é sucesso.
+        Task<Result> ApagarTagAsync(
+            string grupoCaminho, long projetoId, string nome, CancellationToken cancellationToken = default);
     }
 }

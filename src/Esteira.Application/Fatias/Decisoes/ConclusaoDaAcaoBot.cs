@@ -4,6 +4,8 @@ using Esteira.Application.Interfaces.Fatias;
 using Esteira.Application.Interfaces.Integracoes;
 using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Common.Resultados;
+using Esteira.Application.Interfaces.UnitOfWork;
+using Esteira.Domain.Entregas;
 using Esteira.Domain.Fatias;
 using MassTransit;
 using Microsoft.Extensions.Logging;
@@ -19,7 +21,10 @@ namespace Esteira.Application.Fatias.Decisoes
         IGitLab gitlab,
         RegistrarProgressoDaAcao progresso,
         IPublishEndpoint publicador,
-        ILogger<ConclusaoDaAcaoBot> log)
+        ILogger<ConclusaoDaAcaoBot> log,
+        IEntregaRepositorio? entregas = null,
+        IUnitOfWork? uow = null,
+        TimeProvider? relogio = null)
     {
         private const string RefPrincipal = "main";
 
@@ -36,7 +41,10 @@ namespace Esteira.Application.Fatias.Decisoes
         {
             // Republica a mensagem dos dependentes ainda pedidos ANTES de salvar: o outbox do MassTransit grava no
             // mesmo SaveChanges do RegistrarProgressoDaAcao, então a retomada da Ação do front é atômica com a confirmação.
-            var daFatia = await acoes.ListarDaFatiaAsync(acao.AplicacaoId, acao.FatiaCodigo, ct);
+            // Ação do Fluxo (E4) não tem Fatia nem dependentes.
+            IReadOnlyList<AcaoBotEntity> daFatia = acao.FatiaCodigo is null
+                ? []
+                : await acoes.ListarDaFatiaAsync(acao.AplicacaoId, acao.FatiaCodigo, ct);
             foreach (var dependente in daFatia.Where(a => a.DependeDeAcaoId == acao.Id && a.Estado == EstadoAcaoBot.Pedida))
                 await publicador.Publish(
                     new AcaoBotPedida(dependente.PublicId, EnumKebab.Texto(dependente.Tipo), dependente.FatiaCodigo, dependente.ChaveIdempotencia),
@@ -70,8 +78,52 @@ namespace Esteira.Application.Fatias.Decisoes
             var falha = await progresso.RegistrarAsync(acao.PublicId, EstadoAcaoBot.Falhou, codigo, ct, origem);
             if (!falha.IsSuccess)
                 log.LogWarning("Ação {Acao}: não foi possível registrar a falha ({Codigo}).", acao.PublicId, falha.Errors[0].Code);
+            else if (acao.Tipo == TipoAcaoBot.DispararFluxo)
+                await MarcarEtapaFalhouAsync(acao, ct);
 
             return ResultadoDaExecucao.Falhou(codigo);
+        }
+
+        // E4: disparar-fluxo falhou (definitivo ou tentativas esgotadas): a Etapa do Ambiente vai a `falhou` com acao-bot.falhou.
+        // A ocupação não é tocada (falhou mantém). Perdeu a corrida da Etapa (token de concorrência): relê o vencedor e decide de novo.
+        private async Task MarcarEtapaFalhouAsync(AcaoBotEntity acao, CancellationToken ct)
+        {
+            if (acao.FluxoId is not { } fluxoId || acao.Ambiente is not { } ambiente || entregas is null || uow is null)
+                return;
+
+            var alvo = await entregas.ObterFluxoParaDisparoAsync(fluxoId, ct);
+            if (alvo is null)
+                return;
+
+            var etapa = alvo.Fluxo.Etapa(ambiente switch
+            {
+                AmbienteDeploy.Qa => EtapaDoFluxo.Qa,
+                AmbienteDeploy.Hml => EtapaDoFluxo.Hml,
+                _ => EtapaDoFluxo.Prd
+            });
+
+            for (var tentativa = 0; tentativa < 2; tentativa++)
+            {
+                var agora = (relogio ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+                var marcada = etapa.FalharNoDisparo(agora);
+                if (!marcada.IsSuccess)
+                {
+                    log.LogInformation("Ação {Acao}: a Etapa já não aceita falha de disparo ({Codigo}).", acao.PublicId, marcada.Errors[0].Code);
+                    return;
+                }
+
+                try
+                {
+                    await uow.SaveChangesAsync();
+                    return;
+                }
+                catch (ConcorrenciaOtimistaException)
+                {
+                    await entregas.RecarregarAsync(etapa, ct);
+                }
+            }
+
+            log.LogWarning("Ação {Acao}: a Etapa mudou durante a falha de disparo; mantida como o vencedor deixou.", acao.PublicId);
         }
 
         // Para cada Projeto Angular da Fatia que teve `abrir-review` (qualquer estado), dispara o `preview-destroy` na

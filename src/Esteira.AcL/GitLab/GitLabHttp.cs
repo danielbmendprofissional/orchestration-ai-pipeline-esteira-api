@@ -50,6 +50,12 @@ namespace Esteira.AcL.GitLab
         private static readonly Erro MrNaoEncontrada = new(
             "gitlab.mr-nao-encontrada", "A merge request não foi encontrada no GitLab.", TipoErro.NotFound);
 
+        private static readonly Erro SemPipelineVerde = new(
+            "gitlab.sem-pipeline-verde", "A branch não tem nenhuma pipeline verde no GitLab.", TipoErro.NotFound);
+
+        private static readonly Erro TagJaExiste = new(
+            "gitlab.tag-ja-existe", "A tag já existe no GitLab apontando para outro SHA.", TipoErro.Conflict);
+
         private static readonly Erro MergeRecusado = new(
             "gitlab.merge-recusado", "O GitLab recusou o merge (conflito ou regra do projeto).", TipoErro.Conflict);
 
@@ -380,6 +386,79 @@ namespace Esteira.AcL.GitLab
                 return Result<PipelineGitLabDto>.Falha(ErroDeEscritaDoProjeto(mensagem.StatusCode));
 
             return await LerJsonAsync(mensagem, MapearPipeline, cancellationToken);
+        }
+
+        public async Task<Result<string>> ObterUltimoShaVerdeAsync(
+            string grupoCaminho, long projetoId, string referencia, CancellationToken cancellationToken = default)
+        {
+            var url = $"api/v4/projects/{projetoId}/pipelines?ref={Uri.EscapeDataString(referencia)}&status=success&order_by=id&sort=desc&per_page=1";
+            var resposta = await ExecutarAsync(grupoCaminho, HttpMethod.Get, url, null, cancellationToken);
+            if (resposta.Erro is not null)
+                return Result<string>.Falha(resposta.Erro);
+
+            using var mensagem = resposta.Mensagem!;
+            if (!mensagem.IsSuccessStatusCode)
+                return Result<string>.Falha(ErroDeEscritaDoProjeto(mensagem.StatusCode));
+
+            var lido = await LerJsonAsync(mensagem, raiz =>
+                raiz.ValueKind == JsonValueKind.Array && raiz.GetArrayLength() > 0
+                    ? raiz[0].GetProperty("sha").GetString()
+                    : null, cancellationToken);
+            if (!lido.IsSuccess)
+                return Result<string>.Falha(lido.Errors.ToArray());
+
+            return string.IsNullOrWhiteSpace(lido.Value)
+                ? Result<string>.Falha(SemPipelineVerde)
+                : Result<string>.Sucesso(lido.Value);
+        }
+
+        public async Task<Result> CriarTagAsync(
+            string grupoCaminho, long projetoId, string nome, string sha, CancellationToken cancellationToken = default)
+        {
+            var resposta = await ExecutarAsync(
+                grupoCaminho, HttpMethod.Post, $"api/v4/projects/{projetoId}/repository/tags",
+                CorpoJson(new { tag_name = nome, @ref = sha }), cancellationToken);
+            if (resposta.Erro is not null)
+                return Result.Falha(resposta.Erro);
+
+            using var mensagem = resposta.Mensagem!;
+            if (mensagem.IsSuccessStatusCode)
+                return Result.Sucesso();
+
+            // 400/409: a tag já existe. Idempotente só se ela aponta para o mesmo SHA; senão é conflito.
+            if (mensagem.StatusCode is not (HttpStatusCode.BadRequest or HttpStatusCode.Conflict))
+                return Result.Falha(ErroDeEscritaDoProjeto(mensagem.StatusCode));
+
+            var atual = await ExecutarAsync(
+                grupoCaminho, HttpMethod.Get, $"api/v4/projects/{projetoId}/repository/tags/{Uri.EscapeDataString(nome)}", null, cancellationToken);
+            if (atual.Erro is not null)
+                return Result.Falha(atual.Erro);
+
+            using var existente = atual.Mensagem!;
+            if (!existente.IsSuccessStatusCode)
+                return Result.Falha(ErroDeEscritaDoProjeto(existente.StatusCode));
+
+            var lido = await LerJsonAsync(existente, raiz => raiz.GetProperty("commit").GetProperty("id").GetString(), cancellationToken);
+            if (!lido.IsSuccess)
+                return Result.Falha(lido.Errors.ToArray());
+
+            return string.Equals(lido.Value, sha, StringComparison.OrdinalIgnoreCase) ? Result.Sucesso() : Result.Falha(TagJaExiste);
+        }
+
+        public async Task<Result> ApagarTagAsync(
+            string grupoCaminho, long projetoId, string nome, CancellationToken cancellationToken = default)
+        {
+            var resposta = await ExecutarAsync(
+                grupoCaminho, HttpMethod.Delete, $"api/v4/projects/{projetoId}/repository/tags/{Uri.EscapeDataString(nome)}", null, cancellationToken);
+            if (resposta.Erro is not null)
+                return Result.Falha(resposta.Erro);
+
+            using var mensagem = resposta.Mensagem!;
+            // 404 = a tag já não existe; apagar é idempotente.
+            if (mensagem.StatusCode == HttpStatusCode.NotFound || mensagem.IsSuccessStatusCode)
+                return Result.Sucesso();
+
+            return Result.Falha(ErroDeEscritaDoProjeto(mensagem.StatusCode));
         }
 
         public async Task<Result<IReadOnlyList<TriggerTokenListadoGitLabDto>>> ListarTriggerTokensAsync(
