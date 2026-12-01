@@ -41,7 +41,10 @@ namespace Esteira.Application.Eventos
         IEntregaRepositorio? entregas = null,
         IUnitOfWork? unitOfWork = null,
         IOpcoesDaEntrega? opcoes = null,
-        TimeProvider? relogio = null) : ITratadorDeWebhookGitLab
+        TimeProvider? relogio = null,
+        Esteira.Application.Entregas.Orquestracao.IOrquestradorDoFluxo? orquestrador = null,
+        IDeployRepositorio? deploys = null,
+        IConsultasDaOrquestracao? consultas = null) : ITratadorDeWebhookGitLab
     {
         public const string EventoPipeline = "Pipeline Hook";
         public const string EventoMergeRequest = "Merge Request Hook";
@@ -97,9 +100,64 @@ namespace Esteira.Application.Eventos
                 projeto.AplicacaoPublicId, projeto.ProjetoPublicId, pipelineId, status,
                 Texto(atributos, "ref") ?? string.Empty, Texto(atributos, "sha") ?? string.Empty), ct);
 
-            await AplicarNaEtapaAsync(projeto, pipelineId, status, Texto(atributos, "finished_at"), ct);
+            // Pipeline filha (um Destino): atualiza só o Deploy; o estado da Etapa vem da pipeline mãe, que espera a filha.
+            if (OrigemDaFilha(raiz) is { } mae)
+                await AplicarNoDeployAsync(projeto, mae, pipelineId, status, atributos, ct);
+            else
+                await AplicarNaEtapaAsync(projeto, pipelineId, status, Texto(atributos, "finished_at"), ct);
 
             return Result.Sucesso();
+        }
+
+        // `source_pipeline.pipeline_id` do Pipeline Hook de uma pipeline filha: o id da pipeline mãe.
+        private static long? OrigemDaFilha(JsonElement raiz)
+            => raiz.TryGetProperty("source_pipeline", out var origem) && origem.ValueKind == JsonValueKind.Object
+                && origem.TryGetProperty("pipeline_id", out var id) && id.TryGetInt64(out var mae) ? mae : null;
+
+        // E4 (critério 17): casa a pipeline mãe com a Etapa e o Destino (variável DESTINO da filha) com a linha de Deploy. Nada aqui devolve
+        // erro ao webhook. Sem Features:E4, ou sem linha para o Destino, é no-op.
+        private async Task AplicarNoDeployAsync(ProjetoDoWebhook projeto, long maeId, long filhaId, string status, JsonElement atributos, CancellationToken ct)
+        {
+            if (orquestrador?.Ativo != true || deploys is null || entregas is null || unitOfWork is null)
+                return;
+
+            try
+            {
+                var destino = VariavelDaPipeline(atributos, "DESTINO");
+                var achada = destino is null ? null : await entregas.ObterEtapaPorPipelineAsync(projeto.ProjetoId, maeId, ct);
+                var deploy = achada is null ? null : await deploys.ObterAsync(achada.Etapa.Id, destino!, ct);
+                if (achada is null || deploy is null)
+                    return;
+
+                var eventoEm = LerData(Texto(atributos, "finished_at")) ?? (relogio ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+                var antes = (deploy.Estado, deploy.PipelineGitLabId);
+                var aplicado = deploy.AplicarStatusDaPipeline(status, filhaId, eventoEm);
+                if (!aplicado.IsSuccess || (deploy.Estado, deploy.PipelineGitLabId) == antes)
+                    return;
+
+                await unitOfWork.SaveChangesAsync();
+                await eventos.PublicarAsync(new EntregaAtualizada(projeto.AplicacaoPublicId, achada.EntregaPublicId, achada.FluxoPublicId,
+                    EnumKebab.Texto(achada.Etapa.Etapa), EnumKebab.Texto(achada.Etapa.Estado)), ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogWarning(ex, "Pipeline {Pipeline}: falha ao aplicar o status ao Deploy; webhook segue sem erro.", filhaId);
+            }
+        }
+
+        // Valor da variável da pipeline em `object_attributes.variables` ([{ key, value }]); nulo se ausente.
+        private static string? VariavelDaPipeline(JsonElement atributos, string chave)
+        {
+            if (!atributos.TryGetProperty("variables", out var variaveis) || variaveis.ValueKind != JsonValueKind.Array)
+                return null;
+
+            foreach (var v in variaveis.EnumerateArray())
+            {
+                if (Texto(v, "key") == chave)
+                    return Texto(v, "value");
+            }
+
+            return null;
         }
 
         // E1b: a Etapa só é exibição, então nada aqui devolve erro ao webhook (no-op com log, sem corpo). Casa por id da
@@ -118,6 +176,7 @@ namespace Esteira.Application.Eventos
                 var etapa = achada.Etapa;
                 var eventoEm = LerData(finishedAt) ?? (relogio ?? TimeProvider.System).GetUtcNow().UtcDateTime;
 
+                var liberou = false;
                 for (var tentativa = 0; tentativa < 2; tentativa++)
                 {
                     // Depois do conflito o vencedor pode ter guardado outra pipeline na Etapa (novo esteira-abrir): esta não é mais dela.
@@ -134,6 +193,21 @@ namespace Esteira.Application.Eventos
                     }
                     if ((etapa.Estado, etapa.CodigoFalha) == antes)
                         return;
+
+                    // E4 (critério 10): a prd concluida solta a ocupação da produção (e promove a fila), na mesma gravação da Etapa.
+                    // falhou/bloqueada mantêm a ocupação.
+                    if (!liberou && orquestrador?.Ativo == true && consultas is not null && etapa.Etapa == EtapaDoFluxo.Prd && etapa.Estado == EstadoEtapa.Concluido)
+                    {
+                        liberou = true;
+                        var pessoaId = await consultas.ObterAbertaPorDoFluxoAsync(etapa.FluxoId, ct);
+                        if (pessoaId is { } pessoa)
+                        {
+                            var liberada = await orquestrador.AoLiberarAsync(
+                                new Esteira.Application.Entregas.Orquestracao.ContextoDaOrquestracao(projeto.AplicacaoId, pessoa), projeto.ProjetoId, AmbienteDeploy.Producao, ct);
+                            if (!liberada.IsSuccess)
+                                log.LogWarning("Pipeline {Pipeline}: não liberou a produção ({Codigo}).", pipelineId, liberada.Errors.FirstOrDefault()?.Code);
+                        }
+                    }
 
                     try
                     {

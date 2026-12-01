@@ -120,6 +120,7 @@ namespace Esteira.Application.Fatias.Decisoes
                 TipoAcaoBot.Reabrir => await ExecutarReabrirAsync(acao, cancellationToken),
                 TipoAcaoBot.DispararFluxo => await ExecutarDispararFluxoAsync(acao, cancellationToken),
                 TipoAcaoBot.Promover => await ExecutarDispararFluxoAsync(acao, cancellationToken),
+                TipoAcaoBot.CancelarPipeline => await ExecutarCancelarPipelineAsync(acao, cancellationToken),
                 _ => ResultadoDaExecucao.NaoImplementada
             };
         }
@@ -252,6 +253,34 @@ namespace Esteira.Application.Fatias.Decisoes
             {
                 await ApagarTriggerTokenAsync(doGitLab, token.Value.Id, acao);
             }
+
+            return await conclusao.ConfirmarAsync(acao, ct);
+        }
+
+        // cancelar-pipeline (E4.4, critério 11): Fluxo Superado no qa. Cancela a pipeline guardada na Ação (se houver) e apaga a tag
+        // `fluxo/<id>`; os dois passos são idempotentes, então a reentrega repete sem efeito. Falha transitória segue o retry do consumer.
+        private async Task<ResultadoDaExecucao> ExecutarCancelarPipelineAsync(AcaoBotEntity acao, CancellationToken ct)
+        {
+            var doGitLab = await contexto.ResolverAsync(acao, ct);
+            if (doGitLab is null)
+                return await conclusao.FalharAsync(acao, CodigoProjetoNaoEncontrado, ct);
+
+            var alvo = acao.FluxoId is { } fluxoId && entregas is not null
+                ? await entregas.ObterFluxoParaDisparoAsync(fluxoId, ct)
+                : null;
+            if (alvo is null)
+                return await conclusao.FalharAsync(acao, CodigoProjetoNaoEncontrado, ct);
+
+            if (acao.PipelineId is { } pipelineId)
+            {
+                var cancelada = await gitlab.CancelarPipelineAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, pipelineId, ct);
+                if (!cancelada.IsSuccess)
+                    return await TratarErroAsync(acao, cancelada.Errors[0], ct);
+            }
+
+            var apagou = await gitlab.ApagarTagAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, $"fluxo/{alvo.Fluxo.PublicId}", ct);
+            if (!apagou.IsSuccess)
+                return await TratarErroAsync(acao, apagou.Errors[0], ct);
 
             return await conclusao.ConfirmarAsync(acao, ct);
         }

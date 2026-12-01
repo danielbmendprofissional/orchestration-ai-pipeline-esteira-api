@@ -27,6 +27,10 @@ namespace Esteira.Application.Entregas.Orquestracao
         // O hml do Fluxo ficou reprovada/pulada (reprovar, Atalho): solta o que ele ocupa ou espera no hml e promove a fila.
         Task<Result> AoSairDoHmlAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default);
 
+        // E4.4 (critério 11): o `esteira-abrir` do qa registrou o Artefato do `novoFluxo`: os Fluxos mais velhos do Projeto com o qa não aprovado
+        // ficam Superados (cancelar-pipeline + tag), soltam ocupação/fila, e a Entrega encerra quando todos os Fluxos dela estão Superados.
+        Task<Result> AoSuperarAsync(ContextoDaOrquestracao contexto, FluxoEntity novoFluxo, CancellationToken cancellationToken = default);
+
         // Substituir (hml): o Fluxo precisa estar na fila do hml; o ocupante vira Superado e este Fluxo entra.
         Task<Result> SubstituirAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default);
     }

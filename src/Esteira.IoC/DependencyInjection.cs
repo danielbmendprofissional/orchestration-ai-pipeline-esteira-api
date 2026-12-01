@@ -40,6 +40,8 @@ namespace Esteira.IoC
             services.AddScoped<Esteira.Domain.Entregas.IEntregaRepositorio, Esteira.Data.Entregas.EntregaRepositorio>();
             services.AddScoped<Esteira.Domain.Entregas.IOcupacaoAmbienteRepositorio, Esteira.Data.Entregas.OcupacaoAmbienteRepositorio>();
             services.AddScoped<Esteira.Domain.Entregas.IFilaAmbienteRepositorio, Esteira.Data.Entregas.FilaAmbienteRepositorio>();
+            services.AddScoped<Esteira.Domain.Entregas.IDeployRepositorio, Esteira.Data.Entregas.DeployRepositorio>();
+            services.AddScoped<Esteira.Domain.Entregas.IConsultasDaOrquestracao, Esteira.Data.Entregas.ConsultasDaOrquestracao>();
             services.AddScoped<Esteira.Application.Entregas.Pipeline.IProjetoDaPipelineQuery, Esteira.Data.Entregas.ProjetoDaPipelineQuery>();
             services.AddScoped<Esteira.Application.Entregas.Pipeline.PorteiroDaPipeline>();
             // E1.4: passos 3–9 do `esteira-abrir`.

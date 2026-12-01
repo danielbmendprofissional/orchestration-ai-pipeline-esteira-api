@@ -19,7 +19,7 @@ namespace Esteira.Application.Entregas.Orquestracao
     public sealed class OrquestradorDoFluxo(
         IOpcoesDaOrquestracao opcoes, IOcupacaoAmbienteRepositorio ocupacoes, IFilaAmbienteRepositorio fila, IAcaoBotRepositorio acoes,
         IEntregaRepositorio entregas, IProjetoRepositorio projetos, IUnitOfWork uow, IAuditoria auditoria, IPublishEndpoint publicador,
-        TimeProvider relogio) : IOrquestradorDoFluxo
+        TimeProvider relogio, IConsultasDaOrquestracao? consultas = null) : IOrquestradorDoFluxo
     {
         public bool Ativo => opcoes.E4Ligada;
 
@@ -71,6 +71,65 @@ namespace Esteira.Application.Entregas.Orquestracao
             return ocupante?.FluxoId == fluxo.Id
                 ? await AoLiberarAsync(contexto, fluxo.ProjetoId, AmbienteDeploy.Hml, cancellationToken)
                 : Result.Sucesso();
+        }
+
+        // Duas fases: primeiro todos os elegíveis viram Superados (e pedem `cancelar-pipeline`), depois soltam ocupação e fila. Assim a
+        // liberação de um nunca promove outro que também está sendo Superado agora.
+        public async Task<Result> AoSuperarAsync(ContextoDaOrquestracao contexto, FluxoEntity novoFluxo, CancellationToken cancellationToken = default)
+        {
+            if (!Ativo || consultas is null || novoFluxo.Superado || await DaPropriaEsteiraAsync(novoFluxo.ProjetoId, cancellationToken))
+                return Result.Sucesso();
+
+            var agora = relogio.GetUtcNow().UtcDateTime;
+            var superados = new List<(EntregaEntity Entrega, FluxoEntity Fluxo)>();
+            var abertas = await consultas.ListarEntregasAbertasComFluxosAnterioresAsync(novoFluxo.ProjetoId, novoFluxo.Id, cancellationToken);
+            foreach (var entrega in abertas)
+            {
+                foreach (var fluxo in entrega.Fluxos.Where(f => f.ElegivelParaSuperarNoQa(novoFluxo)))
+                {
+                    var superado = fluxo.Superar(novoFluxo.Id, agora);
+                    if (!superado.IsSuccess)
+                        return superado;
+
+                    var acao = AcaoBotEntity.CriarDeFluxo(
+                        entrega.AplicacaoId, fluxo.ProjetoId, fluxo.Id, TipoAcaoBot.CancelarPipeline, AmbienteDeploy.Qa, 0, contexto.PessoaId, agora);
+                    if (!acao.IsSuccess)
+                        return Result.Falha([.. acao.Errors]);
+                    if (fluxo.Etapa(EtapaDoFluxo.Qa).PipelineGitLabId is { } pipelineId)
+                        acao.Value.RegistrarPipeline(pipelineId);
+
+                    await acoes.AdicionarAsync(acao.Value, cancellationToken);
+                    await publicador.Publish(
+                        new AcaoBotPedida(acao.Value.PublicId, EnumKebab.Texto(TipoAcaoBot.CancelarPipeline), string.Empty, acao.Value.ChaveIdempotencia), cancellationToken);
+                    Auditar(contexto, fluxo, AmbienteDeploy.Qa, $"foi Superado pelo Fluxo {novoFluxo.PublicId}");
+                    superados.Add((entrega, fluxo));
+                }
+            }
+
+            foreach (var (entrega, fluxo) in superados)
+            {
+                foreach (var ambiente in new[] { AmbienteDeploy.Hml, AmbienteDeploy.Producao })
+                {
+                    var naFila = (await fila.ListarAsync(fluxo.ProjetoId, ambiente, cancellationToken)).FirstOrDefault(f => f.FluxoId == fluxo.Id);
+                    if (naFila is not null)
+                    {
+                        fila.Remover(naFila);
+                        Auditar(contexto, fluxo, ambiente, "saiu da fila");
+                    }
+
+                    var ocupante = await ocupacoes.ObterAsync(fluxo.ProjetoId, ambiente, cancellationToken);
+                    if (ocupante?.FluxoId == fluxo.Id)
+                    {
+                        var liberada = await AoLiberarAsync(contexto, fluxo.ProjetoId, ambiente, cancellationToken);
+                        if (!liberada.IsSuccess)
+                            return liberada;
+                    }
+                }
+
+                entrega.EncerrarSeSuperada();
+            }
+
+            return Result.Sucesso();
         }
 
         public async Task<Result> SubstituirAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default)

@@ -68,7 +68,9 @@ namespace Esteira.Application.Entregas.Pipeline
         IAcessoAplicacaoQuery? acesso = null,
         IPublicadorDeEventos? eventos = null,
         IOpcoesDaEntrega? opcoes = null,
-        ILogger<AbrirPipelineHandler>? log = null) : IAbrirPipeline
+        ILogger<AbrirPipelineHandler>? log = null,
+        Esteira.Application.Entregas.Orquestracao.IOrquestradorDoFluxo? orquestrador = null,
+        IDeployRepositorio? deploys = null) : IAbrirPipeline
     {
         private static readonly Erro NaoSuportado = new("pipeline.processo-nao-suportado", "O processo não é suportado por esta versão da Esteira.", TipoErro.Failure);
         private static readonly Erro SemEntrega = new("pipeline.sem-entrega-aberta", "Não há Entrega aberta para este Fluxo.", TipoErro.Conflict);
@@ -77,6 +79,7 @@ namespace Esteira.Application.Entregas.Pipeline
         private static readonly Erro ShaDiferente = new("pipeline.sha-diferente", "O SHA difere do registrado no Fluxo.", TipoErro.Conflict);
         private static readonly Erro AtalhoObrigatorio = new("pipeline.atalho-obrigatorio", "O Atalho exige atalho_por e atalho_motivo.", TipoErro.Failure);
         private static readonly Erro EtapaAnteriorBloqueada = new("pipeline.etapa-anterior-bloqueada", "Uma Etapa anterior do Fluxo está bloqueada; corrija e reexecute antes de promover.", TipoErro.Conflict);
+        private static readonly Erro FluxoSuperado = new("pipeline.fluxo-superado", "O Fluxo foi Superado por outro mais novo.", TipoErro.Conflict);
         private const int TentativasDeReserva = 3;
         private static readonly Erro ConflitoDeGravacao = new("pipeline.conflito-de-gravacao", "Outra gravação concorrente no mesmo Fluxo; tente de novo.", TipoErro.Conflict);
         private static readonly Erro CorpoInvalido = new("pipeline.corpo-invalido", "O corpo da requisição é inválido.", TipoErro.Failure);
@@ -97,7 +100,12 @@ namespace Esteira.Application.Entregas.Pipeline
             var projetoId = await projetosPorCaminho.ObterIdAtivoAsync(entrada.Projeto, cancellationToken);
             var entrega = projetoId is null ? null : await entregas.ObterPorPublicIdAsync(entrada.EntregaId, cancellationToken);
             var fluxo = entrega?.Fluxos.FirstOrDefault(f => f.PublicId == entrada.FluxoId);
-            if (entrega is null || entrega.Situacao != SituacaoEntrega.Aberta || fluxo is null || fluxo.ProjetoId != projetoId)
+            if (entrega is null || fluxo is null || fluxo.ProjetoId != projetoId)
+                return SemEntrega;
+            // E4: Fluxo Superado (a Entrega pode já ter encerrado por isso) recusa com o motivo certo, antes de qualquer gravação.
+            if (fluxo.Superado)
+                return FluxoSuperado;
+            if (entrega.Situacao != SituacaoEntrega.Aberta)
                 return SemEntrega;
 
             // 5. Ambiente habilitado.
@@ -165,6 +173,20 @@ namespace Esteira.Application.Entregas.Pipeline
                 if (!reserva.IsSuccess) return Result<AbrirPipelineResposta>.Falha(reserva.Errors.ToArray());
             }
 
+            // E4 (critério 11): o Artefato do Fluxo novo no qa supera os mais velhos do Projeto, na mesma gravação.
+            var e4 = orquestrador?.Ativo == true;
+            var lista = await destinos.ListarAsync(fluxo.ProjetoId, ambiente, cancellationToken);
+            if (e4 && fluxoProcesso && ambiente == AmbienteDeploy.Qa)
+            {
+                var superou = await orquestrador!.AoSuperarAsync(new Esteira.Application.Entregas.Orquestracao.ContextoDaOrquestracao(entrega.AplicacaoId, entrega.AbertaPorPessoaId), fluxo, cancellationToken);
+                if (!superou.IsSuccess)
+                    return Result<AbrirPipelineResposta>.Falha(superou.Errors.ToArray());
+            }
+
+            // E4 (critério 17): uma linha de Deploy por Destino, na mesma gravação.
+            if (e4 && deploys is not null)
+                await RegistrarDeploysAsync(fluxo, ambiente, lista, relogio.GetUtcNow().UtcDateTime, cancellationToken);
+
             // A promoção só mexe na Etapa (o SHA já estava gravado): se a reserva não gravou, grava agora.
             if (fluxoProcesso || (gravou && mudancas.Count > 0))
             {
@@ -203,9 +225,26 @@ namespace Esteira.Application.Entregas.Pipeline
                 await PublicarAsync(entrega, fluxo, mudancas, cancellationToken);
 
             // 9. Resposta.
-            var lista = await destinos.ListarAsync(fluxo.ProjetoId, ambiente, cancellationToken);
             var teto = await tetoCusto.ObterAsync(entrega.AplicacaoId, cancellationToken) ?? opcoesAgentes.TetoCustoPadraoUsd;
             return Result<AbrirPipelineResposta>.Sucesso(new AbrirPipelineResposta(fluxo.FeatureFlags(ambiente), lista, teto));
+        }
+
+        // Cria a linha do Destino que ainda não existe; a que já terminou volta a executando (nova pipeline, retry/reexecução).
+        private async Task RegistrarDeploysAsync(FluxoEntity fluxo, AmbienteDeploy ambiente, IReadOnlyList<DestinoNaResposta> lista, DateTime em, CancellationToken ct)
+        {
+            var etapa = fluxo.Etapa(ambiente switch { AmbienteDeploy.Qa => EtapaDoFluxo.Qa, AmbienteDeploy.Hml => EtapaDoFluxo.Hml, _ => EtapaDoFluxo.Prd });
+            foreach (var destino in lista)
+            {
+                var existente = await deploys!.ObterAsync(etapa.Id, destino.Nome, ct);
+                if (existente is null)
+                {
+                    var novo = DeployEntity.Criar(etapa.Id, destino.Nome, destino.Ordem, em);
+                    if (novo.IsSuccess)
+                        await deploys.AdicionarAsync(novo.Value, ct);
+                }
+                else if (existente.Estado != EstadoDeploy.Executando)
+                    existente.Reiniciar(null, em);
+            }
         }
 
         private static EtapaDoFluxo[] EtapasAnteriores(AmbienteDeploy ambiente) => ambiente switch
