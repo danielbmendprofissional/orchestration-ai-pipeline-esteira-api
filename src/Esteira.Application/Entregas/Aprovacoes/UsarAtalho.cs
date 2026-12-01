@@ -1,8 +1,10 @@
 using Esteira.Application.Aplicacoes;
 using Esteira.Application.Common.Extensions;
+using Esteira.Application.Entregas.Orquestracao;
 using Esteira.Application.Entregas.Queries.Obter;
 using Esteira.Application.Eventos;
 using Esteira.Application.Excecoes;
+using Esteira.Application.Fatias.Decisoes;
 using Esteira.Application.Interfaces.Aplicacoes;
 using Esteira.Application.Interfaces.Auditoria;
 using Esteira.Application.Interfaces.UnitOfWork;
@@ -33,7 +35,8 @@ namespace Esteira.Application.Entregas.Aprovacoes
     // Texto de pessoa (ordenadoPor, motivo) nunca vai ao log.
     public sealed class UsarAtalhoHandler(
         IEntregaRepositorio entregas, IAutorizacaoAplicacao autorizacao, IAcessoAplicacaoQuery acesso, IUnitOfWork uow, IAuditoria auditoria,
-        IUsuarioAtual usuario, TimeProvider relogio, IPublicadorDeEventos eventos, ICriadorDeLote lote, ILogger<UsarAtalhoHandler>? log = null)
+        IUsuarioAtual usuario, TimeProvider relogio, IPublicadorDeEventos eventos, ICriadorDeLote lote, ILogger<UsarAtalhoHandler>? log = null,
+        IOrquestradorDoFluxo? orquestrador = null, IPessoaRepositorio? pessoas = null)
         : IRequestHandler<UsarAtalhoCommand, Result<AtalhoDto>>
     {
         private const int MaxNome = 200, MinMotivo = 10, MaxMotivo = 1000;
@@ -116,6 +119,24 @@ namespace Esteira.Application.Entregas.Aprovacoes
                 {
                     await uow.RollbackAsync();
                     return Result<AtalhoDto>.Falha(aplicada.Errors.ToArray());
+                }
+
+                // E4.3: o hml pulado solta a ocupação (e a vaga na fila) e a fila anda, na mesma transação.
+                if (orquestrador is { Ativo: true } && pessoas is not null)
+                {
+                    var pessoa = await pessoas.ObterPorSubAsync(usuario.Id, cancellationToken);
+                    if (pessoa is null)
+                    {
+                        await uow.RollbackAsync();
+                        return DecisaoErros.PessoaNaoRegistrada;
+                    }
+
+                    var orquestrado = await orquestrador.AoSairDoHmlAsync(new ContextoDaOrquestracao(entrega.AplicacaoId, pessoa.Id), fluxo, cancellationToken);
+                    if (!orquestrado.IsSuccess)
+                    {
+                        await uow.RollbackAsync();
+                        return Result<AtalhoDto>.Falha(orquestrado.Errors.ToArray());
+                    }
                 }
 
                 if (etapas.Select(e => e.Estado).Zip(estadosAntes).Any(p => p.First != p.Second))

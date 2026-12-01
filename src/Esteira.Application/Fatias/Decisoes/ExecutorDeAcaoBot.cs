@@ -119,6 +119,7 @@ namespace Esteira.Application.Fatias.Decisoes
                 TipoAcaoBot.Reprovar => await ExecutarReprovarAsync(acao, cancellationToken),
                 TipoAcaoBot.Reabrir => await ExecutarReabrirAsync(acao, cancellationToken),
                 TipoAcaoBot.DispararFluxo => await ExecutarDispararFluxoAsync(acao, cancellationToken),
+                TipoAcaoBot.Promover => await ExecutarDispararFluxoAsync(acao, cancellationToken),
                 _ => ResultadoDaExecucao.NaoImplementada
             };
         }
@@ -178,10 +179,13 @@ namespace Esteira.Application.Fatias.Decisoes
         // disparar-fluxo (E4.2, critérios 3 e 4): cria a tag `fluxo/<id>` no SHA do Fluxo (idempotente) e dispara a pipeline da tag por
         // trigger token (criado na hora e apagado em todo caminho). A Ação confirma com o PipelineId; reentrega com PipelineId confirma
         // sem disparar de novo. Falha definitiva (a Conclusão leva a Etapa a `falhou`) ou transitória (retry do consumer).
+        // E4.3: o mesmo caminho serve ao `promover` (hml e produção: pipeline `promocao` da tag que já existe, ARTEFATO_SHA = SHA do Fluxo)
+        // e ao `disparar-fluxo` em produção (Atalho: o Artefato nasce ali, com ATALHO_POR e ATALHO_MOTIVO).
         private async Task<ResultadoDaExecucao> ExecutarDispararFluxoAsync(AcaoBotEntity acao, CancellationToken ct)
         {
-            if (acao.Ambiente != AmbienteDeploy.Qa)
+            if (acao.Ambiente is not { } ambiente || (acao.Tipo == TipoAcaoBot.DispararFluxo && ambiente == AmbienteDeploy.Hml))
                 return ResultadoDaExecucao.NaoImplementada;
+            var promocao = acao.Tipo == TipoAcaoBot.Promover;
 
             var doGitLab = await contexto.ResolverAsync(acao, ct);
             if (doGitLab is null)
@@ -198,9 +202,13 @@ namespace Esteira.Application.Fatias.Decisoes
                 return await conclusao.FalharAsync(acao, CodigoFluxoSemSha, ct);
 
             var tag = $"fluxo/{alvo.Fluxo.PublicId}";
-            var criouTag = await gitlab.CriarTagAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, tag, sha, ct);
-            if (!criouTag.IsSuccess)
-                return await TratarErroAsync(acao, criouTag.Errors[0], ct);
+            // A tag nasce no `fluxo` do qa; a promoção a encontra pronta.
+            if (!promocao)
+            {
+                var criouTag = await gitlab.CriarTagAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, tag, sha, ct);
+                if (!criouTag.IsSuccess)
+                    return await TratarErroAsync(acao, criouTag.Errors[0], ct);
+            }
 
             var token = await gitlab.CriarTriggerTokenAsync(
                 doGitLab.Grupo, doGitLab.ProjetoGitLabId, $"{DescricaoDoToken}{acao.ChaveIdempotencia}", ct);
@@ -211,14 +219,27 @@ namespace Esteira.Application.Fatias.Decisoes
 
             try
             {
+                var env = ambiente switch { AmbienteDeploy.Qa => "qa", AmbienteDeploy.Hml => "hml", _ => "production" };
                 var variaveis = new Dictionary<string, string>
                 {
-                    ["PIPELINE_PROCESS"] = "fluxo",
-                    ["PIPELINE_ENV"] = "qa",
+                    ["PIPELINE_PROCESS"] = promocao ? "promocao" : "fluxo",
+                    ["PIPELINE_ENV"] = env,
                     ["ENTREGA_ID"] = alvo.EntregaPublicId.ToString(),
                     ["FLUXO_ID"] = alvo.Fluxo.PublicId.ToString(),
-                    ["FLUXO_SHA"] = sha,
                 };
+                variaveis[promocao ? "ARTEFATO_SHA" : "FLUXO_SHA"] = sha;
+
+                if (!promocao && ambiente == AmbienteDeploy.Producao)
+                {
+                    // Atalho: quem ordenou e o motivo ficam na Etapa pulada (hml ou qa; a primeira que tiver).
+                    var pulada = new[] { alvo.Fluxo.Etapa(EtapaDoFluxo.Hml), alvo.Fluxo.Etapa(EtapaDoFluxo.Qa) }
+                        .FirstOrDefault(e => e.Estado == EstadoEtapa.Pulada && e.PuladaPor is not null);
+                    if (pulada is not null)
+                    {
+                        variaveis["ATALHO_POR"] = pulada.PuladaPor!;
+                        variaveis["ATALHO_MOTIVO"] = pulada.PuladaMotivo ?? string.Empty;
+                    }
+                }
                 var pipeline = await gitlab.CriarPipelinePorTriggerAsync(
                     doGitLab.Grupo, doGitLab.ProjetoGitLabId, token.Value.Token, tag, variaveis, ct);
                 if (!pipeline.IsSuccess)

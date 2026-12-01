@@ -78,7 +78,7 @@ namespace Esteira.Application.Fatias.Decisoes
             var falha = await progresso.RegistrarAsync(acao.PublicId, EstadoAcaoBot.Falhou, codigo, ct, origem);
             if (!falha.IsSuccess)
                 log.LogWarning("Ação {Acao}: não foi possível registrar a falha ({Codigo}).", acao.PublicId, falha.Errors[0].Code);
-            else if (acao.Tipo == TipoAcaoBot.DispararFluxo)
+            else if (acao.Tipo is TipoAcaoBot.DispararFluxo or TipoAcaoBot.Promover)
                 await MarcarEtapaFalhouAsync(acao, ct);
 
             return ResultadoDaExecucao.Falhou(codigo);

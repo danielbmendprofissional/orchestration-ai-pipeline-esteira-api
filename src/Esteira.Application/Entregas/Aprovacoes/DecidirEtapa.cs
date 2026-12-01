@@ -1,5 +1,6 @@
 using Esteira.Application.Aplicacoes;
 using Esteira.Application.Common.Extensions;
+using Esteira.Application.Entregas.Orquestracao;
 using Esteira.Application.Entregas.Queries.Obter;
 using Esteira.Application.Eventos;
 using Esteira.Application.Fatias.Decisoes;
@@ -39,7 +40,7 @@ namespace Esteira.Application.Entregas.Aprovacoes
     public sealed class DecidirEtapaHandler(
         IEntregaRepositorio entregas, IAutorizacaoAplicacao autorizacao, IAcessoAplicacaoQuery acesso, IPessoaRepositorio pessoas,
         IUnitOfWork uow, IAuditoria auditoria, IUsuarioAtual usuario, TimeProvider relogio, IPublicadorDeEventos eventos,
-        ILogger<DecidirEtapaHandler>? log = null) :
+        ILogger<DecidirEtapaHandler>? log = null, IOrquestradorDoFluxo? orquestrador = null) :
         IRequestHandler<AprovarEtapaCommand, Result<EtapaDecididaDto>>,
         IRequestHandler<ReprovarEtapaCommand, Result<EtapaDecididaDto>>,
         IRequestHandler<ConfirmarProducaoCommand, Result<EtapaDecididaDto>>
@@ -96,15 +97,46 @@ namespace Esteira.Application.Entregas.Aprovacoes
                 new DadosDoRegistro(entrega.AplicacaoId, CategoriaAuditoria.Aprovacao, Verbo: verbo, ObjetoCodigo: EnumKebab.Texto(etapa.Etapa),
                     Motivo: etapa.MotivoDaDecisao, Autoaprovacao: etapa.Autoaprovacao));
 
+            // E4.3: com Features:E4 a decisão e a orquestração (reserva, fila, Ação do bot) saem na MESMA transação; desligada, é a E3.
+            var orquestrando = orquestrador is { Ativo: true };
+            if (orquestrando)
+                await uow.BeginTransactionAsync();
+
             try
             {
+                if (orquestrando)
+                {
+                    var contexto = new ContextoDaOrquestracao(entrega.AplicacaoId, pessoa.Id);
+                    var orquestrado = alvo == EtapaDoFluxo.Prd
+                        ? await orquestrador!.AoConfirmarProducaoAsync(contexto, fluxo, ct)
+                        : aprova
+                            ? await orquestrador!.AoAprovarAsync(contexto, fluxo, etapa, ct)
+                            : alvo == EtapaDoFluxo.Hml && etapa.Estado == EstadoEtapa.Reprovada
+                                ? await orquestrador!.AoSairDoHmlAsync(contexto, fluxo, ct)
+                                : Result.Sucesso();
+                    if (!orquestrado.IsSuccess)
+                    {
+                        await uow.RollbackAsync();
+                        return Result<EtapaDecididaDto>.Falha(orquestrado.Errors.ToArray());
+                    }
+                }
+
                 await uow.SaveChangesAsync();
+                if (orquestrando)
+                    await uow.CommitAsync();
             }
-            catch (ConcorrenciaOtimistaException)
+            catch (Exception ex) when (ex is ConcorrenciaOtimistaException || (orquestrando && ex is ViolacaoDeUnicidadeException))
             {
                 // Outra decisão, o webhook ou o esteira-abrir gravou a Etapa antes: o vencedor prevalece e esta chamada perde.
                 // A decisão perdedora não é idempotente (autor e motivo diferem): 409.
+                if (orquestrando)
+                    await uow.RollbackAsync();
                 return AprovacaoErros.EstadoInvalido;
+            }
+            catch when (orquestrando)
+            {
+                await uow.RollbackAsync();
+                throw;
             }
 
             await PublicarAsync(entrega, fluxo, etapa, ct);

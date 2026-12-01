@@ -31,6 +31,8 @@ namespace Esteira.Application.Aplicacoes
         // Publicador ou MOR (E3): confirmar a produção.
         ConfirmarProducao,
         // Publicador ou MOR (E3): usar o Atalho (pular qa e hml de um Fluxo).
-        UsarAtalho
+        UsarAtalho,
+        // Publicador ou MOR (E4): Substituir o ocupante do hml por um Fluxo da fila.
+        Substituir
     }
 }

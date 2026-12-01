@@ -1,6 +1,7 @@
 using Esteira.Api.Erros;
 using Esteira.Api.Features;
 using Esteira.Application.Entregas.Aprovacoes;
+using Esteira.Application.Entregas.Orquestracao;
 using Esteira.Application.Entregas.Queries.Obter;
 using Esteira.Domain.Common.Resultados;
 using MediatR;
@@ -60,6 +61,17 @@ namespace Esteira.Api.Controllers
         public async Task<Result<EtapaDecididaDto>> Confirmar(
             Guid entregaId, Guid fluxoId, [FromBody] MotivoRequest? corpo, CancellationToken cancellationToken)
             => await mediator.Send(new ConfirmarProducaoCommand(entregaId, fluxoId, corpo?.Motivo), cancellationToken);
+
+        // E4.3: Substituir (hml). Fluxo da fila toma o hml e o ocupante vira Superado. Publicador ou MOR; 404 igual para sem papel e inexistente.
+        [HttpPost("{entregaId:guid}/fluxos/{fluxoId:guid}/substituir")]
+        [FeatureFlag("E4")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        public async Task<Result> Substituir(Guid entregaId, Guid fluxoId, CancellationToken cancellationToken)
+            => await mediator.Send(new SubstituirFluxoCommand(entregaId, fluxoId), cancellationToken);
 
         public sealed record AtalhoRequest(string? OrdenadoPor, string? Motivo, bool AceitarBloqueantes, DateOnly? ValidaAte);
 
