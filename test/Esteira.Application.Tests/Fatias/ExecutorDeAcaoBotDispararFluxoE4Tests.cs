@@ -131,6 +131,37 @@ namespace Esteira.Application.Tests.Fatias
             _fluxo.Etapa(EtapaDoFluxo.Qa).Estado.Should().Be(EstadoEtapa.NaoIniciado, "quem leva a Etapa a executando é o esteira-abrir");
         }
 
+        [Fact, DisplayName("E4 review: disparar-fluxo de Fluxo já Superado confirma a Ação sem criar tag nem pipeline")]
+        public async Task FluxoSuperado_NaoDispara()
+        {
+            _fluxo.Superar(FluxoId + 1, Agora.AddMinutes(-1)).IsSuccess.Should().BeTrue();
+
+            var r = await Executor().ExecutarAsync(_acao.PublicId, Ct);
+
+            r.Situacao.Should().Be(SituacaoDaExecucao.Concluida);
+            _acao.Estado.Should().Be(EstadoAcaoBot.Confirmada);
+            await _gitlab.DidNotReceiveWithAnyArgs().CriarTagAsync(default!, default, default!, default!, default);
+            await _gitlab.DidNotReceiveWithAnyArgs().CriarPipelinePorTriggerAsync(default!, default, default!, default!, default!, default);
+        }
+
+        [Fact, DisplayName("E4 review: Fluxo Superado enquanto o trigger token é criado: não dispara a pipeline, apaga o token e confirma")]
+        public async Task SuperadoDuranteOTrigger_NaoDispara()
+        {
+            _gitlab.CriarTriggerTokenAsync(Grupo, ProjetoGitLabId, Arg.Any<string>(), Arg.Any<CancellationToken>())
+                .Returns(_ =>
+                {
+                    _fluxo.Superar(FluxoId + 1, Agora);
+                    return Result<TriggerTokenGitLabDto>.Sucesso(new TriggerTokenGitLabDto(55, "trg-NOVO"));
+                });
+
+            var r = await Executor().ExecutarAsync(_acao.PublicId, Ct);
+
+            r.Situacao.Should().Be(SituacaoDaExecucao.Concluida);
+            await _gitlab.DidNotReceiveWithAnyArgs().CriarPipelinePorTriggerAsync(default!, default, default!, default!, default!, default);
+            await _gitlab.Received(1).ApagarTriggerTokenAsync(Grupo, ProjetoGitLabId, 55, Arg.Any<CancellationToken>());
+            _acao.Estado.Should().Be(EstadoAcaoBot.Confirmada);
+        }
+
         [Fact, DisplayName("3: reentrega da Ação que já tem a pipeline confirma sem criar tag nem segunda pipeline")]
         public async Task ReentregaNaoCriaSegundaPipeline()
         {

@@ -19,6 +19,7 @@ using Esteira.Domain.Fatias;
 using MassTransit;
 using Microsoft.Extensions.Logging.Testing;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Esteira.Application.Tests.Eventos
 {
@@ -44,6 +45,7 @@ namespace Esteira.Application.Tests.Eventos
         private readonly IOrquestradorDoFluxo _orquestrador = Substitute.For<IOrquestradorDoFluxo>();
         private readonly IDeployRepositorio _deploys = Substitute.For<IDeployRepositorio>();
         private readonly IConsultasDaOrquestracao _consultas = Substitute.For<IConsultasDaOrquestracao>();
+        private readonly IOcupacaoAmbienteRepositorio _ocupacoes = Substitute.For<IOcupacaoAmbienteRepositorio>();
         private readonly List<string> _ordem = [];
         private readonly EntregaEntity _entrega;
         private readonly FluxoEntity _fluxo;
@@ -58,11 +60,14 @@ namespace Esteira.Application.Tests.Eventos
             _fluxo = Id(_entrega.Fluxos[0], 30);
             foreach (var (etapa, i) in _fluxo.Etapas.Select((e, i) => (e, i)))
                 Id(etapa, 300 + i);
+            foreach (var etapa in _fluxo.Etapas)
+                typeof(EtapaFluxoEntity).GetProperty(nameof(EtapaFluxoEntity.FluxoId), BindingFlags.Instance | BindingFlags.Public)!.SetValue(etapa, 30L);
 
             _opcoes.E1bLigada.Returns(true);
             _orquestrador.Ativo.Returns(true);
             _orquestrador.AoLiberarAsync(default!, default, default, default).ReturnsForAnyArgs(Result.Sucesso());
             _consultas.ObterAbertaPorDoFluxoAsync(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns((long?)3);
+            OcupanteDaProducao(30);
             _projetos.ObterAtivoAsync(Caminho, Arg.Any<CancellationToken>())
                 .Returns(new ProjetoDoWebhook(ProjetoId, Guid.NewGuid(), 7, AppPublicId));
             _acoes.ListarEmExecucaoPorTipoAsync(Arg.Any<TipoAcaoBot>(), Arg.Any<CancellationToken>()).Returns([]);
@@ -89,7 +94,7 @@ namespace Esteira.Application.Tests.Eventos
                 Substitute.For<IGitLab>(), progresso, Substitute.For<IPublishEndpoint>(), new FakeLogger<ConclusaoDaAcaoBot>());
             return new TratadorDeWebhookGitLab(_projetos, _acoes, conclusao, Substitute.For<IDescarteDoPainel>(), _eventos,
                 new FakeLogger<TratadorDeWebhookGitLab>(), _entregas, _uow, _opcoes, new Relogio(),
-                orquestrador: _orquestrador, deploys: _deploys, consultas: _consultas);
+                orquestrador: _orquestrador, deploys: _deploys, consultas: _consultas, ocupacoes: _ocupacoes);
         }
 
         private void EtapaExecutando(EtapaDoFluxo etapa)
@@ -123,6 +128,55 @@ namespace Esteira.Application.Tests.Eventos
             await _orquestrador.Received(1).AoLiberarAsync(new ContextoDaOrquestracao(7, 3), ProjetoId, AmbienteDeploy.Producao, Arg.Any<CancellationToken>());
             _ordem.Should().Equal("liberar", "commit");
         }
+        private void OcupanteDaProducao(long? fluxoId)
+            => _ocupacoes.ObterAsync(ProjetoId, AmbienteDeploy.Producao, Arg.Any<CancellationToken>()).Returns(
+                fluxoId is { } id ? OcupacaoAmbienteEntity.Reservar(null, ProjetoId, AmbienteDeploy.Producao, id, T0).Value : null);
+
+        [Fact, DisplayName("E4 review: prd concluida só libera a produção se o ocupante atual é o Fluxo da Etapa (outro ocupante ou ninguém: não chama AoLiberarAsync)")]
+        public async Task PrdConcluida_SoLiberaSeForOOcupante()
+        {
+            OcupanteDaProducao(99);
+            EtapaExecutando(EtapaDoFluxo.Prd);
+
+            (await Tratador().TratarAsync("Pipeline Hook", Corpo("success"), Ct)).IsSuccess.Should().BeTrue();
+
+            _fluxo.Etapa(EtapaDoFluxo.Prd).Estado.Should().Be(EstadoEtapa.Concluido);
+            await _orquestrador.DidNotReceiveWithAnyArgs().AoLiberarAsync(default!, default, default, default);
+            await _uow.DidNotReceive().BeginTransactionAsync();
+        }
+
+        [Fact, DisplayName("E4 review: a liberação da produção roda numa transação: abre antes do AoLiberarAsync e comita depois do SaveChanges")]
+        public async Task PrdConcluida_Libera_EmTransacao()
+        {
+            EtapaExecutando(EtapaDoFluxo.Prd);
+
+            await Tratador().TratarAsync("Pipeline Hook", Corpo("success"), Ct);
+
+            Received.InOrder(() =>
+            {
+                _uow.BeginTransactionAsync();
+                _orquestrador.AoLiberarAsync(Arg.Any<ContextoDaOrquestracao>(), ProjetoId, AmbienteDeploy.Producao, Arg.Any<CancellationToken>());
+                _uow.SaveChangesAsync();
+                _uow.CommitAsync();
+            });
+            await _uow.DidNotReceive().RollbackAsync();
+        }
+
+        [Theory, DisplayName("E4 review: corrida (token/unicidade) dentro da liberação desfaz a transação e o webhook segue sem erro, sem commit")]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task PrdConcluida_CorridaNaLiberacao_RollbackSemDerrubar(bool concorrencia)
+        {
+            Exception ex = concorrencia ? new ConcorrenciaOtimistaException() : new ViolacaoDeUnicidadeException("ix");
+            _orquestrador.AoLiberarAsync(default!, default, default, default).ThrowsAsyncForAnyArgs(ex);
+            EtapaExecutando(EtapaDoFluxo.Prd);
+
+            (await Tratador().TratarAsync("Pipeline Hook", Corpo("success"), Ct)).IsSuccess.Should().BeTrue();
+
+            await _uow.Received(1).RollbackAsync();
+            await _uow.DidNotReceive().CommitAsync();
+        }
+
 
         [Theory, DisplayName("10: prd failed, hml success e Features:E4 desligada não liberam nada")]
         [InlineData("prd", "failed", true)]

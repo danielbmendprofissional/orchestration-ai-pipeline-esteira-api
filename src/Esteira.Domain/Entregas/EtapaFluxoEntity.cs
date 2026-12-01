@@ -153,7 +153,10 @@ namespace Esteira.Domain.Entregas
         // nao-iniciado ou falhou -> falhou com acao-bot.falhou (idempotente na reentrega). A ocupação do Ambiente é mantida por quem chama.
         public Result FalharNoDisparo(DateTime em)
         {
-            if (Estado is not (EstadoEtapa.NaoIniciado or EstadoEtapa.Falhou))
+            // A prd, depois do Confirmar, segue em aguardando-aprovacao (com ConfirmadaEm) até o esteira-abrir: se o disparo falha aí,
+            // ela também vai a falhou (senão o Fluxo fica preso e a ocupação nunca sai).
+            var prdConfirmada = Etapa == EtapaDoFluxo.Prd && Estado == EstadoEtapa.AguardandoAprovacao && ConfirmadaEm is not null;
+            if (Estado is not (EstadoEtapa.NaoIniciado or EstadoEtapa.Falhou) && !prdConfirmada)
                 return TransicaoInvalida();
 
             Estado = EstadoEtapa.Falhou;

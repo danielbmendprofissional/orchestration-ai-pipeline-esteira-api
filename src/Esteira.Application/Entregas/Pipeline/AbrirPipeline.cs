@@ -176,9 +176,26 @@ namespace Esteira.Application.Entregas.Pipeline
             // E4 (critério 11): o Artefato do Fluxo novo no qa supera os mais velhos do Projeto, na mesma gravação.
             var e4 = orquestrador?.Ativo == true;
             var lista = await destinos.ListarAsync(fluxo.ProjetoId, ambiente, cancellationToken);
-            if (e4 && fluxoProcesso && ambiente == AmbienteDeploy.Qa)
+            // O orquestrador descarrega gravações parciais (liberação, fila) antes de reservar: elas só valem dentro de uma transação,
+            // que desfaz tudo se algo falhar. Perder corrida (token/unicidade) devolve 409, nunca exceção.
+            var emTransacao = e4 && fluxoProcesso && ambiente == AmbienteDeploy.Qa;
+            var comitada = false;
+            if (emTransacao)
+                await unitOfWork.BeginTransactionAsync();
+            try
             {
-                var superou = await orquestrador!.AoSuperarAsync(new Esteira.Application.Entregas.Orquestracao.ContextoDaOrquestracao(entrega.AplicacaoId, entrega.AbertaPorPessoaId), fluxo, cancellationToken);
+            if (emTransacao)
+            {
+                Result superou;
+                try
+                {
+                    superou = await orquestrador!.AoSuperarAsync(new Esteira.Application.Entregas.Orquestracao.ContextoDaOrquestracao(entrega.AplicacaoId, entrega.AbertaPorPessoaId), fluxo, cancellationToken);
+                }
+                catch (Exception ex) when (ex is ConcorrenciaOtimistaException or ViolacaoDeUnicidadeException)
+                {
+                    return ConflitoDeGravacao;
+                }
+
                 if (!superou.IsSuccess)
                     return Result<AbrirPipelineResposta>.Falha(superou.Errors.ToArray());
             }
@@ -236,6 +253,18 @@ namespace Esteira.Application.Entregas.Pipeline
                     if (!gravou && e4 && fluxoProcesso && ambiente == AmbienteDeploy.Qa)
                         return ConflitoDeGravacao;
                 }
+            }
+
+            if (emTransacao)
+            {
+                await unitOfWork.CommitAsync();
+                comitada = true;
+            }
+            }
+            finally
+            {
+                if (emTransacao && !comitada)
+                    await unitOfWork.RollbackAsync();
             }
 
             if (gravou && mudancas.Count > 0)

@@ -42,12 +42,20 @@ namespace Esteira.Application.Tests.Entregas
         private sealed class Ocupacoes : IOcupacaoAmbienteRepositorio
         {
             public List<OcupacaoAmbienteEntity> Linhas { get; } = [];
+            // Simula o vencedor da corrida que já soltou a linha: a reserva responde ambiente.ocupado e o Ambiente já está livre.
+            public int OcupadoSemOcupante { get; set; }
 
             public Task<OcupacaoAmbienteEntity?> ObterAsync(long projetoId, AmbienteDeploy ambiente, CancellationToken cancellationToken = default)
                 => Task.FromResult(Linhas.FirstOrDefault(o => o.ProjetoId == projetoId && o.Ambiente == ambiente));
 
             public async Task<Result> ReservarAsync(long projetoId, AmbienteDeploy ambiente, long fluxoId, DateTime quando, CancellationToken cancellationToken = default)
             {
+                if (OcupadoSemOcupante > 0)
+                {
+                    OcupadoSemOcupante--;
+                    return Result.Falha(OcupacaoAmbienteEntity.Ocupado());
+                }
+
                 var atual = await ObterAsync(projetoId, ambiente, cancellationToken);
                 var r = OcupacaoAmbienteEntity.Reservar(atual, projetoId, ambiente, fluxoId, quando);
                 if (!r.IsSuccess)
@@ -127,6 +135,7 @@ namespace Esteira.Application.Tests.Entregas
             var fluxo = Id(entrega.Fluxos[0], id);
             fluxo.RegistrarSha("0123456789abcdef0123456789abcdef01234567");
             _porId[id] = new FluxoParaDisparo(fluxo, entrega.PublicId);
+            _entregas.ObterPorPublicIdAsync(entrega.PublicId, Arg.Any<CancellationToken>()).Returns(entrega);
             return fluxo;
         }
 
@@ -185,6 +194,21 @@ namespace Esteira.Application.Tests.Entregas
             _fila.Linhas.Should().ContainSingle(f => f.FluxoId == fluxo.Id && f.Ambiente == AmbienteDeploy.Hml && f.ProjetoId == ProjetoId);
             _ocupacoes.Linhas.Should().ContainSingle().Which.FluxoId.Should().Be(ocupante.Id);
             _pedidas.Should().BeEmpty();
+        }
+
+        [Fact, DisplayName("19: ambiente.ocupado sem ocupante (o vencedor já liberou) refaz a reserva em vez de enfileirar")]
+        public async Task OcupadoSemOcupante_RefazAReserva()
+        {
+            _ocupacoes.OcupadoSemOcupante = 1;
+            var fluxo = NovoFluxo();
+            Aprovada(fluxo, EtapaDoFluxo.Qa);
+
+            var r = await Orquestrador().AoAprovarAsync(Contexto, fluxo, fluxo.Etapa(EtapaDoFluxo.Qa), Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            _fila.Linhas.Should().BeEmpty();
+            _ocupacoes.Linhas.Should().ContainSingle(o => o.FluxoId == fluxo.Id && o.Ambiente == AmbienteDeploy.Hml);
+            UmaAcao().Tipo.Should().Be(TipoAcaoBot.Promover);
         }
 
         [Fact, DisplayName("5: aprovar o hml (e não o qa) não reserva nem dispara nada: a prd espera a confirmação")]
@@ -411,8 +435,28 @@ namespace Esteira.Application.Tests.Entregas
             ocupante.SuperadoPorFluxoId.Should().Be(alvo.Id);
             _ocupacoes.Linhas.Should().ContainSingle().Which.FluxoId.Should().Be(alvo.Id);
             _fila.Linhas.Should().ContainSingle().Which.FluxoId.Should().Be(primeiro.Id, "o Fluxo substituto sai da fila; quem estava na frente continua nela");
-            var acao = UmaAcao();
+            // E4 review (achado 2): o ocupante Superado também gera cancelar-pipeline; aqui só a Ação promover do substituto interessa.
+            var acao = _pedidas.Should().ContainSingle(a => a.Tipo == TipoAcaoBot.Promover).Subject;
             (acao.FluxoId, acao.Tipo, acao.Ambiente).Should().Be(((long?)alvo.Id, TipoAcaoBot.Promover, (AmbienteDeploy?)AmbienteDeploy.Hml));
+        }
+
+        [Fact, DisplayName("14: Substituir pede cancelar-pipeline (pipeline da Etapa hml do ocupante) e encerra a Entrega do ocupante quando todos os Fluxos dela estão Superados")]
+        public async Task SubstituirCancelaOPipelineDoOcupanteEEncerraAEntrega()
+        {
+            var ocupante = NovoFluxo();
+            ocupante.Etapa(EtapaDoFluxo.Hml).IniciarExecucao(777, T0.AddMinutes(1));
+            await Ocupar(ocupante, AmbienteDeploy.Hml);
+            var alvo = NovoFluxo();
+            await Enfileirar(alvo, AmbienteDeploy.Hml, T0.AddMinutes(2));
+
+            var r = await Orquestrador().SubstituirAsync(Contexto, alvo, Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            var cancelar = _pedidas.Should().ContainSingle(a => a.Tipo == TipoAcaoBot.CancelarPipeline).Subject;
+            (cancelar.FluxoId, cancelar.Ambiente, cancelar.PipelineId).Should().Be(((long?)ocupante.Id, (AmbienteDeploy?)AmbienteDeploy.Hml, (long?)777));
+            _pedidas.Should().ContainSingle(a => a.Tipo == TipoAcaoBot.Promover && a.FluxoId == alvo.Id);
+            var entregaDoOcupante = (await _entregas.ObterPorPublicIdAsync(_porId[ocupante.Id].EntregaPublicId, Ct))!;
+            entregaDoOcupante.Situacao.Should().Be(SituacaoEntrega.Encerrada);
         }
 
         [Fact, DisplayName("14: Substituir num Fluxo que não está na fila do hml é fluxo.nao-esta-na-fila (409) e não muda nada")]

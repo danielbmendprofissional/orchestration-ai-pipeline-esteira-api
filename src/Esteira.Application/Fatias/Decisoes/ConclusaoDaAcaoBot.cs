@@ -75,20 +75,24 @@ namespace Esteira.Application.Fatias.Decisoes
 
         public async Task<ResultadoDaExecucao> FalharAsync(AcaoBotEntity acao, string codigo, CancellationToken ct = default, OrigemAuditoria origem = OrigemAuditoria.Bot)
         {
+            // E4: a Etapa vai a `falhou` na memória ANTES de registrar a Ação, para o SaveChanges único do RegistrarProgressoDaAcao
+            // gravar os dois juntos (Ação Falhou + Etapa falhou, atômico).
+            if (acao.Tipo is TipoAcaoBot.DispararFluxo or TipoAcaoBot.Promover or TipoAcaoBot.Reexecutar)
+                await MarcarEtapaFalhouAsync(acao, ct);
+
             var falha = await progresso.RegistrarAsync(acao.PublicId, EstadoAcaoBot.Falhou, codigo, ct, origem);
             if (!falha.IsSuccess)
                 log.LogWarning("Ação {Acao}: não foi possível registrar a falha ({Codigo}).", acao.PublicId, falha.Errors[0].Code);
-            else if (acao.Tipo is TipoAcaoBot.DispararFluxo or TipoAcaoBot.Promover or TipoAcaoBot.Reexecutar)
-                await MarcarEtapaFalhouAsync(acao, ct);
 
             return ResultadoDaExecucao.Falhou(codigo);
         }
 
-        // E4: disparar-fluxo falhou (definitivo ou tentativas esgotadas): a Etapa do Ambiente vai a `falhou` com acao-bot.falhou.
-        // A ocupação não é tocada (falhou mantém). Perdeu a corrida da Etapa (token de concorrência): relê o vencedor e decide de novo.
+        // E4: disparar-fluxo falhou (definitivo ou tentativas esgotadas): a Etapa do Ambiente vai a `falhou` com acao-bot.falhou
+        // (inclusive a prd já confirmada). A ocupação não é tocada (falhou mantém). Só muda a entidade rastreada; quem grava é o
+        // SaveChanges da Ação. Perder a corrida da Etapa (token) sobe ConcorrenciaOtimistaException e o consumer reentrega.
         private async Task MarcarEtapaFalhouAsync(AcaoBotEntity acao, CancellationToken ct)
         {
-            if (acao.FluxoId is not { } fluxoId || acao.Ambiente is not { } ambiente || entregas is null || uow is null)
+            if (acao.FluxoId is not { } fluxoId || acao.Ambiente is not { } ambiente || entregas is null)
                 return;
 
             var alvo = await entregas.ObterFluxoParaDisparoAsync(fluxoId, ct);
@@ -102,28 +106,9 @@ namespace Esteira.Application.Fatias.Decisoes
                 _ => EtapaDoFluxo.Prd
             });
 
-            for (var tentativa = 0; tentativa < 2; tentativa++)
-            {
-                var agora = (relogio ?? TimeProvider.System).GetUtcNow().UtcDateTime;
-                var marcada = etapa.FalharNoDisparo(agora);
-                if (!marcada.IsSuccess)
-                {
-                    log.LogInformation("Ação {Acao}: a Etapa já não aceita falha de disparo ({Codigo}).", acao.PublicId, marcada.Errors[0].Code);
-                    return;
-                }
-
-                try
-                {
-                    await uow.SaveChangesAsync();
-                    return;
-                }
-                catch (ConcorrenciaOtimistaException)
-                {
-                    await entregas.RecarregarAsync(etapa, ct);
-                }
-            }
-
-            log.LogWarning("Ação {Acao}: a Etapa mudou durante a falha de disparo; mantida como o vencedor deixou.", acao.PublicId);
+            var marcada = etapa.FalharNoDisparo((relogio ?? TimeProvider.System).GetUtcNow().UtcDateTime);
+            if (!marcada.IsSuccess)
+                log.LogInformation("Ação {Acao}: a Etapa já não aceita falha de disparo ({Codigo}).", acao.PublicId, marcada.Errors[0].Code);
         }
 
         // Para cada Projeto Angular da Fatia que teve `abrir-review` (qualquer estado), dispara o `preview-destroy` na

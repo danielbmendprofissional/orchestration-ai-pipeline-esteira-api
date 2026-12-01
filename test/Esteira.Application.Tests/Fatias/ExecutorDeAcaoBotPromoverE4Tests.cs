@@ -166,6 +166,29 @@ namespace Esteira.Application.Tests.Fatias
             hml.CodigoFalha.Should().Be("acao-bot.falhou");
         }
 
+        [Fact, DisplayName("5: falha do promover da produção já confirmada leva a prd a falhou, no mesmo SaveChanges da Ação")]
+        public async Task FalhaDoPromoverDaProducaoLevaAPrdAFalhou()
+        {
+            _fluxo.Etapa(EtapaDoFluxo.Qa).Pular("p", "motivo", Agora.AddMinutes(-8));
+            _fluxo.Etapa(EtapaDoFluxo.Hml).Pular("p", "motivo", Agora.AddMinutes(-8));
+            _fluxo.AplicarAprovacao(Agora.AddMinutes(-7));
+            var pessoa = PessoaEntity.Criar("sub-pub", "Pub", "p@x.com", Agora);
+            _fluxo.Etapa(EtapaDoFluxo.Prd).Confirmar(pessoa, 99, false, null, Agora.AddMinutes(-6)).IsSuccess.Should().BeTrue();
+            var acao = Acao(TipoAcaoBot.Promover, AmbienteDeploy.Producao);
+            _gitlab.CriarPipelinePorTriggerAsync(Grupo, ProjetoGitLabId, Arg.Any<string>(), Arg.Any<string>(),
+                    Arg.Any<IReadOnlyDictionary<string, string>>(), Arg.Any<CancellationToken>())
+                .Returns(Result<long>.Falha(new Erro("gitlab.sem-permissao", "sem permissão", TipoErro.Forbidden)));
+            var estadosNoSave = new List<EstadoEtapa>();
+            _uow.SaveChangesAsync().Returns(_ => { estadosNoSave.Add(_fluxo.Etapa(EtapaDoFluxo.Prd).Estado); return 1; });
+
+            var r = await Executor().ExecutarAsync(acao.PublicId, Ct);
+
+            r.Situacao.Should().Be(SituacaoDaExecucao.Falhou);
+            acao.Estado.Should().Be(EstadoAcaoBot.Falhou);
+            _fluxo.Etapa(EtapaDoFluxo.Prd).Estado.Should().Be(EstadoEtapa.Falhou);
+            estadosNoSave.Last().Should().Be(EstadoEtapa.Falhou, "o save que grava a Ação Falhou já leva a Etapa");
+        }
+
         [Fact, DisplayName("7: disparar-fluxo em produção (Atalho) cria a tag e dispara o fluxo em production com ATALHO_POR e ATALHO_MOTIVO")]
         public async Task DisparaFluxoEmProducaoComAtalho()
         {

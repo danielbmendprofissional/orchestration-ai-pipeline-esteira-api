@@ -41,6 +41,39 @@ namespace Esteira.Domain.Tests.Entregas
             qa.Estado.Should().Be(EstadoEtapa.Falhou);
         }
 
+        private static (FluxoEntity Fluxo, PessoaEntity Pessoa) FluxoComPrdAguardando()
+        {
+            var app = AplicacaoEntity.Criar("App", "APP", 1, "g").Value;
+            var pessoa = PessoaEntity.Criar("s", "N", "n@x.com", T0);
+            var itens = new[] { new FluxoDaEntrega(ProjetoEntity.Criar(0, 101, "g/p", "p", Stack.Dotnet), true, TipoMudanca.Minor, [new FatiaDaEntrega("B2", false)]) };
+            var fluxo = EntregaEntity.Abrir(app, pessoa, itens, T0).Value.Fluxos[0];
+            fluxo.Etapa(EtapaDoFluxo.Qa).Pular("p", "motivo", T0.AddMinutes(1));
+            fluxo.Etapa(EtapaDoFluxo.Hml).Pular("p", "motivo", T0.AddMinutes(1));
+            fluxo.AplicarAprovacao(T0.AddMinutes(1));
+            return (fluxo, pessoa);
+        }
+
+        [Fact, DisplayName("4: prd aguardando-aprovacao já confirmada pelo Publicador aceita a falha de disparo (não prende o Fluxo)")]
+        public void PrdConfirmada_Falha()
+        {
+            var (fluxo, pessoa) = FluxoComPrdAguardando();
+            var prd = fluxo.Etapa(EtapaDoFluxo.Prd);
+            prd.Confirmar(pessoa, 99, false, null, T0.AddMinutes(2)).IsSuccess.Should().BeTrue();
+
+            prd.FalharNoDisparo(T0.AddMinutes(3)).IsSuccess.Should().BeTrue();
+
+            prd.Estado.Should().Be(EstadoEtapa.Falhou);
+            prd.CodigoFalha.Should().Be("acao-bot.falhou");
+        }
+
+        [Fact, DisplayName("4: prd aguardando-aprovacao ainda não confirmada recusa a falha de disparo")]
+        public void PrdNaoConfirmada_Recusa()
+        {
+            var (fluxo, _) = FluxoComPrdAguardando();
+
+            fluxo.Etapa(EtapaDoFluxo.Prd).FalharNoDisparo(T0.AddMinutes(3)).IsSuccess.Should().BeFalse();
+        }
+
         [Fact, DisplayName("4: Etapa já decidida (concluida) não volta a falhou por disparo tardio: transição inválida")]
         public void Concluida_Recusa()
         {

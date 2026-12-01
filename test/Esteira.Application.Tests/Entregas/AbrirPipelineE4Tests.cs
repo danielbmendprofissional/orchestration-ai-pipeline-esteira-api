@@ -4,12 +4,13 @@ using AwesomeAssertions;
 using Esteira.Application.Entregas.Orquestracao;
 using Esteira.Application.Entregas.Pipeline;
 using Esteira.Application.Interfaces.Aplicacoes;
-using Esteira.Application.Interfaces.UnitOfWork;
 using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Common.Base;
 using Esteira.Domain.Common.Resultados;
 using Esteira.Domain.Entregas;
+using Esteira.Application.Interfaces.UnitOfWork;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Esteira.Application.Tests.Entregas
 {
@@ -100,6 +101,57 @@ namespace Esteira.Application.Tests.Entregas
 
             Recusou(r, "fluxo.superado-por-si", TipoErro.Validation);
             await _uow.DidNotReceive().SaveChangesAsync();
+        }
+
+        [Fact, DisplayName("19: o Superado do qa roda numa transação: abre antes do AoSuperarAsync e comita depois do SaveChanges")]
+        public async Task AoSuperar_EmTransacao()
+        {
+            var r = await Handler().ExecutarAsync(Entrada(), Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            Received.InOrder(() =>
+            {
+                _uow.BeginTransactionAsync();
+                _orquestrador.AoSuperarAsync(Arg.Any<ContextoDaOrquestracao>(), _fluxo, Arg.Any<CancellationToken>());
+                _uow.SaveChangesAsync();
+                _uow.CommitAsync();
+            });
+            await _uow.DidNotReceive().RollbackAsync();
+        }
+
+        [Fact, DisplayName("19: AoSuperarAsync que recusa desfaz a transação")]
+        public async Task AoSuperarFalha_Rollback()
+        {
+            _orquestrador.AoSuperarAsync(default!, default!, default)
+                .ReturnsForAnyArgs(Result.Falha(new Erro("fluxo.superado-por-si", "x", TipoErro.Validation)));
+
+            await Handler().ExecutarAsync(Entrada(), Ct);
+
+            await _uow.Received(1).RollbackAsync();
+            await _uow.DidNotReceive().CommitAsync();
+        }
+
+        [Fact, DisplayName("19: corrida de concorrência otimista dentro do AoSuperarAsync vira 409 pipeline.conflito-de-gravacao (nunca exceção) e desfaz a transação")]
+        public async Task AoSuperar_Concorrencia_Conflito()
+        {
+            _orquestrador.AoSuperarAsync(default!, default!, default).ThrowsAsyncForAnyArgs(new ConcorrenciaOtimistaException());
+
+            var r = await Handler().ExecutarAsync(Entrada(), Ct);
+
+            Recusou(r, "pipeline.conflito-de-gravacao", TipoErro.Conflict);
+            await _uow.Received(1).RollbackAsync();
+            await _uow.DidNotReceive().CommitAsync();
+        }
+
+        [Fact, DisplayName("19: violação de unicidade dentro do AoSuperarAsync vira 409 pipeline.conflito-de-gravacao e desfaz a transação")]
+        public async Task AoSuperar_Unicidade_Conflito()
+        {
+            _orquestrador.AoSuperarAsync(default!, default!, default).ThrowsAsyncForAnyArgs(new ViolacaoDeUnicidadeException("ix"));
+
+            var r = await Handler().ExecutarAsync(Entrada(), Ct);
+
+            Recusou(r, "pipeline.conflito-de-gravacao", TipoErro.Conflict);
+            await _uow.Received(1).RollbackAsync();
         }
 
         [Theory, DisplayName("11: só o fluxo em qa supera; fluxo em production e promocao não chamam AoSuperarAsync")]

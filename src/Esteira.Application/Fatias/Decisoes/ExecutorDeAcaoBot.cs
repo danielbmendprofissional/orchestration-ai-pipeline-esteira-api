@@ -203,6 +203,10 @@ namespace Esteira.Application.Fatias.Decisoes
             if (alvo?.Fluxo.Sha is not { } sha)
                 return await conclusao.FalharAsync(acao, CodigoFluxoSemSha, ct);
 
+            // Superado antes do disparo (o cancelar-pipeline pode ter sido pedido sem PipelineId): não recria tag nem pipeline de Fluxo morto.
+            if (alvo.Fluxo.Superado)
+                return await conclusao.ConfirmarAsync(acao, ct);
+
             // E4.5: o `reexecutar` repete o que a Etapa pedia: qa dispara o fluxo; hml e prd promovem (prd depois do Atalho dispara o fluxo em production).
             var promocao = acao.Tipo == TipoAcaoBot.Promover || (acao.Tipo == TipoAcaoBot.Reexecutar && EhPromocao(alvo.Fluxo, ambiente));
 
@@ -245,6 +249,10 @@ namespace Esteira.Application.Fatias.Decisoes
                         variaveis["ATALHO_MOTIVO"] = pulada.PuladaMotivo ?? string.Empty;
                     }
                 }
+                // Recheca logo antes de criar a pipeline (o Superado pode ter chegado durante a tag e o token); o finally apaga o token.
+                if (alvo.Fluxo.Superado)
+                    return await conclusao.ConfirmarAsync(acao, ct);
+
                 var pipeline = await gitlab.CriarPipelinePorTriggerAsync(
                     doGitLab.Grupo, doGitLab.ProjetoGitLabId, token.Value.Token, tag, variaveis, ct);
                 if (!pipeline.IsSuccess)
@@ -310,7 +318,11 @@ namespace Esteira.Application.Fatias.Decisoes
             if (alvo is null)
                 return await conclusao.FalharAsync(acao, CodigoProjetoNaoEncontrado, ct);
 
-            if (acao.PipelineId is { } pipelineId)
+            // O snapshot da Ação pode ter nascido antes da pipeline: relê o PipelineGitLabId atual da Etapa do Ambiente.
+            var daEtapa = acao.Ambiente is { } amb
+                ? alvo.Fluxo.Etapa(amb switch { AmbienteDeploy.Qa => EtapaDoFluxo.Qa, AmbienteDeploy.Hml => EtapaDoFluxo.Hml, _ => EtapaDoFluxo.Prd }).PipelineGitLabId
+                : null;
+            if ((daEtapa ?? acao.PipelineId) is { } pipelineId)
             {
                 var cancelada = await gitlab.CancelarPipelineAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, pipelineId, ct);
                 if (!cancelada.IsSuccess)

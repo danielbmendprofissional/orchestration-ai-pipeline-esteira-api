@@ -16,6 +16,22 @@ namespace Esteira.Data.Entregas
 
         public async Task<Result> ReservarAsync(long projetoId, AmbienteDeploy ambiente, long fluxoId, DateTime quando, CancellationToken cancellationToken = default)
         {
+            // O vencedor da corrida pode ter liberado a linha entre a violação e a releitura: refaz a reserva (poucas vezes) em vez de
+            // devolver ocupado sem ocupante.
+            Result? resultado;
+            var tentativa = 0;
+            do
+            {
+                resultado = await TentarReservarAsync(projetoId, ambiente, fluxoId, quando, cancellationToken);
+            }
+            while (resultado is null && ++tentativa < 3);
+
+            return resultado ?? Result.Falha(OcupacaoAmbienteEntity.Ocupado());
+        }
+
+        // Nulo = a linha vencedora já não existe (liberada): quem chama tenta de novo.
+        private async Task<Result?> TentarReservarAsync(long projetoId, AmbienteDeploy ambiente, long fluxoId, DateTime quando, CancellationToken cancellationToken)
+        {
             var atual = ambiente == AmbienteDeploy.Qa ? null : await ObterAsync(projetoId, ambiente, cancellationToken);
             var reserva = OcupacaoAmbienteEntity.Reservar(atual, projetoId, ambiente, fluxoId, quando);
             if (!reserva.IsSuccess)
@@ -44,7 +60,7 @@ namespace Esteira.Data.Entregas
                     contexto.Entry(nova).State = EntityState.Detached;
                     var vencedora = await contexto.Set<OcupacaoAmbienteEntity>().AsNoTracking()
                         .FirstOrDefaultAsync(o => o.ProjetoId == projetoId && o.Ambiente == ambiente, cancellationToken);
-                    return vencedora?.FluxoId == fluxoId ? Result.Sucesso() : Result.Falha(OcupacaoAmbienteEntity.Ocupado());
+                    return vencedora is null ? null : vencedora.FluxoId == fluxoId ? Result.Sucesso() : Result.Falha(OcupacaoAmbienteEntity.Ocupado());
                 }
             }
 

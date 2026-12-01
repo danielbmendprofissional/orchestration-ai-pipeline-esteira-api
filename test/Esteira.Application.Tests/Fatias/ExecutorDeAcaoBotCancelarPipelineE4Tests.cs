@@ -131,6 +131,21 @@ namespace Esteira.Application.Tests.Fatias
             acao.Estado.Should().Be(EstadoAcaoBot.Confirmada);
         }
 
+        [Fact, DisplayName("E4 review: cancelar-pipeline sem PipelineId na Ação relê o PipelineGitLabId atual da Etapa e cancela essa pipeline")]
+        public async Task ReleOPipelineDaEtapa()
+        {
+            _fluxo.Etapa(EtapaDoFluxo.Qa).IniciarExecucao(8123, Agora.AddMinutes(-5));
+            var acao = Acao(TipoAcaoBot.CancelarPipeline, AmbienteDeploy.Qa);
+            _gitlab.CancelarPipelineAsync(Grupo, ProjetoGitLabId, 8123, Arg.Any<CancellationToken>())
+                .Returns(Result<PipelineGitLabDto>.Sucesso(new PipelineGitLabDto(8123, "canceled")));
+            _gitlab.ApagarTagAsync(Grupo, ProjetoGitLabId, Tag, Arg.Any<CancellationToken>()).Returns(Result.Sucesso());
+
+            var r = await Executor().ExecutarAsync(acao.PublicId, Ct);
+
+            r.Situacao.Should().Be(SituacaoDaExecucao.Concluida);
+            await _gitlab.Received(1).CancelarPipelineAsync(Grupo, ProjetoGitLabId, 8123, Arg.Any<CancellationToken>());
+        }
+
         [Fact, DisplayName("11: cancelar-pipeline sem pipeline guardada só apaga a tag")]
         public async Task SemPipeline_SoApagaATag()
         {

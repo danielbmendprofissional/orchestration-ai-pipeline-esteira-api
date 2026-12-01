@@ -91,16 +91,10 @@ namespace Esteira.Application.Entregas.Orquestracao
                     if (!superado.IsSuccess)
                         return superado;
 
-                    var acao = AcaoBotEntity.CriarDeFluxo(
-                        entrega.AplicacaoId, fluxo.ProjetoId, fluxo.Id, TipoAcaoBot.CancelarPipeline, AmbienteDeploy.Qa, 0, contexto.PessoaId, agora);
-                    if (!acao.IsSuccess)
-                        return Result.Falha([.. acao.Errors]);
-                    if (fluxo.Etapa(EtapaDoFluxo.Qa).PipelineGitLabId is { } pipelineId)
-                        acao.Value.RegistrarPipeline(pipelineId);
+                    var pedido = await PedirCancelamentoAsync(contexto, entrega.AplicacaoId, fluxo, AmbienteDeploy.Qa, EtapaDoFluxo.Qa, agora, cancellationToken);
+                    if (!pedido.IsSuccess)
+                        return pedido;
 
-                    await acoes.AdicionarAsync(acao.Value, cancellationToken);
-                    await publicador.Publish(
-                        new AcaoBotPedida(acao.Value.PublicId, EnumKebab.Texto(TipoAcaoBot.CancelarPipeline), string.Empty, acao.Value.ChaveIdempotencia), cancellationToken);
                     Auditar(contexto, fluxo, AmbienteDeploy.Qa, $"foi Superado pelo Fluxo {novoFluxo.PublicId}");
                     superados.Add((entrega, fluxo));
                 }
@@ -150,7 +144,14 @@ namespace Esteira.Application.Entregas.Orquestracao
                     var superado = alvo.Fluxo.Superar(fluxo.Id, relogio.GetUtcNow().UtcDateTime);
                     if (!superado.IsSuccess)
                         return superado;
+                    // Como no Superado do qa: Ação cancelar-pipeline (pipeline do hml; o executor apaga a tag) e Entrega encerrada se todos Superados.
+                    var pedido = await PedirCancelamentoAsync(
+                        contexto, contexto.AplicacaoId, alvo.Fluxo, AmbienteDeploy.Hml, EtapaDoFluxo.Hml, relogio.GetUtcNow().UtcDateTime, cancellationToken);
+                    if (!pedido.IsSuccess)
+                        return pedido;
+
                     Auditar(contexto, alvo.Fluxo, AmbienteDeploy.Hml, $"foi Superado ao Substituir pelo Fluxo {fluxo.PublicId}");
+                    (await entregas.ObterPorPublicIdAsync(alvo.EntregaPublicId, cancellationToken))?.EncerrarSeSuperada();
                 }
 
                 var liberada = await ocupacoes.LiberarAsync(fluxo.ProjetoId, AmbienteDeploy.Hml, ocupante.FluxoId, cancellationToken);
@@ -163,6 +164,22 @@ namespace Esteira.Application.Entregas.Orquestracao
             await uow.SaveChangesAsync();
 
             return await ReservarEPedirAsync(contexto, fluxo, AmbienteDeploy.Hml, cancellationToken);
+        }
+
+        // Ação `cancelar-pipeline` do Fluxo Superado: leva o PipelineGitLabId da Etapa (se houver); o executor também apaga a tag `fluxo/<id>`.
+        private async Task<Result> PedirCancelamentoAsync(
+            ContextoDaOrquestracao contexto, long aplicacaoId, FluxoEntity fluxo, AmbienteDeploy ambiente, EtapaDoFluxo etapa, DateTime agora, CancellationToken ct)
+        {
+            var acao = AcaoBotEntity.CriarDeFluxo(aplicacaoId, fluxo.ProjetoId, fluxo.Id, TipoAcaoBot.CancelarPipeline, ambiente, 0, contexto.PessoaId, agora);
+            if (!acao.IsSuccess)
+                return Result.Falha([.. acao.Errors]);
+            if (fluxo.Etapa(etapa).PipelineGitLabId is { } pipelineId)
+                acao.Value.RegistrarPipeline(pipelineId);
+
+            await acoes.AdicionarAsync(acao.Value, ct);
+            await publicador.Publish(
+                new AcaoBotPedida(acao.Value.PublicId, EnumKebab.Texto(TipoAcaoBot.CancelarPipeline), string.Empty, acao.Value.ChaveIdempotencia), ct);
+            return Result.Sucesso();
         }
 
         // E4.5: a ocupação do Ambiente não é tocada (falhou mantém). A Ação nova leva a tentativa na chave e o `esteira-abrir` da nova
@@ -197,11 +214,23 @@ namespace Esteira.Application.Entregas.Orquestracao
 
         private async Task<Result> ReservarOuEnfileirarAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, AmbienteDeploy ambiente, CancellationToken ct)
         {
-            var reserva = await ReservarEPedirAsync(contexto, fluxo, ambiente, ct);
-            if (reserva.IsSuccess || reserva.Errors[0].Code != OcupacaoAmbienteEntity.Ocupado().Code)
-                return reserva;
+            // `ambiente.ocupado` sem ocupante: o vencedor da corrida já liberou entre a violação e a leitura; refaz a reserva (nunca enfileira
+            // com o Ambiente livre). Limitado para não girar se a reserva insistir em recusar.
+            OcupacaoAmbienteEntity? atual = null;
+            for (var tentativa = 0; tentativa < 3; tentativa++)
+            {
+                var reserva = await ReservarEPedirAsync(contexto, fluxo, ambiente, ct);
+                if (reserva.IsSuccess || reserva.Errors[0].Code != OcupacaoAmbienteEntity.Ocupado().Code)
+                    return reserva;
 
-            var atual = await ocupacoes.ObterAsync(fluxo.ProjetoId, ambiente, ct);
+                atual = await ocupacoes.ObterAsync(fluxo.ProjetoId, ambiente, ct);
+                if (atual is not null)
+                    break;
+            }
+
+            if (atual is null)
+                return Result.Falha(OcupacaoAmbienteEntity.Ocupado());
+
             var naFila = await fila.ListarAsync(fluxo.ProjetoId, ambiente, ct);
             var entrada = FilaAmbienteEntity.Entrar(atual, naFila, fluxo.ProjetoId, ambiente, fluxo.Id, relogio.GetUtcNow().UtcDateTime);
             if (!entrada.IsSuccess)

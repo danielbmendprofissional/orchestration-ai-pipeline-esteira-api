@@ -44,7 +44,8 @@ namespace Esteira.Application.Eventos
         TimeProvider? relogio = null,
         Esteira.Application.Entregas.Orquestracao.IOrquestradorDoFluxo? orquestrador = null,
         IDeployRepositorio? deploys = null,
-        IConsultasDaOrquestracao? consultas = null) : ITratadorDeWebhookGitLab
+        IConsultasDaOrquestracao? consultas = null,
+        IOcupacaoAmbienteRepositorio? ocupacoes = null) : ITratadorDeWebhookGitLab
     {
         public const string EventoPipeline = "Pipeline Hook";
         public const string EventoMergeRequest = "Merge Request Hook";
@@ -196,22 +197,55 @@ namespace Esteira.Application.Eventos
 
                     // E4 (critério 10): a prd concluida solta a ocupação da produção (e promove a fila), na mesma gravação da Etapa.
                     // falhou/bloqueada mantêm a ocupação.
+                    var emTransacao = false;
                     if (!liberou && orquestrador?.Ativo == true && consultas is not null && etapa.Etapa == EtapaDoFluxo.Prd && etapa.Estado == EstadoEtapa.Concluido)
                     {
                         liberou = true;
                         var pessoaId = await consultas.ObterAbertaPorDoFluxoAsync(etapa.FluxoId, ct);
-                        if (pessoaId is { } pessoa)
+                        // Só quem ocupa solta: se a produção é de outro Fluxo (ou de ninguém), esta Etapa concluída não mexe na ocupação.
+                        var ocupante = ocupacoes is null ? null : await ocupacoes.ObterAsync(projeto.ProjetoId, AmbienteDeploy.Producao, ct);
+                        if (pessoaId is { } pessoa && (ocupacoes is null || ocupante?.FluxoId == etapa.FluxoId))
                         {
-                            var liberada = await orquestrador.AoLiberarAsync(
-                                new Esteira.Application.Entregas.Orquestracao.ContextoDaOrquestracao(projeto.AplicacaoId, pessoa), projeto.ProjetoId, AmbienteDeploy.Producao, ct);
-                            if (!liberada.IsSuccess)
-                                log.LogWarning("Pipeline {Pipeline}: não liberou a produção ({Codigo}).", pipelineId, liberada.Errors.FirstOrDefault()?.Code);
+                            // O orquestrador descarrega gravações parciais (liberação, fila) antes de reservar: só valem numa transação.
+                            // Perdeu a corrida (token/unicidade) ou recusou: desfaz tudo e o webhook segue sem erro (só log).
+                            await unitOfWork.BeginTransactionAsync();
+                            emTransacao = true;
+                            try
+                            {
+                                var liberada = await orquestrador.AoLiberarAsync(
+                                    new Esteira.Application.Entregas.Orquestracao.ContextoDaOrquestracao(projeto.AplicacaoId, pessoa), projeto.ProjetoId, AmbienteDeploy.Producao, ct);
+                                if (!liberada.IsSuccess)
+                                {
+                                    log.LogWarning("Pipeline {Pipeline}: não liberou a produção ({Codigo}).", pipelineId, liberada.Errors.FirstOrDefault()?.Code);
+                                    await unitOfWork.RollbackAsync();
+                                    return;
+                                }
+                            }
+                            catch (Exception ex) when (ex is ConcorrenciaOtimistaException or ViolacaoDeUnicidadeException)
+                            {
+                                log.LogWarning("Pipeline {Pipeline}: corrida ao liberar a produção ({Tipo}); nada foi gravado.", pipelineId, ex.GetType().Name);
+                                await unitOfWork.RollbackAsync();
+                                return;
+                            }
+                            catch
+                            {
+                                await unitOfWork.RollbackAsync();
+                                throw;
+                            }
                         }
                     }
 
                     try
                     {
                         await unitOfWork.SaveChangesAsync();
+                        if (emTransacao)
+                            await unitOfWork.CommitAsync();
+                    }
+                    catch (Exception ex) when (emTransacao && ex is ConcorrenciaOtimistaException or ViolacaoDeUnicidadeException)
+                    {
+                        log.LogWarning("Pipeline {Pipeline}: corrida ao gravar a liberação da produção ({Tipo}); nada foi gravado.", pipelineId, ex.GetType().Name);
+                        await unitOfWork.RollbackAsync();
+                        return;
                     }
                     catch (ConcorrenciaOtimistaException)
                     {
