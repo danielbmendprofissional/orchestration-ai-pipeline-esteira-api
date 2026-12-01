@@ -42,6 +42,10 @@ namespace Esteira.Domain.Entregas
 
             SuperadoEm = em;
             SuperadoPorFluxoId = porFluxoId;
+            // Escreve cada Etapa (token de concorrência): aprovar/confirmar/Atalho/Reexecutar da mesma Etapa, lidos antes do Superado,
+            // perdem a corrida em vez de deixar um Fluxo Superado com decisão ou ocupação nova.
+            foreach (var etapa in _etapas)
+                etapa.RegistrarSuperacao(em);
             return Result.Sucesso();
         }
 

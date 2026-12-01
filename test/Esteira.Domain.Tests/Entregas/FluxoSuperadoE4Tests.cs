@@ -64,6 +64,20 @@ namespace Esteira.Domain.Tests.Entregas
             fluxo.Superado.Should().BeFalse();
         }
 
+        [Fact, DisplayName("Critério 19: Superar escreve cada Etapa do Fluxo (token de concorrência), para a decisão concorrente da mesma Etapa perder; idempotente não escreve de novo")]
+        public void SuperarTocaAsEtapas()
+        {
+            var fluxo = Fluxo();
+            var antes = fluxo.Etapas.ToDictionary(e => e.Etapa, e => e.AtualizadaEm);
+
+            fluxo.Superar(9, T0.AddMinutes(1)).IsSuccess.Should().BeTrue();
+
+            fluxo.Etapas.Should().OnlyContain(e => e.AtualizadaEm > antes[e.Etapa]);
+            var depois = fluxo.Etapas.ToDictionary(e => e.Etapa, e => e.AtualizadaEm);
+            fluxo.Superar(10, T0.AddMinutes(5)).IsSuccess.Should().BeTrue();
+            fluxo.Etapas.Should().OnlyContain(e => e.AtualizadaEm == depois[e.Etapa]);
+        }
+
         [Theory, DisplayName("Critério 12: elegível ao Superado no qa quando a Etapa qa ainda não foi aprovada")]
         [InlineData(EstadoEtapa.NaoIniciado, true)]
         [InlineData(EstadoEtapa.Executando, true)]

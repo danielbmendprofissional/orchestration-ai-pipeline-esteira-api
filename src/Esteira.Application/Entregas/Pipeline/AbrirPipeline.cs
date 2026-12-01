@@ -194,11 +194,20 @@ namespace Esteira.Application.Entregas.Pipeline
                 {
                     await unitOfWork.SaveChangesAsync();
                 }
+                catch (ViolacaoDeUnicidadeException)
+                {
+                    // E4: outro Fluxo novo no qa pediu a mesma Ação (cancelar-pipeline do mesmo Fluxo mais velho) na mesma hora. Nada foi gravado:
+                    // o esteira-abrir tenta de novo (agora vê o Superado e segue).
+                    return ConflitoDeGravacao;
+                }
                 catch (ConcorrenciaOtimistaException)
                 {
                     // Outra chamada gravou o Fluxo (ou a Etapa) entre a leitura e a gravação: vale o SHA que ela gravou.
                     gravou = false;
                     var gravado = await entregas.ObterShaGravadoDoFluxoAsync(fluxo.Id, cancellationToken);
+                    // E4: ninguém gravou o SHA deste Fluxo: o conflito foi em outro Fluxo (o mais velho que esta chamada superava) e nada foi
+                    // gravado. Não é SHA diferente: é gravação concorrente, o esteira-abrir tenta de novo.
+                    if (fluxoProcesso && e4 && gravado is null) return ConflitoDeGravacao;
                     if (fluxoProcesso && gravado != entrada.Sha) return ShaDiferente;
                     log?.LogInformation("esteira-abrir: conflito ao gravar a Etapa; relê o vencedor e reaplica");
                     // E1b.3: o webhook pode ter gravado a Etapa primeiro. Relê o estado dele e reaplica o fato desta chamada
@@ -213,11 +222,19 @@ namespace Esteira.Application.Entregas.Pipeline
                             await unitOfWork.SaveChangesAsync();
                             gravou = true;
                         }
+                        catch (ViolacaoDeUnicidadeException)
+                        {
+                            return ConflitoDeGravacao;
+                        }
                         catch (ConcorrenciaOtimistaException)
                         {
                             log?.LogInformation("esteira-abrir: segundo conflito na Etapa; o estado do vencedor prevalece");
                         }
                     }
+                    // E4 (critério 19): no qa a gravação também leva o Superado dos Fluxos mais velhos. Se nada foi gravado, "o vencedor prevalece"
+                    // esconderia um Superado perdido: devolve conflito e o esteira-abrir tenta de novo (agora com o estado do vencedor).
+                    if (!gravou && e4 && fluxoProcesso && ambiente == AmbienteDeploy.Qa)
+                        return ConflitoDeGravacao;
                 }
             }
 

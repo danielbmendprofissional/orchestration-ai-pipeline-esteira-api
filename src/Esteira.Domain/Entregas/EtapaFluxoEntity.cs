@@ -243,6 +243,10 @@ namespace Esteira.Domain.Entregas
             return Result.Sucesso();
         }
 
+        // E4: o Fluxo foi Superado; só avança AtualizadaEm (sempre muda o valor) para a gravação conferir o token da Etapa.
+        internal void RegistrarSuperacao(DateTime em)
+            => AtualizadaEm = em > AtualizadaEm ? em : AtualizadaEm.AddTicks(1);
+
         private void Marcar(DateTime em)
         {
             UltimoEventoEm = em;
