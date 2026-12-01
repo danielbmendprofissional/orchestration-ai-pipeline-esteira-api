@@ -144,7 +144,15 @@ namespace Esteira.Integration.Tests.Entregas
                 .Should().BeEquivalentTo(["id", "aplicacao", "abertaPor", "abertaEm", "estado", "vezDe", "fluxos"]);
             schemas["EtapaDto"]!["properties"]!.AsObject().Select(p => p.Key)
                 .Should().BeEquivalentTo(["etapa", "estado", "codigoFalha", "pulada", "pipelineUrl", "atualizadaEm",
-                    "decididaPor", "decididaEm", "motivoDaDecisao", "autoaprovacao", "confirmadaEm"]);
+                    "decididaPor", "decididaEm", "motivoDaDecisao", "autoaprovacao", "confirmadaEm",
+                    "tentativas", "deploys", "podeReexecutar"]);  // E4.5
+            schemas["FluxoDaEntregaDto"]!["properties"]!.AsObject().Select(p => p.Key).Should().Contain(["estado", "posicaoNaFila", "ocupadoPor", "superadoPor", "permissoes"]);
+            schemas["PermissoesDoFluxoDto"]!["properties"]!.AsObject().Select(p => p.Key).Should().Contain(["podeSubstituir", "podeReexecutar"]);
+            schemas["DeployDto"]!["properties"]!.AsObject().Select(p => p.Key).Should().BeEquivalentTo(["destino", "estado"]);
+            var paths = doc["paths"]!.AsObject();
+            paths.ContainsKey("/api/v1/entregas/{entregaId}/fluxos/{fluxoId}/substituir").Should().BeTrue();
+            paths["/api/v1/entregas/{entregaId}/fluxos/{fluxoId}/etapas/{etapa}/reexecutar"]!["post"]!["responses"]!.AsObject().Select(r => r.Key)
+                .Should().BeEquivalentTo(["204", "401", "403", "404", "409"]);
         }
     }
 }

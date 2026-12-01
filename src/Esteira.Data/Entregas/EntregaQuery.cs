@@ -34,7 +34,34 @@ namespace Esteira.Data.Entregas
                 .Select(p => new ProjetoDoFluxo(p.Id, p.PublicId, p.Nome, p.Caminho))
                 .ToListAsync(cancellationToken);
 
-            return new EntregaParaLeitura(entrega, aplicacao.PublicId, aplicacao.Nome, pessoa ?? string.Empty, projetos);
+            var orquestracao = await LerOrquestracaoAsync(entrega, ids, cancellationToken);
+
+            return new EntregaParaLeitura(entrega, aplicacao.PublicId, aplicacao.Nome, pessoa ?? string.Empty, projetos, orquestracao);
+        }
+
+        // E4.5: fila (com a posição FIFO por Projeto×Ambiente), ocupação, Deploys por Etapa e os PublicIds dos Fluxos citados.
+        private async Task<OrquestracaoDaLeitura> LerOrquestracaoAsync(EntregaEntity entrega, List<long> projetoIds, CancellationToken ct)
+        {
+            var filas = await contexto.Set<FilaAmbienteEntity>().Where(f => projetoIds.Contains(f.ProjetoId)).ToListAsync(ct);
+            var fila = filas
+                .GroupBy(f => (f.ProjetoId, f.Ambiente))
+                .SelectMany(g => g.OrderBy(f => f.EntrouEm).ThenBy(f => f.Id).Select((f, i) => new FilaDaLeitura(f.ProjetoId, f.Ambiente, f.FluxoId, i + 1)))
+                .ToList();
+
+            var ocupacoes = (await contexto.Set<OcupacaoAmbienteEntity>().Where(o => projetoIds.Contains(o.ProjetoId)).ToListAsync(ct))
+                .Select(o => new OcupacaoDaLeitura(o.ProjetoId, o.Ambiente, o.FluxoId)).ToList();
+
+            var etapaIds = entrega.Fluxos.SelectMany(f => f.Etapas).Select(e => e.Id).ToList();
+            var deploys = (await contexto.Set<DeployEntity>().Where(d => etapaIds.Contains(d.EtapaFluxoId)).ToListAsync(ct))
+                .Select(d => new DeployDaLeitura(d.EtapaFluxoId, d.Destino, d.Ordem, d.Estado)).ToList();
+
+            var citados = ocupacoes.Select(o => o.FluxoId)
+                .Concat(entrega.Fluxos.Where(f => f.SuperadoPorFluxoId is not null).Select(f => f.SuperadoPorFluxoId!.Value))
+                .Distinct().ToList();
+            var publicIds = await contexto.Set<FluxoEntity>().Where(f => citados.Contains(f.Id)).Select(f => new { f.Id, f.PublicId })
+                .ToDictionaryAsync(f => f.Id, f => f.PublicId, ct);
+
+            return new OrquestracaoDaLeitura(fila, ocupacoes, deploys, publicIds);
         }
     }
 }

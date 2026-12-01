@@ -62,6 +62,7 @@ namespace Esteira.Application.Fatias.Decisoes
         private const string CodigoProjetoNaoEncontrado = "acao-bot.projeto-nao-encontrado";
         private const string CodigoSemTriggerToken = "acao-bot.sem-trigger-token";
         private const string CodigoFluxoSemSha = "acao-bot.fluxo-sem-sha";
+        private const string CodigoMrDaFatiaNaoEncontrada = "acao-bot.mr-nao-encontrada";
         private const string StatusVerde = "success";
         private const string DescricaoDoToken = "esteira-acao-";
         private static readonly TimeSpan JanelaDeLimpeza = TimeSpan.FromHours(1);
@@ -120,6 +121,8 @@ namespace Esteira.Application.Fatias.Decisoes
                 TipoAcaoBot.Reabrir => await ExecutarReabrirAsync(acao, cancellationToken),
                 TipoAcaoBot.DispararFluxo => await ExecutarDispararFluxoAsync(acao, cancellationToken),
                 TipoAcaoBot.Promover => await ExecutarDispararFluxoAsync(acao, cancellationToken),
+                TipoAcaoBot.Reexecutar => await ExecutarDispararFluxoAsync(acao, cancellationToken),
+                TipoAcaoBot.ComentarAtalho => await ExecutarComentarAtalhoAsync(acao, cancellationToken),
                 TipoAcaoBot.CancelarPipeline => await ExecutarCancelarPipelineAsync(acao, cancellationToken),
                 _ => ResultadoDaExecucao.NaoImplementada
             };
@@ -186,8 +189,6 @@ namespace Esteira.Application.Fatias.Decisoes
         {
             if (acao.Ambiente is not { } ambiente || (acao.Tipo == TipoAcaoBot.DispararFluxo && ambiente == AmbienteDeploy.Hml))
                 return ResultadoDaExecucao.NaoImplementada;
-            var promocao = acao.Tipo == TipoAcaoBot.Promover;
-
             var doGitLab = await contexto.ResolverAsync(acao, ct);
             if (doGitLab is null)
                 return await conclusao.FalharAsync(acao, CodigoProjetoNaoEncontrado, ct);
@@ -201,6 +202,9 @@ namespace Esteira.Application.Fatias.Decisoes
                 : null;
             if (alvo?.Fluxo.Sha is not { } sha)
                 return await conclusao.FalharAsync(acao, CodigoFluxoSemSha, ct);
+
+            // E4.5: o `reexecutar` repete o que a Etapa pedia: qa dispara o fluxo; hml e prd promovem (prd depois do Atalho dispara o fluxo em production).
+            var promocao = acao.Tipo == TipoAcaoBot.Promover || (acao.Tipo == TipoAcaoBot.Reexecutar && EhPromocao(alvo.Fluxo, ambiente));
 
             var tag = $"fluxo/{alvo.Fluxo.PublicId}";
             // A tag nasce no `fluxo` do qa; a promoção a encontra pronta.
@@ -255,6 +259,41 @@ namespace Esteira.Application.Fatias.Decisoes
             }
 
             return await conclusao.ConfirmarAsync(acao, ct);
+        }
+
+        private static bool EhPromocao(FluxoEntity fluxo, AmbienteDeploy ambiente) => ambiente switch
+        {
+            AmbienteDeploy.Hml => true,
+            AmbienteDeploy.Producao => !(fluxo.Etapa(EtapaDoFluxo.Qa).Estado == EstadoEtapa.Pulada && fluxo.Etapa(EtapaDoFluxo.Hml).Estado == EstadoEtapa.Pulada),
+            _ => false
+        };
+
+        // comentar-atalho (E4.5, critério 18): a MR da Fatia é achada pelo título `<Fatia> — ...` (a Esteira não grava o iid; a mergeada vence, depois
+        // a mais nova) e recebe o comentário do Atalho, uma vez só (marcador de idempotência). Sem MR: falha definitiva; GitLab fora: retry do consumer.
+        private async Task<ResultadoDaExecucao> ExecutarComentarAtalhoAsync(AcaoBotEntity acao, CancellationToken ct)
+        {
+            var doGitLab = await contexto.ResolverAsync(acao, ct);
+            if (doGitLab is null)
+                return await conclusao.FalharAsync(acao, CodigoProjetoNaoEncontrado, ct);
+
+            var mrs = await gitlab.ListarMergeRequestsAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, ct);
+            if (!mrs.IsSuccess)
+                return await TratarErroAsync(acao, mrs.Errors[0], ct);
+
+            var mr = mrs.Value.Where(m => DaFatia(m.Titulo, acao.FatiaCodigo))
+                .OrderByDescending(m => string.Equals(m.Estado, "merged", StringComparison.OrdinalIgnoreCase)).ThenByDescending(m => m.Iid)
+                .FirstOrDefault();
+            if (mr is null)
+                return await conclusao.FalharAsync(acao, CodigoMrDaFatiaNaoEncontrada, ct);
+
+            var erro = await ComentarSeAusenteAsync(acao, doGitLab, mr.Iid, ct);
+            return erro is null ? await conclusao.ConfirmarAsync(acao, ct) : await TratarErroAsync(acao, erro, ct);
+        }
+
+        private static bool DaFatia(string? titulo, string codigo)
+        {
+            var t = LeitorDeTitulo.Ler(titulo, [codigo]);
+            return t is not null && t.NumeroTask is null && string.Equals(t.Codigo, codigo, StringComparison.OrdinalIgnoreCase);
         }
 
         // cancelar-pipeline (E4.4, critério 11): Fluxo Superado no qa. Cancela a pipeline guardada na Ação (se houver) e apaga a tag
@@ -320,7 +359,7 @@ namespace Esteira.Application.Fatias.Decisoes
             }
 
             // Comentário depois do merge e melhor-esforço: se falhar, não desfaz o merge nem falha a Ação (só log).
-            var erroDoComentario = await ComentarSeAusenteAsync(acao, doGitLab, ct);
+            var erroDoComentario = await ComentarSeAusenteAsync(acao, doGitLab, acao.MrIid, ct);
             if (erroDoComentario is not null)
                 log.LogWarning("Ação {Acao}: comentário não postado depois do merge ({Codigo}); o merge já vale.",
                     acao.PublicId, erroDoComentario.Code);
@@ -346,7 +385,7 @@ namespace Esteira.Application.Fatias.Decisoes
                 return await conclusao.FalharAsync(acao, CodigoMrNaoEstaAberta, ct);
 
             // Critério 3: o comentário vem antes de fechar e é parte da Ação — se falhar, não fecha.
-            var erroDoComentario = await ComentarSeAusenteAsync(acao, doGitLab, ct);
+            var erroDoComentario = await ComentarSeAusenteAsync(acao, doGitLab, acao.MrIid, ct);
             if (erroDoComentario is not null)
                 return await TratarErroAsync(acao, erroDoComentario, ct);
 
@@ -394,7 +433,7 @@ namespace Esteira.Application.Fatias.Decisoes
 
             if (comentarDepoisDeReabrir)
             {
-                var erroDoComentario = await ComentarSeAusenteAsync(acao, doGitLab, ct);
+                var erroDoComentario = await ComentarSeAusenteAsync(acao, doGitLab, acao.MrIid, ct);
                 if (erroDoComentario is not null)
                     log.LogWarning("Ação {Acao}: comentário não postado depois de reabrir ({Codigo}); a reabertura já vale.",
                         acao.PublicId, erroDoComentario.Code);
@@ -405,11 +444,11 @@ namespace Esteira.Application.Fatias.Decisoes
 
         // Procura o marcador da Ação nas notas; só comenta quando ele não existe. Devolve o erro (sem o texto do
         // comentário) quando a leitura ou a escrita falha, ou null quando o comentário está garantido (postado ou já presente).
-        private async Task<Erro?> ComentarSeAusenteAsync(AcaoBotEntity acao, ContextoGitLab doGitLab, CancellationToken ct)
+        private async Task<Erro?> ComentarSeAusenteAsync(AcaoBotEntity acao, ContextoGitLab doGitLab, long mrIid, CancellationToken ct)
         {
             var marcador = $"<!-- esteira-acao:{acao.ChaveIdempotencia} -->";
 
-            var notas = await gitlab.ListarNotasMergeRequestAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, acao.MrIid, ct);
+            var notas = await gitlab.ListarNotasMergeRequestAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, mrIid, ct);
             if (!notas.IsSuccess)
             {
                 // Sem ler as notas não dá para garantir que o comentário não seria duplicado.
@@ -423,7 +462,7 @@ namespace Esteira.Application.Fatias.Decisoes
             var pessoa = await pessoas.ObterPorIdAsync(acao.PedidaPorPessoaId, ct);
             var corpo = CorpoDoComentario(acao, marcador, pessoa?.Nome);
 
-            var comentario = await gitlab.ComentarMergeRequestAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, acao.MrIid, corpo, ct);
+            var comentario = await gitlab.ComentarMergeRequestAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, mrIid, corpo, ct);
             if (!comentario.IsSuccess)
             {
                 log.LogWarning("Ação {Acao}: falha ao comentar na MR ({Codigo}).", acao.PublicId, comentario.Errors[0].Code);
@@ -443,6 +482,7 @@ namespace Esteira.Application.Fatias.Decisoes
             {
                 TipoAcaoBot.Reprovar => marcador + "\n" + CitacaoDoHumano.Citar(nome, acao.Comentario ?? string.Empty),
                 TipoAcaoBot.Reabrir => marcador + "\n> Reaberta por " + SemQuebras(nome) + ".",
+                TipoAcaoBot.ComentarAtalho => marcador + "\n" + CitacaoDoHumano.CitarTexto(acao.Comentario ?? string.Empty),
                 _ => marcador + "\n> Aprovado por " + SemQuebras(nome) + "."
             };
         }

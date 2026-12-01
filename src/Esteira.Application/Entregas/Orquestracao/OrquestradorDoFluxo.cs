@@ -165,6 +165,36 @@ namespace Esteira.Application.Entregas.Orquestracao
             return await ReservarEPedirAsync(contexto, fluxo, AmbienteDeploy.Hml, cancellationToken);
         }
 
+        // E4.5: a ocupação do Ambiente não é tocada (falhou mantém). A Ação nova leva a tentativa na chave e o `esteira-abrir` da nova
+        // pipeline é quem leva a Etapa a `executando`.
+        public async Task<Result> ReexecutarAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, EtapaFluxoEntity etapa, CancellationToken cancellationToken = default)
+        {
+            if (await InertoAsync(fluxo, cancellationToken) || etapa.Etapa is not (EtapaDoFluxo.Qa or EtapaDoFluxo.Hml or EtapaDoFluxo.Prd))
+                return Result.Falha(OrquestracaoErros.ReexecucaoInvalida);
+
+            var agora = relogio.GetUtcNow().UtcDateTime;
+            var reexecutada = etapa.Reexecutar(agora);
+            if (!reexecutada.IsSuccess)
+                return reexecutada;
+
+            var ambiente = etapa.Etapa switch
+            {
+                EtapaDoFluxo.Qa => AmbienteDeploy.Qa,
+                EtapaDoFluxo.Hml => AmbienteDeploy.Hml,
+                _ => AmbienteDeploy.Producao
+            };
+            var acao = AcaoBotEntity.CriarDeFluxo(
+                contexto.AplicacaoId, fluxo.ProjetoId, fluxo.Id, TipoAcaoBot.Reexecutar, ambiente, etapa.TentativasDeDisparo, contexto.PessoaId, agora);
+            if (!acao.IsSuccess)
+                return Result.Falha([.. acao.Errors]);
+
+            await acoes.AdicionarAsync(acao.Value, cancellationToken);
+            await publicador.Publish(
+                new AcaoBotPedida(acao.Value.PublicId, EnumKebab.Texto(TipoAcaoBot.Reexecutar), string.Empty, acao.Value.ChaveIdempotencia), cancellationToken);
+            Auditar(contexto, fluxo, ambiente, $"reexecutou (tentativa {etapa.TentativasDeDisparo})");
+            return Result.Sucesso();
+        }
+
         private async Task<Result> ReservarOuEnfileirarAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, AmbienteDeploy ambiente, CancellationToken ct)
         {
             var reserva = await ReservarEPedirAsync(contexto, fluxo, ambiente, ct);

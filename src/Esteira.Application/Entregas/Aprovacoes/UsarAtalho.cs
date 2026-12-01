@@ -36,7 +36,7 @@ namespace Esteira.Application.Entregas.Aprovacoes
     public sealed class UsarAtalhoHandler(
         IEntregaRepositorio entregas, IAutorizacaoAplicacao autorizacao, IAcessoAplicacaoQuery acesso, IUnitOfWork uow, IAuditoria auditoria,
         IUsuarioAtual usuario, TimeProvider relogio, IPublicadorDeEventos eventos, ICriadorDeLote lote, ILogger<UsarAtalhoHandler>? log = null,
-        IOrquestradorDoFluxo? orquestrador = null, IPessoaRepositorio? pessoas = null)
+        IOrquestradorDoFluxo? orquestrador = null, IPessoaRepositorio? pessoas = null, IComentadorDoAtalho? comentador = null)
         : IRequestHandler<UsarAtalhoCommand, Result<AtalhoDto>>
     {
         private const int MaxNome = 200, MinMotivo = 10, MaxMotivo = 1000;
@@ -122,20 +122,30 @@ namespace Esteira.Application.Entregas.Aprovacoes
                 }
 
                 // E4.3: o hml pulado solta a ocupação (e a vaga na fila) e a fila anda, na mesma transação.
-                if (orquestrador is { Ativo: true } && pessoas is not null)
+                // E4.5: e cada Fatia do Fluxo ganha a Ação `comentar-atalho` (só quando este Atalho mudou alguma Etapa: o repetido não comenta de novo).
+                var mudou = etapas.Select(e => e.Estado).Zip(estadosAntes).Any(p => p.First != p.Second);
+                var orquestra = orquestrador is { Ativo: true };
+                if (pessoas is not null && (orquestra || (comentador is not null && mudou)))
                 {
                     var pessoa = await pessoas.ObterPorSubAsync(usuario.Id, cancellationToken);
-                    if (pessoa is null)
+                    // Sem Pessoa registrada só a orquestração (E4 ligada) recusa; o comentário na MR é complemento e o Atalho da E3 segue sem ele.
+                    if (pessoa is null && orquestra)
                     {
                         await uow.RollbackAsync();
                         return DecisaoErros.PessoaNaoRegistrada;
                     }
 
-                    var orquestrado = await orquestrador.AoSairDoHmlAsync(new ContextoDaOrquestracao(entrega.AplicacaoId, pessoa.Id), fluxo, cancellationToken);
-                    if (!orquestrado.IsSuccess)
+                    if (pessoa is not null)
                     {
-                        await uow.RollbackAsync();
-                        return Result<AtalhoDto>.Falha(orquestrado.Errors.ToArray());
+                        var contexto = new ContextoDaOrquestracao(entrega.AplicacaoId, pessoa.Id);
+                        var orquestrado = orquestra ? await orquestrador!.AoSairDoHmlAsync(contexto, fluxo, cancellationToken) : Result.Sucesso();
+                        if (orquestrado.IsSuccess && comentador is not null && mudou)
+                            orquestrado = await comentador.PedirAsync(contexto, fluxo, ordenadoPor, motivo, pessoa.Nome, cancellationToken);
+                        if (!orquestrado.IsSuccess)
+                        {
+                            await uow.RollbackAsync();
+                            return Result<AtalhoDto>.Falha(orquestrado.Errors.ToArray());
+                        }
                     }
                 }
 

@@ -33,10 +33,15 @@ namespace Esteira.Application.Entregas.Orquestracao
 
         // Substituir (hml): o Fluxo precisa estar na fila do hml; o ocupante vira Superado e este Fluxo entra.
         Task<Result> SubstituirAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default);
+
+        // E4.5 (critério 15): a Etapa falhou volta a disparar. Sobe a tentativa da Etapa e grava a Ação `reexecutar` (outbox) com a ocupação
+        // do Ambiente mantida (nada é liberado nem reservado). Etapa em outro estado, Fluxo Superado ou Features:E4 desligada: etapa.reexecucao-invalida.
+        Task<Result> ReexecutarAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, EtapaFluxoEntity etapa, CancellationToken cancellationToken = default);
     }
 
     public static class OrquestracaoErros
     {
         public static readonly Erro NaoEstaNaFila = new("fluxo.nao-esta-na-fila", "O Fluxo não está na fila do hml.", TipoErro.Conflict);
+        public static readonly Erro ReexecucaoInvalida = new("etapa.reexecucao-invalida", "Só uma Etapa que falhou pode ser reexecutada.", TipoErro.Conflict);
     }
 }

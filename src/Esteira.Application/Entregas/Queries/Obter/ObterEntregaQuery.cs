@@ -4,6 +4,7 @@ using Esteira.Application.Common.Extensions;
 using Esteira.Application.Entregas.Aprovacoes;
 using Esteira.Application.Interfaces.Aplicacoes;
 using Esteira.Application.Interfaces.Usuario;
+using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Common.Resultados;
 using Esteira.Domain.Entregas;
 using MediatR;
@@ -26,7 +27,20 @@ namespace Esteira.Application.Entregas.Queries.Obter
 
     // A Entrega (com Fluxos, Fatias e Etapas) e os nomes que a resposta precisa; AplicacaoId vem de Entrega.AplicacaoId.
     public sealed record EntregaParaLeitura(
-        EntregaEntity Entrega, Guid AplicacaoPublicId, string AplicacaoNome, string AbertaPorNome, IReadOnlyList<ProjetoDoFluxo> Projetos);
+        EntregaEntity Entrega, Guid AplicacaoPublicId, string AplicacaoNome, string AbertaPorNome, IReadOnlyList<ProjetoDoFluxo> Projetos,
+        OrquestracaoDaLeitura? Orquestracao = null);
+
+    // E4.5: o que a orquestração tem sobre os Fluxos da Entrega. Fila na ordem FIFO por Projeto×Ambiente (Posicao = 1 é o próximo);
+    // Ocupacoes do Projeto×Ambiente; Deploys por Etapa; PublicIds dos Fluxos citados (ocupante, quem superou, vizinhos de fila).
+    public sealed record FilaDaLeitura(long ProjetoId, AmbienteDeploy Ambiente, long FluxoId, int Posicao);
+
+    public sealed record OcupacaoDaLeitura(long ProjetoId, AmbienteDeploy Ambiente, long FluxoId);
+
+    public sealed record DeployDaLeitura(long EtapaFluxoId, string Destino, int Ordem, EstadoDeploy Estado);
+
+    public sealed record OrquestracaoDaLeitura(
+        IReadOnlyList<FilaDaLeitura> Fila, IReadOnlyList<OcupacaoDaLeitura> Ocupacoes, IReadOnlyList<DeployDaLeitura> Deploys,
+        IReadOnlyDictionary<long, Guid> PublicIdsDosFluxos);
 
     public interface IEntregaQuery
     {
@@ -44,11 +58,15 @@ namespace Esteira.Application.Entregas.Queries.Obter
     // E3: decisão da Etapa (nulos sem decisão; sem flag).
     public sealed record EtapaDto(
         string Etapa, string Estado, string? CodigoFalha, PuladaDto? Pulada, string? PipelineUrl, DateTime AtualizadaEm,
-        string? DecididaPor, DateTime? DecididaEm, string? MotivoDaDecisao, bool Autoaprovacao, DateTime? ConfirmadaEm);
+        string? DecididaPor, DateTime? DecididaEm, string? MotivoDaDecisao, bool Autoaprovacao, DateTime? ConfirmadaEm,
+        int Tentativas, IReadOnlyList<DeployDto> Deploys, bool PodeReexecutar);
+
+    // E4.5: um Destino da Etapa (Deploy por Destino), na ordem de execução.
+    public sealed record DeployDto(string Destino, string Estado);
 
     public sealed record FluxoDaEntregaDto(
         Guid Id, IdNomeDto Projeto, string TipoMudanca, string? Sha, IReadOnlyList<FatiaDaEntregaDto> Fatias, IReadOnlyList<EtapaDto> Etapas,
-        PermissoesDoFluxoDto Permissoes);
+        PermissoesDoFluxoDto Permissoes, string Estado, int? PosicaoNaFila, Guid? OcupadoPor, Guid? SuperadoPor);
 
     public sealed record EntregaDto(
         Guid Id, IdNomeDto Aplicacao, NomeDto AbertaPor, DateTime AbertaEm, string Estado, string? VezDe, IReadOnlyList<FluxoDaEntregaDto> Fluxos);
@@ -58,7 +76,8 @@ namespace Esteira.Application.Entregas.Queries.Obter
     // `pessoas`/`usuario`/`opcoes` ausentes: sem permissões de ação (tudo false).
     public sealed class ObterEntregaHandler(
         IEntregaQuery query, IAutorizacaoAplicacao autorizacao, IUrlDoGitLab gitlab,
-        IPessoaRepositorio? pessoas = null, IUsuarioAtual? usuario = null, IOpcoesDeAprovacao? opcoes = null)
+        IPessoaRepositorio? pessoas = null, IUsuarioAtual? usuario = null, IOpcoesDeAprovacao? opcoes = null,
+        IOpcoesDaOrquestracao? orquestracao = null)
         : IRequestHandler<ObterEntregaQuery, Result<EntregaDto>>
     {
         public async Task<Result<EntregaDto>> Handle(ObterEntregaQuery request, CancellationToken cancellationToken)
@@ -80,9 +99,15 @@ namespace Esteira.Application.Entregas.Queries.Obter
             if (e3 && pessoas is not null && usuario is not null)
                 abriu = (await pessoas.ObterPorSubAsync(usuario.Id, cancellationToken))?.Id == entrega.AbertaPorPessoaId;
 
+            // E4 desligada: leitura como a da E3 (sem fila, ocupação, Deploys nem botões novos).
+            var e4 = orquestracao?.E4Ligada ?? false;
+            var o = e4 ? leitura.Orquestracao : null;
+
             var fluxos = entrega.Fluxos.Select(f =>
             {
                 var projeto = projetos.GetValueOrDefault(f.ProjetoId);
+                var naFila = f.Superado ? null : o?.Fila.FirstOrDefault(x => x.FluxoId == f.Id);
+                var estadoDoFluxo = EstadoDoFluxo.Calcular(f, emFila: naFila is not null);
                 return new FluxoDaEntregaDto(
                     f.PublicId,
                     new IdNomeDto(projeto?.PublicId ?? Guid.Empty, projeto?.Nome ?? string.Empty),
@@ -100,8 +125,15 @@ namespace Esteira.Application.Entregas.Queries.Obter
                         e.DecididaEm,
                         e.MotivoDaDecisao,
                         e.Autoaprovacao,
-                        e.ConfirmadaEm)).ToList(),
-                    PermissoesDoFluxo.Calcular(f, acesso, abriu, e3));
+                        e.ConfirmadaEm,
+                        e4 ? e.TentativasDeDisparo : 0,
+                        DeploysDaEtapa(o, e),
+                        e4 && PermissoesDoFluxo.PodeReexecutar(f, e, acesso))).ToList(),
+                    PermissoesDoFluxo.Calcular(f, acesso, abriu, e3, e4, naFilaDoHml: naFila?.Ambiente == AmbienteDeploy.Hml),
+                    EnumKebab.Texto(estadoDoFluxo.Estado),
+                    naFila?.Posicao,
+                    OcupadoPor(o, naFila, f),
+                    PublicIdDoFluxo(o, f.SuperadoPorFluxoId));
             }).ToList();
 
             return Result<EntregaDto>.Sucesso(new EntregaDto(
@@ -113,6 +145,22 @@ namespace Esteira.Application.Entregas.Queries.Obter
                 estado.VezDe is null ? null : EnumKebab.Texto(estado.VezDe.Value),
                 fluxos));
         }
+
+        private static IReadOnlyList<DeployDto> DeploysDaEtapa(OrquestracaoDaLeitura? o, EtapaFluxoEntity etapa)
+            => o is null
+                ? []
+                : o.Deploys.Where(d => d.EtapaFluxoId == etapa.Id).OrderBy(d => d.Ordem)
+                    .Select(d => new DeployDto(d.Destino, EnumKebab.Texto(d.Estado))).ToList();
+
+        // O Fluxo que ocupa o Ambiente pelo qual este espera (nulo fora da fila ou se a vaga é dele).
+        private static Guid? OcupadoPor(OrquestracaoDaLeitura? o, FilaDaLeitura? naFila, FluxoEntity fluxo)
+        {
+            var ocupacao = naFila is null ? null : o?.Ocupacoes.FirstOrDefault(x => x.ProjetoId == naFila.ProjetoId && x.Ambiente == naFila.Ambiente);
+            return ocupacao is null || ocupacao.FluxoId == fluxo.Id ? null : PublicIdDoFluxo(o, ocupacao.FluxoId);
+        }
+
+        private static Guid? PublicIdDoFluxo(OrquestracaoDaLeitura? o, long? fluxoId)
+            => fluxoId is { } id && o is not null && o.PublicIdsDosFluxos.TryGetValue(id, out var publicId) ? publicId : null;
 
         // Só o servidor monta: GitLab:Url absoluta http(s) + caminho do Projeto (cada segmento escapado) + id numérico da pipeline.
         private string? MontarUrl(string? caminho, long? pipelineId)

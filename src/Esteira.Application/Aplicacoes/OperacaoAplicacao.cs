@@ -33,6 +33,10 @@ namespace Esteira.Application.Aplicacoes
         // Publicador ou MOR (E3): usar o Atalho (pular qa e hml de um Fluxo).
         UsarAtalho,
         // Publicador ou MOR (E4): Substituir o ocupante do hml por um Fluxo da fila.
-        Substituir
+        Substituir,
+        // Aprovador técnico ou MOR (E4): Reexecutar a Etapa qa ou hml que falhou.
+        Reexecutar,
+        // Publicador ou MOR (E4): Reexecutar a Etapa prd que falhou.
+        ReexecutarProducao
     }
 }
