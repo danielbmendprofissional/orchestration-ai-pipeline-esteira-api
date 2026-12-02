@@ -141,6 +141,8 @@ namespace Esteira.Application.Entregas.Pipeline
             }
 
             // E1b: a Etapa muda na mesma gravação do SHA e da ocupação (nunca recusa a chamada: transição fora da tabela é no-op).
+            // Pipeline que a Etapa do Ambiente tinha antes desta chamada: replay (mesmo id) não reinicia Deploy já terminado.
+            var pipelineAnterior = fluxo.Etapa(ambiente switch { AmbienteDeploy.Qa => EtapaDoFluxo.Qa, AmbienteDeploy.Hml => EtapaDoFluxo.Hml, _ => EtapaDoFluxo.Prd }).PipelineGitLabId;
             var mudancas = etapasLigadas ? AplicarEtapas(fluxo, entrada, ambiente, relogio.GetUtcNow().UtcDateTime) : [];
             var gravou = true;
 
@@ -202,7 +204,7 @@ namespace Esteira.Application.Entregas.Pipeline
 
             // E4 (critério 17): uma linha de Deploy por Destino, na mesma gravação.
             if (e4 && deploys is not null)
-                await RegistrarDeploysAsync(fluxo, ambiente, lista, relogio.GetUtcNow().UtcDateTime, cancellationToken);
+                await RegistrarDeploysAsync(fluxo, ambiente, lista, pipelineAnterior, entrada.PipelineId, relogio.GetUtcNow().UtcDateTime, cancellationToken);
 
             // A promoção só mexe na Etapa (o SHA já estava gravado): se a reserva não gravou, grava agora.
             if (fluxoProcesso || (gravou && mudancas.Count > 0))
@@ -276,7 +278,7 @@ namespace Esteira.Application.Entregas.Pipeline
         }
 
         // Cria a linha do Destino que ainda não existe; a que já terminou volta a executando (nova pipeline, retry/reexecução).
-        private async Task RegistrarDeploysAsync(FluxoEntity fluxo, AmbienteDeploy ambiente, IReadOnlyList<DestinoNaResposta> lista, DateTime em, CancellationToken ct)
+        private async Task RegistrarDeploysAsync(FluxoEntity fluxo, AmbienteDeploy ambiente, IReadOnlyList<DestinoNaResposta> lista, long? pipelineAnterior, string? pipelineDaChamada, DateTime em, CancellationToken ct)
         {
             var etapa = fluxo.Etapa(ambiente switch { AmbienteDeploy.Qa => EtapaDoFluxo.Qa, AmbienteDeploy.Hml => EtapaDoFluxo.Hml, _ => EtapaDoFluxo.Prd });
             foreach (var destino in lista)
@@ -288,7 +290,7 @@ namespace Esteira.Application.Entregas.Pipeline
                     if (novo.IsSuccess)
                         await deploys.AdicionarAsync(novo.Value, ct);
                 }
-                else if (existente.Estado != EstadoDeploy.Executando)
+                else if (existente.Estado != EstadoDeploy.Executando && (long.TryParse(pipelineDaChamada, out var nova) ? nova : (long?)null) != pipelineAnterior)
                     existente.Reiniciar(null, em);
             }
         }

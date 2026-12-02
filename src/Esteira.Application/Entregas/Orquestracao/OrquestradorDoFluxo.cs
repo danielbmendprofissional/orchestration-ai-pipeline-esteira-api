@@ -189,6 +189,17 @@ namespace Esteira.Application.Entregas.Orquestracao
             if (await InertoAsync(fluxo, cancellationToken) || etapa.Etapa is not (EtapaDoFluxo.Qa or EtapaDoFluxo.Hml or EtapaDoFluxo.Prd))
                 return Result.Falha(OrquestracaoErros.ReexecucaoInvalida);
 
+            // Reexecução em curso: a Ação da tentativa anterior ainda não terminou (o esteira-abrir da nova pipeline não chegou), então
+            // outra chamada criaria um segundo deploy simultâneo.
+            if (etapa.Estado == EstadoEtapa.Falhou && etapa.TentativasDeDisparo > 0)
+            {
+                var ambienteAtual = etapa.Etapa switch { EtapaDoFluxo.Qa => AmbienteDeploy.Qa, EtapaDoFluxo.Hml => AmbienteDeploy.Hml, _ => AmbienteDeploy.Producao };
+                var emCurso = await acoes.ObterPorChaveAsync(
+                    AcaoBotEntity.MontarChaveDeFluxo(contexto.AplicacaoId, fluxo.Id, TipoAcaoBot.Reexecutar, ambienteAtual, etapa.TentativasDeDisparo), cancellationToken);
+                if (emCurso is { Estado: EstadoAcaoBot.Pedida or EstadoAcaoBot.Executando })
+                    return Result.Falha(OrquestracaoErros.ReexecucaoInvalida);
+            }
+
             var agora = relogio.GetUtcNow().UtcDateTime;
             var reexecutada = etapa.Reexecutar(agora);
             if (!reexecutada.IsSuccess)

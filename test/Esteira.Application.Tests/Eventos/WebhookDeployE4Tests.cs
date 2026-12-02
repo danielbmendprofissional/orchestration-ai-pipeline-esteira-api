@@ -178,6 +178,50 @@ namespace Esteira.Application.Tests.Eventos
         }
 
 
+        // Simula o Reload do EF: depois do rollback a Etapa volta ao que está no banco (executando).
+        private void ReloadVoltaParaExecutando(EtapaFluxoEntity etapa)
+            => _entregas.When(r => r.RecarregarAsync(etapa, Arg.Any<CancellationToken>())).Do(_ =>
+                {
+                    typeof(EtapaFluxoEntity).GetProperty(nameof(EtapaFluxoEntity.Estado))!.SetValue(etapa, EstadoEtapa.Executando);
+                    typeof(EtapaFluxoEntity).GetProperty(nameof(EtapaFluxoEntity.UltimoEventoEm))!.SetValue(etapa, T0.AddMinutes(1));
+                });
+
+        [Theory, DisplayName("E4 review r2: corrida/falha na liberação da prd faz rollback, recarrega a Etapa e ainda grava o concluido (sem commit de transação)")]
+        [InlineData("falha")]
+        [InlineData("concorrencia")]
+        [InlineData("unicidade")]
+        public async Task PrdConcluida_FalhaNaLiberacao_NaoPerdeOStatus(string tipo)
+        {
+            var etapa = _fluxo.Etapa(EtapaDoFluxo.Prd);
+            ReloadVoltaParaExecutando(etapa);
+            if (tipo == "falha")
+                _orquestrador.AoLiberarAsync(default!, default, default, default).ReturnsForAnyArgs(Result.Falha(new Erro("ambiente.ocupado", "x", TipoErro.Conflict)));
+            else
+                _orquestrador.AoLiberarAsync(default!, default, default, default).ThrowsAsyncForAnyArgs(
+                    tipo == "concorrencia" ? new ConcorrenciaOtimistaException() : new ViolacaoDeUnicidadeException("ix"));
+            EtapaExecutando(EtapaDoFluxo.Prd);
+
+            (await Tratador().TratarAsync("Pipeline Hook", Corpo("success"), Ct)).IsSuccess.Should().BeTrue();
+
+            etapa.Estado.Should().Be(EstadoEtapa.Concluido);
+            await _uow.Received(1).RollbackAsync();
+            await _uow.DidNotReceive().CommitAsync();
+            await _uow.Received(1).SaveChangesAsync();
+            await _eventos.Received(1).PublicarAsync(Arg.Any<EntregaAtualizada>(), Arg.Any<CancellationToken>());
+        }
+
+        [Fact, DisplayName("E4 review r2: erro qualquer no SaveChanges da transação de liberação faz rollback")]
+        public async Task PrdConcluida_ErroNoSave_FazRollback()
+        {
+            _uow.SaveChangesAsync().ThrowsAsync(new InvalidOperationException("boom"));
+            EtapaExecutando(EtapaDoFluxo.Prd);
+
+            await Tratador().TratarAsync("Pipeline Hook", Corpo("success"), Ct);
+
+            await _uow.Received(1).RollbackAsync();
+            await _uow.DidNotReceive().CommitAsync();
+        }
+
         [Theory, DisplayName("10: prd failed, hml success e Features:E4 desligada não liberam nada")]
         [InlineData("prd", "failed", true)]
         [InlineData("hml", "success", true)]

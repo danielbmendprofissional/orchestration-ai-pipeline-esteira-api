@@ -260,6 +260,22 @@ namespace Esteira.Application.Tests.Entregas
             falhou.Estado.Should().Be(EstadoDeploy.Executando);
         }
 
+        [Fact, DisplayName("E4 review r2: replay do mesmo esteira-abrir (mesmo pipeline_id da Etapa) não volta Deploy concluido para executando")]
+        public async Task Replay_NaoReiniciaDeployConcluido()
+        {
+            var qa = _fluxo.Etapa(EtapaDoFluxo.Qa);
+            qa.IniciarExecucao(1, T0.AddMinutes(-6)).IsSuccess.Should().BeTrue();
+            var concluido = DeployEntity.Criar(qa.Id, "local", 1, T0.AddMinutes(-5)).Value;
+            concluido.AplicarStatusDaPipeline("success", 900, T0.AddMinutes(-4)).IsSuccess.Should().BeTrue();
+            _deploys.ObterAsync(qa.Id, "local", Arg.Any<CancellationToken>()).Returns(concluido);
+            _destinos.ListarAsync(10, AmbienteDeploy.Qa, Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<DestinoNaResposta>>(
+                [new("local", 1, new Dictionary<string, string>())]));
+
+            (await Handler().ExecutarAsync(Entrada(), Ct)).IsSuccess.Should().BeTrue();
+
+            concluido.Estado.Should().Be(EstadoDeploy.Concluido);
+        }
+
         [Fact, DisplayName("17: fluxo em production usa a Etapa prd para os Deploys")]
         public async Task Producao_UsaEtapaPrd()
         {

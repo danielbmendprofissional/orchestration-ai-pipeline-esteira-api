@@ -178,7 +178,7 @@ namespace Esteira.Application.Eventos
                 var eventoEm = LerData(finishedAt) ?? (relogio ?? TimeProvider.System).GetUtcNow().UtcDateTime;
 
                 var liberou = false;
-                for (var tentativa = 0; tentativa < 2; tentativa++)
+                for (var tentativa = 0; tentativa < 3; tentativa++)
                 {
                     // Depois do conflito o vencedor pode ter guardado outra pipeline na Etapa (novo esteira-abrir): esta não é mais dela.
                     if (etapa.PipelineGitLabId != pipelineId)
@@ -218,14 +218,16 @@ namespace Esteira.Application.Eventos
                                 {
                                     log.LogWarning("Pipeline {Pipeline}: não liberou a produção ({Codigo}).", pipelineId, liberada.Errors.FirstOrDefault()?.Code);
                                     await unitOfWork.RollbackAsync();
-                                    return;
+                                    await entregas.RecarregarAsync(etapa, ct);
+                                    continue;
                                 }
                             }
                             catch (Exception ex) when (ex is ConcorrenciaOtimistaException or ViolacaoDeUnicidadeException)
                             {
                                 log.LogWarning("Pipeline {Pipeline}: corrida ao liberar a produção ({Tipo}); nada foi gravado.", pipelineId, ex.GetType().Name);
                                 await unitOfWork.RollbackAsync();
-                                return;
+                                await entregas.RecarregarAsync(etapa, ct);
+                                continue;
                             }
                             catch
                             {
@@ -241,17 +243,24 @@ namespace Esteira.Application.Eventos
                         if (emTransacao)
                             await unitOfWork.CommitAsync();
                     }
-                    catch (Exception ex) when (emTransacao && ex is ConcorrenciaOtimistaException or ViolacaoDeUnicidadeException)
+                    catch (Exception ex) when (emTransacao && (ex is ConcorrenciaOtimistaException or ViolacaoDeUnicidadeException))
                     {
-                        log.LogWarning("Pipeline {Pipeline}: corrida ao gravar a liberação da produção ({Tipo}); nada foi gravado.", pipelineId, ex.GetType().Name);
+                        // Perdeu a corrida ao gravar a liberação: desfaz, relê a Etapa e grava só o status (o resultado não se perde).
+                        log.LogWarning("Pipeline {Pipeline}: corrida ao gravar a liberação da produção ({Tipo}); grava só o status da Etapa.", pipelineId, ex.GetType().Name);
                         await unitOfWork.RollbackAsync();
-                        return;
+                        await entregas.RecarregarAsync(etapa, ct);
+                        continue;
+                    }
+                    catch when (emTransacao)
+                    {
+                        await unitOfWork.RollbackAsync();
+                        throw;
                     }
                     catch (ConcorrenciaOtimistaException)
                     {
                         // Outra gravação (esteira-abrir ou outro webhook) levou a Etapa: relê o vencedor e decide de novo.
                         await entregas.RecarregarAsync(etapa, ct);
-                        if (tentativa == 1)
+                        if (tentativa == 2)
                             log.LogInformation("Pipeline {Pipeline}: conflito repetido na Etapa; o estado do vencedor prevalece.", pipelineId);
                         continue;
                     }

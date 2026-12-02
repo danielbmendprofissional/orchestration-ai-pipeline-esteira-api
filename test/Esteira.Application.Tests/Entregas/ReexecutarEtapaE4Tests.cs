@@ -150,6 +150,44 @@ namespace Esteira.Application.Tests.Entregas
             _pedidas.Select(a => a.ChaveIdempotencia).Should().Equal($"{AppId}:{_fluxo.Id}:reexecutar:hml:1", $"{AppId}:{_fluxo.Id}:reexecutar:hml:2");
         }
 
+        [Theory, DisplayName("E4 review r2: segunda chamada enquanto a Ação reexecutar da tentativa está Pedida/Executando é 409 etapa.reexecucao-invalida (sem segundo deploy)")]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task ReexecucaoEmCurso_SegundaChamadaRecusada(bool executando)
+        {
+            Falhou(EtapaDoFluxo.Hml);
+            var etapa = _fluxo.Etapa(EtapaDoFluxo.Hml);
+            await Orquestrador().ReexecutarAsync(Contexto, _fluxo, etapa, Ct);
+            var primeira = _pedidas.Should().ContainSingle().Subject;
+            if (executando)
+                primeira.Iniciar(T0.AddHours(2)).IsSuccess.Should().BeTrue();
+            _acoes.ObterPorChaveAsync(primeira.ChaveIdempotencia, Arg.Any<CancellationToken>()).Returns(primeira);
+
+            var r = await Orquestrador().ReexecutarAsync(Contexto, _fluxo, etapa, Ct);
+
+            r.IsSuccess.Should().BeFalse();
+            r.Errors[0].Code.Should().Be("etapa.reexecucao-invalida");
+            r.Errors[0].Type.Should().Be(TipoErro.Conflict);
+            _pedidas.Should().ContainSingle();
+            etapa.TentativasDeDisparo.Should().Be(1);
+        }
+
+        [Fact, DisplayName("E4 review r2: Ação reexecutar já concluída (Confirmada) não bloqueia a próxima tentativa")]
+        public async Task ReexecucaoConcluida_NaoBloqueia()
+        {
+            Falhou(EtapaDoFluxo.Hml);
+            var etapa = _fluxo.Etapa(EtapaDoFluxo.Hml);
+            await Orquestrador().ReexecutarAsync(Contexto, _fluxo, etapa, Ct);
+            var primeira = _pedidas.Single();
+            primeira.Iniciar(T0.AddHours(2)).IsSuccess.Should().BeTrue();
+            primeira.Confirmar(T0.AddHours(2)).IsSuccess.Should().BeTrue();
+            _acoes.ObterPorChaveAsync(primeira.ChaveIdempotencia, Arg.Any<CancellationToken>()).Returns(primeira);
+
+            (await Orquestrador().ReexecutarAsync(Contexto, _fluxo, etapa, Ct)).IsSuccess.Should().BeTrue();
+
+            etapa.TentativasDeDisparo.Should().Be(2);
+        }
+
         [Fact, DisplayName("15: Etapa que não falhou recebe 409 etapa.reexecucao-invalida e nada é gravado")]
         public async Task EtapaQueNaoFalhou()
         {
