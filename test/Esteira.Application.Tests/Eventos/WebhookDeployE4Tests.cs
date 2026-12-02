@@ -169,12 +169,13 @@ namespace Esteira.Application.Tests.Eventos
         {
             Exception ex = concorrencia ? new ConcorrenciaOtimistaException() : new ViolacaoDeUnicidadeException("ix");
             _orquestrador.AoLiberarAsync(default!, default, default, default).ThrowsAsyncForAnyArgs(ex);
+            ReloadVoltaParaExecutando(_fluxo.Etapa(EtapaDoFluxo.Prd));
             EtapaExecutando(EtapaDoFluxo.Prd);
 
             (await Tratador().TratarAsync("Pipeline Hook", Corpo("success"), Ct)).IsSuccess.Should().BeTrue();
 
-            await _uow.Received(1).RollbackAsync();
-            _uow.Received(1).DescartarRastreamento();
+            await _uow.Received(2).RollbackAsync();
+            _uow.Received(2).DescartarRastreamento();
             await _uow.DidNotReceive().CommitAsync();
         }
 
@@ -205,12 +206,30 @@ namespace Esteira.Application.Tests.Eventos
             (await Tratador().TratarAsync("Pipeline Hook", Corpo("success"), Ct)).IsSuccess.Should().BeTrue();
 
             etapa.Estado.Should().Be(EstadoEtapa.Concluido);
-            await _uow.Received(1).RollbackAsync();
-            _uow.Received(1).DescartarRastreamento();
+            await _uow.Received(tipo == "falha" ? 1 : 2).RollbackAsync();
+            _uow.Received(tipo == "falha" ? 1 : 2).DescartarRastreamento();
             await _uow.DidNotReceive().CommitAsync();
             await _uow.Received(1).SaveChangesAsync();
             await _eventos.Received(1).PublicarAsync(Arg.Any<EntregaAtualizada>(), Arg.Any<CancellationToken>());
         }
+        [Fact, DisplayName("E4 review r4: corrida na liberação da prd tenta liberar de novo; na segunda dá certo e a ocupação é solta")]
+        public async Task PrdConcluida_CorridaUmaVez_LiberaNaSegundaTentativa()
+        {
+            var etapa = _fluxo.Etapa(EtapaDoFluxo.Prd);
+            ReloadVoltaParaExecutando(etapa);
+            var chamadas = 0;
+            _orquestrador.AoLiberarAsync(default!, default, default, default).ReturnsForAnyArgs(_ =>
+                ++chamadas == 1 ? throw new ConcorrenciaOtimistaException() : Task.FromResult(Result.Sucesso()));
+            EtapaExecutando(EtapaDoFluxo.Prd);
+
+            (await Tratador().TratarAsync("Pipeline Hook", Corpo("success"), Ct)).IsSuccess.Should().BeTrue();
+
+            chamadas.Should().Be(2);
+            etapa.Estado.Should().Be(EstadoEtapa.Concluido);
+            await _uow.Received(1).RollbackAsync();
+            await _uow.Received(1).CommitAsync();
+        }
+
 
         [Fact, DisplayName("E4 review r2: erro qualquer no SaveChanges da transação de liberação faz rollback")]
         public async Task PrdConcluida_ErroNoSave_FazRollback()

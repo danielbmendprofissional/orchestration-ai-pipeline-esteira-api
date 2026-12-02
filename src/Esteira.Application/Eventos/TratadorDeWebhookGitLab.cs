@@ -198,14 +198,14 @@ namespace Esteira.Application.Eventos
                     // E4 (critério 10): a prd concluida solta a ocupação da produção (e promove a fila), na mesma gravação da Etapa.
                     // falhou/bloqueada mantêm a ocupação.
                     var emTransacao = false;
-                    if (!liberou && orquestrador?.Ativo == true && consultas is not null && etapa.Etapa == EtapaDoFluxo.Prd && etapa.Estado == EstadoEtapa.Concluido)
+                    if (!liberou && tentativa < 2 && orquestrador?.Ativo == true && consultas is not null && etapa.Etapa == EtapaDoFluxo.Prd && etapa.Estado == EstadoEtapa.Concluido)
                     {
-                        liberou = true;
                         var pessoaId = await consultas.ObterAbertaPorDoFluxoAsync(etapa.FluxoId, ct);
                         // Só quem ocupa solta: se a produção é de outro Fluxo (ou de ninguém), esta Etapa concluída não mexe na ocupação.
                         var ocupante = ocupacoes is null ? null : await ocupacoes.ObterAsync(projeto.ProjetoId, AmbienteDeploy.Producao, ct);
                         if (pessoaId is { } pessoa && (ocupacoes is null || ocupante?.FluxoId == etapa.FluxoId))
                         {
+                            // Corrida: tenta liberar de novo (até 2 vezes; na última rodada só o status), senão a produção ficaria ocupada pelo Fluxo concluído.
                             // O orquestrador descarrega gravações parciais (liberação, fila) antes de reservar: só valem numa transação.
                             // Perdeu a corrida (token/unicidade) ou recusou: desfaz tudo e o webhook segue sem erro (só log).
                             await unitOfWork.BeginTransactionAsync();
@@ -217,6 +217,7 @@ namespace Esteira.Application.Eventos
                                 if (!liberada.IsSuccess)
                                 {
                                     log.LogWarning("Pipeline {Pipeline}: não liberou a produção ({Codigo}).", pipelineId, liberada.Errors.FirstOrDefault()?.Code);
+                                    liberou = true; // recusa definitiva (não é o ocupante, regra): repetir dá o mesmo; grava só o status
                                     await unitOfWork.RollbackAsync();
                                     unitOfWork.DescartarRastreamento();
                                     achada = await entregas.ObterEtapaPorPipelineAsync(projeto.ProjetoId, pipelineId, ct);
