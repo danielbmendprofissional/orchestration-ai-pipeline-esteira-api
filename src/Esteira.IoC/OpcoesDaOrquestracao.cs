@@ -7,6 +7,7 @@ namespace Esteira.IoC
     //   Features:E4                              `true` liga (ausente = desligado)
     //   Orquestracao:PrazoDaReexecucaoMinutos    padrão 15: depois disso sem esteira-abrir a Reexecução deixa de travar a Etapa
     //   Orquestracao:IntervaloDaReconciliacaoSegundos  padrão 300: varredura que libera a produção ocupada por Fluxo terminal
+    //   Orquestracao:ReaproveitarArtefatoNoQa    `true` faz o Reexecutar do qa reaproveitar a imagem (padrão desligada; exige template-ci#2)
     public sealed class OpcoesDaOrquestracao(IConfiguration configuracao) : IOpcoesDaOrquestracao
     {
         public bool E4Ligada => bool.TryParse(configuracao["Features:E4"], out var ligado) && ligado;
@@ -14,6 +15,8 @@ namespace Esteira.IoC
         public int PrazoDaReexecucaoMinutos => Positivo("Orquestracao:PrazoDaReexecucaoMinutos", 15);
 
         public int IntervaloDaReconciliacaoSegundos => Positivo("Orquestracao:IntervaloDaReconciliacaoSegundos", 300);
+
+        public bool ReaproveitarArtefatoNoQa => bool.TryParse(configuracao["Orquestracao:ReaproveitarArtefatoNoQa"], out var ligado) && ligado;
 
         private int Positivo(string chave, int padrao) => int.TryParse(configuracao[chave], out var valor) && valor > 0 ? valor : padrao;
     }

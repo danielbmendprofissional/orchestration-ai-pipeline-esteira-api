@@ -75,7 +75,11 @@ namespace Esteira.Api.Controllers
         public async Task<Result> Substituir(Guid entregaId, Guid fluxoId, [FromBody] MotivoRequest? corpo, CancellationToken cancellationToken)
             => await mediator.Send(new SubstituirFluxoCommand(entregaId, fluxoId, corpo?.Motivo), cancellationToken);
 
-        // E4.5: Reexecutar a Etapa que falhou (corpo vazio `{}`; não lido). qa/hml: Aprovador técnico; prd: Publicador; MOR em todas.
+        // Corpo opcional do Reexecutar (E4.8): `reconstruir: true` pede "Reexecutar reconstruindo a imagem" (Aprovador técnico ou MOR).
+        public sealed record ReexecutarRequest(bool? Reconstruir);
+
+        // E4.5: Reexecutar a Etapa que falhou. qa/hml: Aprovador técnico; prd: Publicador; MOR em todas.
+        // E4.8: com Artefato registrado reaproveita a imagem, salvo `reconstruir: true` (403 sem Aprovador técnico nem MOR).
         // 404 igual para sem papel e inexistente; 403 só com papel sem a ação; 409 etapa.reexecucao-invalida fora de `falhou`.
         [HttpPost("{entregaId:guid}/fluxos/{fluxoId:guid}/etapas/{etapa:regex(^(qa|hml|prd)$)}/reexecutar")]
         [FeatureFlag("E4")]
@@ -84,8 +88,8 @@ namespace Esteira.Api.Controllers
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
-        public async Task<Result> Reexecutar(Guid entregaId, Guid fluxoId, string etapa, CancellationToken cancellationToken)
-            => await mediator.Send(new ReexecutarEtapaCommand(entregaId, fluxoId, etapa), cancellationToken);
+        public async Task<Result> Reexecutar(Guid entregaId, Guid fluxoId, string etapa, [FromBody] ReexecutarRequest? corpo, CancellationToken cancellationToken)
+            => await mediator.Send(new ReexecutarEtapaCommand(entregaId, fluxoId, etapa, corpo?.Reconstruir ?? false), cancellationToken);
 
         public sealed record AtalhoRequest(string? OrdenadoPor, string? Motivo, bool AceitarBloqueantes, DateOnly? ValidaAte);
 

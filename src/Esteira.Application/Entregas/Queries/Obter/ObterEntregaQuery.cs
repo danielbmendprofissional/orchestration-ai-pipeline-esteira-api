@@ -40,7 +40,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
 
     public sealed record OrquestracaoDaLeitura(
         IReadOnlyList<FilaDaLeitura> Fila, IReadOnlyList<OcupacaoDaLeitura> Ocupacoes, IReadOnlyList<DeployDaLeitura> Deploys,
-        IReadOnlyDictionary<long, Guid> PublicIdsDosFluxos);
+        IReadOnlyDictionary<long, Guid> PublicIdsDosFluxos, IReadOnlyDictionary<long, EstadoEtapa>? QaDosSuperadores = null);
 
     public interface IEntregaQuery
     {
@@ -51,7 +51,8 @@ namespace Esteira.Application.Entregas.Queries.Obter
 
     public sealed record NomeDto(string Nome);
 
-    public sealed record FatiaDaEntregaDto(string Codigo, bool ComFlag);
+    // E4.8: FlagLigadoNoQaAteOProximoDeploy só vale na Fatia de Fluxo Superado cujo flag estava ligado no qa.
+    public sealed record FatiaDaEntregaDto(string Codigo, bool ComFlag, bool FlagLigadoNoQaAteOProximoDeploy = false);
 
     public sealed record PuladaDto(string? Por, string? Motivo);
 
@@ -113,7 +114,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
                     new IdNomeDto(projeto?.PublicId ?? Guid.Empty, projeto?.Nome ?? string.Empty),
                     EnumKebab.Texto(f.TipoMudanca),
                     f.Sha,
-                    f.Fatias.Select(x => new FatiaDaEntregaDto(x.CodigoFatia, x.ComFlag)).ToList(),
+                    f.Fatias.Select(x => new FatiaDaEntregaDto(x.CodigoFatia, x.ComFlag, x.ComFlag && FlagLigadoNoQa(o, f))).ToList(),
                     f.Etapas.OrderBy(e => e.Etapa).Select(e => new EtapaDto(
                         EnumKebab.Texto(e.Etapa),
                         EnumKebab.Texto(e.Estado),
@@ -151,6 +152,20 @@ namespace Esteira.Application.Entregas.Queries.Obter
                 ? []
                 : o.Deploys.Where(d => d.EtapaFluxoId == etapa.Id).OrderBy(d => d.Ordem)
                     .Select(d => new DeployDto(d.Destino, EnumKebab.Texto(d.Estado))).ToList();
+
+        // E4.8 (critério 26): o `esteira-abrir` do qa devolve feature_flags como estado completo do Ambiente, então o flag da Fatia de um Fluxo Superado
+        // (que recebeu o Artefato no qa: Sha registrado) segue ligado até o deploy do Fluxo que o superou. Esse deploy já saiu quando o qa do
+        // superador passou de nao-iniciado/executando/falhou (aguardando-aprovacao em diante). Sem o estado do superador na leitura, segue ligado.
+        private static bool FlagLigadoNoQa(OrquestracaoDaLeitura? o, FluxoEntity fluxo)
+        {
+            if (o is null || !fluxo.Superado || fluxo.Sha is null || fluxo.SuperadoPorFluxoId is not { } superador)
+                return false;
+
+            if (o.QaDosSuperadores is null || !o.QaDosSuperadores.TryGetValue(superador, out var qa))
+                return true;
+
+            return qa is EstadoEtapa.NaoIniciado or EstadoEtapa.Executando or EstadoEtapa.Falhou or EstadoEtapa.Bloqueada;
+        }
 
         // O Fluxo que ocupa o Ambiente pelo qual este espera (nulo fora da fila ou se a vaga é dele).
         private static Guid? OcupadoPor(OrquestracaoDaLeitura? o, FilaDaLeitura? naFila, FluxoEntity fluxo)

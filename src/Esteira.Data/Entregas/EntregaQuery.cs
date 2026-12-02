@@ -61,7 +61,13 @@ namespace Esteira.Data.Entregas
             var publicIds = await contexto.Set<FluxoEntity>().Where(f => citados.Contains(f.Id)).Select(f => new { f.Id, f.PublicId })
                 .ToDictionaryAsync(f => f.Id, f => f.PublicId, ct);
 
-            return new OrquestracaoDaLeitura(fila, ocupacoes, deploys, publicIds);
+            // E4.8: estado do qa de quem superou (pode ser de outra Entrega): decide até quando o flag do Superado segue ligado no qa.
+            var superadores = entrega.Fluxos.Where(f => f.SuperadoPorFluxoId is not null).Select(f => f.SuperadoPorFluxoId!.Value).Distinct().ToList();
+            var qaDosSuperadores = (await contexto.Set<EtapaFluxoEntity>()
+                    .Where(e => superadores.Contains(e.FluxoId) && e.Etapa == EtapaDoFluxo.Qa).Select(e => new { e.FluxoId, e.Estado }).ToListAsync(ct))
+                .ToDictionary(e => e.FluxoId, e => e.Estado);
+
+            return new OrquestracaoDaLeitura(fila, ocupacoes, deploys, publicIds, qaDosSuperadores);
         }
     }
 }

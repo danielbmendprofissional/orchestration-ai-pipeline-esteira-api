@@ -212,7 +212,7 @@ namespace Esteira.Application.Entregas.Orquestracao
 
         // E4.5: a ocupação do Ambiente não é tocada (falhou mantém). A Ação nova leva a tentativa na chave e o `esteira-abrir` da nova
         // pipeline é quem leva a Etapa a `executando`.
-        public async Task<Result> ReexecutarAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, EtapaFluxoEntity etapa, CancellationToken cancellationToken = default)
+        public async Task<Result> ReexecutarAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, EtapaFluxoEntity etapa, CancellationToken cancellationToken = default, bool reconstruir = false)
         {
             if (await InertoAsync(fluxo, cancellationToken) || etapa.Etapa is not (EtapaDoFluxo.Qa or EtapaDoFluxo.Hml or EtapaDoFluxo.Prd))
                 return Result.Falha(OrquestracaoErros.ReexecucaoInvalida);
@@ -244,15 +244,19 @@ namespace Esteira.Application.Entregas.Orquestracao
                 EtapaDoFluxo.Hml => AmbienteDeploy.Hml,
                 _ => AmbienteDeploy.Producao
             };
+            // E4.8: Artefato registrado (Sha) e sem pedido de reconstrução reaproveita a imagem; no qa só com a chave ligada (template-ci#2).
+            var reaproveita = !reconstruir && fluxo.Sha is not null && (ambiente != AmbienteDeploy.Qa || opcoes.ReaproveitarArtefatoNoQa);
             var acao = AcaoBotEntity.CriarDeFluxo(
-                contexto.AplicacaoId, fluxo.ProjetoId, fluxo.Id, TipoAcaoBot.Reexecutar, ambiente, etapa.TentativasDeDisparo, contexto.PessoaId, agora);
+                contexto.AplicacaoId, fluxo.ProjetoId, fluxo.Id, TipoAcaoBot.Reexecutar, ambiente, etapa.TentativasDeDisparo, contexto.PessoaId, agora,
+                reaproveita ? AcaoBotEntity.ReaproveitarImagem : AcaoBotEntity.ReconstruirImagem);
             if (!acao.IsSuccess)
                 return Result.Falha([.. acao.Errors]);
 
             await acoes.AdicionarAsync(acao.Value, cancellationToken);
             await publicador.Publish(
                 new AcaoBotPedida(acao.Value.PublicId, EnumKebab.Texto(TipoAcaoBot.Reexecutar), string.Empty, acao.Value.ChaveIdempotencia), cancellationToken);
-            Auditar(contexto, fluxo, ambiente, $"reexecutou (tentativa {etapa.TentativasDeDisparo})");
+            Auditar(contexto, fluxo, ambiente,
+                $"reexecutou (tentativa {etapa.TentativasDeDisparo}), {(reaproveita ? "reaproveitando a imagem" : "reconstruindo a imagem")}");
             return Result.Sucesso();
         }
 

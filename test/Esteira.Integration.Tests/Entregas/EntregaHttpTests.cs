@@ -158,6 +158,12 @@ namespace Esteira.Integration.Tests.Entregas
             schemas["MotivoRequest"]!["properties"]!.AsObject().Select(p => p.Key).Should().BeEquivalentTo(["motivo"]);
             paths["/api/v1/entregas/{entregaId}/fluxos/{fluxoId}/etapas/{etapa}/reexecutar"]!["post"]!["responses"]!.AsObject().Select(r => r.Key)
                 .Should().BeEquivalentTo(["204", "401", "403", "404", "409"]);
+            // E4.8 (critérios 26 e 27): flag do Superado no qa na Fatia e corpo opcional {reconstruir} do Reexecutar.
+            schemas["FatiaDaEntregaDto"]!["properties"]!.AsObject().Select(p => p.Key)
+                .Should().BeEquivalentTo(["codigo", "comFlag", "flagLigadoNoQaAteOProximoDeploy"]);
+            paths["/api/v1/entregas/{entregaId}/fluxos/{fluxoId}/etapas/{etapa}/reexecutar"]!["post"]!["requestBody"]!["content"]!.AsObject()
+                .ContainsKey("application/json").Should().BeTrue();
+            schemas["ReexecutarRequest"]!["properties"]!.AsObject().Select(p => p.Key).Should().BeEquivalentTo(["reconstruir"]);
         }
     }
 }

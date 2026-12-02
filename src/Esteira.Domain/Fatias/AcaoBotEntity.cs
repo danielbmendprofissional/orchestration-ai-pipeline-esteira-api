@@ -52,7 +52,7 @@ namespace Esteira.Domain.Fatias
         // Ação do Fluxo (E4): outbox da orquestração, sem Fatia nem MR. Tipo de MR aqui é erro de programação.
         public static Result<AcaoBotEntity> CriarDeFluxo(
             long aplicacaoId, long projetoId, long fluxoId, TipoAcaoBot tipo, AmbienteDeploy ambiente, int tentativa,
-            long pedidaPorPessoaId, DateTime pedidaEm)
+            long pedidaPorPessoaId, DateTime pedidaEm, string? comentario = null)
         {
             Guard.AgainstInvalidEnum<TipoAcaoBot>(tipo, nameof(tipo));
             Guard.AgainstInvalidEnum<AmbienteDeploy>(ambiente, nameof(ambiente));
@@ -70,10 +70,15 @@ namespace Esteira.Domain.Fatias
                 Estado = EstadoAcaoBot.Pedida,
                 ChaveIdempotencia = MontarChaveDeFluxo(aplicacaoId, fluxoId, tipo, ambiente, tentativa),
                 PedidaPorPessoaId = pedidaPorPessoaId,
+                Comentario = comentario,
                 PedidaEm = pedidaEm,
                 AtualizadaEm = pedidaEm
             });
         }
+
+        // E4.8: no `reexecutar`, o Comentario guarda a escolha da imagem (o executor não decide sozinho: depende de quem pediu e da chave do qa).
+        public const string ReaproveitarImagem = "reaproveitar-imagem";
+        public const string ReconstruirImagem = "reconstruir-imagem";
 
         public static string MontarChave(long aplicacaoId, string fatiaCodigo, TipoAcaoBot tipo, long projetoId, long mrIid, int tentativa)
             => $"{aplicacaoId}:{fatiaCodigo}:{NomeDoTipo(tipo)}:{projetoId}:{mrIid}:{tentativa}";

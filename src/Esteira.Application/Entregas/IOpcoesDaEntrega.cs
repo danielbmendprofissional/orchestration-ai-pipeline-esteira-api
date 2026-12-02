@@ -21,5 +21,9 @@ namespace Esteira.Application.Entregas
 
         // `Orquestracao:IntervaloDaReconciliacaoSegundos` (padrão 300): intervalo da varredura que libera a produção ocupada por Fluxo terminal.
         int IntervaloDaReconciliacaoSegundos => 300;
+
+        // `Orquestracao:ReaproveitarArtefatoNoQa` (padrão desligada): o Reexecutar do qa reaproveita a imagem (`promocao`) em vez de reconstruí-la.
+        // Depende do `promocao` do template aceitar `PIPELINE_ENV=qa` (template-ci#2).
+        bool ReaproveitarArtefatoNoQa => false;
     }
 }

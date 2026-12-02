@@ -41,7 +41,9 @@ namespace Esteira.Application.Entregas.Orquestracao
 
         // E4.5 (critério 15): a Etapa falhou volta a disparar. Sobe a tentativa da Etapa e grava a Ação `reexecutar` (outbox) com a ocupação
         // do Ambiente mantida (nada é liberado nem reservado). Etapa em outro estado, Fluxo Superado ou Features:E4 desligada: etapa.reexecucao-invalida.
-        Task<Result> ReexecutarAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, EtapaFluxoEntity etapa, CancellationToken cancellationToken = default);
+        // E4.8 (critério 27): com Artefato registrado (Sha) reaproveita a imagem (processo `promocao`); sem ele, ou com `reconstruir`, reconstrói
+        // (processo `fluxo`). No qa o reaproveitamento exige `Orquestracao:ReaproveitarArtefatoNoQa`. A escolha vai na Ação e na auditoria.
+        Task<Result> ReexecutarAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, EtapaFluxoEntity etapa, CancellationToken cancellationToken = default, bool reconstruir = false);
     }
 
     public static class OrquestracaoErros

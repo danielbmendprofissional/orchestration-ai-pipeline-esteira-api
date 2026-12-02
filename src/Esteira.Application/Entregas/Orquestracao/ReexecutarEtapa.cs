@@ -13,7 +13,7 @@ namespace Esteira.Application.Entregas.Orquestracao
 {
     // Reexecutar (E4.5, critério 15): a Etapa `falhou` volta a disparar. qa/hml: Aprovador técnico; prd: Publicador; MOR em todas.
     // `Etapa` é o nome da rota (qa|hml|prd; a rota nem casa com outro nome).
-    public sealed record ReexecutarEtapaCommand(Guid EntregaId, Guid FluxoId, string Etapa) : IRequest<Result>;
+    public sealed record ReexecutarEtapaCommand(Guid EntregaId, Guid FluxoId, string Etapa, bool Reconstruir = false) : IRequest<Result>;
 
     // Autorização parte da Aplicação da Entrega do registro: inexistente e sem papel respondem o mesmo 404; papel sem a ação, 403.
     // Etapa, Ação do bot e auditoria saem numa transação só (o orquestrador roda dentro dela).
@@ -34,6 +34,9 @@ namespace Esteira.Application.Entregas.Orquestracao
                 return Result.Falha(EntregaErros.NaoEncontrada);
             if (!permissao.Pode(PermissoesDoFluxo.OperacaoDeReexecutar(nome)))
                 return Result.Falha(AprovacaoErros.SemPermissao);
+            // E4.8: reconstruir a imagem é de Aprovador técnico ou MOR (o Publicador só reexecuta reaproveitando).
+            if (request.Reconstruir && !permissao.Pode(OperacaoAplicacao.Reexecutar))
+                return Result.Falha(AprovacaoErros.SemPermissao);
 
             var pessoa = await pessoas.ObterPorSubAsync(usuario.Id, cancellationToken);
             if (pessoa is null)
@@ -42,7 +45,7 @@ namespace Esteira.Application.Entregas.Orquestracao
             await uow.BeginTransactionAsync();
             try
             {
-                var feito = await orquestrador.ReexecutarAsync(new ContextoDaOrquestracao(entrega.AplicacaoId, pessoa.Id), fluxo, fluxo.Etapa(nome), cancellationToken);
+                var feito = await orquestrador.ReexecutarAsync(new ContextoDaOrquestracao(entrega.AplicacaoId, pessoa.Id), fluxo, fluxo.Etapa(nome), cancellationToken, request.Reconstruir);
                 if (!feito.IsSuccess)
                 {
                     await uow.RollbackAsync();

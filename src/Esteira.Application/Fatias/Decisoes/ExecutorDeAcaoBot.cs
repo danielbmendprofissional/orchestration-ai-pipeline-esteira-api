@@ -208,7 +208,13 @@ namespace Esteira.Application.Fatias.Decisoes
                 return await conclusao.ConfirmarAsync(acao, ct);
 
             // E4.5: o `reexecutar` repete o que a Etapa pedia: qa dispara o fluxo; hml e prd promovem (prd depois do Atalho dispara o fluxo em production).
-            var promocao = acao.Tipo == TipoAcaoBot.Promover || (acao.Tipo == TipoAcaoBot.Reexecutar && EhPromocao(alvo.Fluxo, ambiente));
+            // E4.8: a escolha da imagem vem gravada na Ação (reaproveitar-imagem = `promocao`; reconstruir-imagem = `fluxo`); Ação antiga sem escolha cai na regra por Ambiente.
+            var promocao = acao.Tipo == TipoAcaoBot.Promover || (acao.Tipo == TipoAcaoBot.Reexecutar && acao.Comentario switch
+            {
+                AcaoBotEntity.ReaproveitarImagem => true,
+                AcaoBotEntity.ReconstruirImagem => false,
+                _ => EhPromocao(alvo.Fluxo, ambiente)
+            });
 
             var tag = $"fluxo/{alvo.Fluxo.PublicId}";
             // A tag nasce no `fluxo` do qa; a promoção a encontra pronta.
