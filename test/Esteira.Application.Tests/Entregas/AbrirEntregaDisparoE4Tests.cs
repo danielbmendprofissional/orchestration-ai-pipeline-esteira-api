@@ -159,12 +159,12 @@ namespace Esteira.Application.Tests.Entregas
         public async Task MainVermelhaLevaAMensagemDoGitLab()
         {
             _gitlab.ObterUltimoShaVerdeAsync(Grupo, _front.ProjetoGitLabId, "main", Arg.Any<CancellationToken>())
-                .Returns(Result<string>.Falha(new Erro("gitlab.sem-pipeline-verde", "A pipeline mais recente da main ainda está rodando; aguarde.", TipoErro.NotFound)));
+                .Returns(Result<string>.Falha(new Erro("gitlab.sem-pipeline-verde", "A pipeline mais recente da main ainda está rodando. Aguarde a pipeline terminar e abra a Entrega de novo.", TipoErro.NotFound)));
 
             var r = await Handler().Handle(Comando(_api, _front), Ct);
 
             r.Errors.Single().Code.Should().Be("entrega.main-vermelha");
-            r.Errors.Single().Message.Should().Contain("rodando").And.Contain("abra a Entrega");
+            r.Errors.Single().Message.Should().Be("A pipeline mais recente da main ainda está rodando. Aguarde a pipeline terminar e abra a Entrega de novo.");
         }
 
         [Fact, DisplayName("2: main sem pipeline verde recusa com 409 entrega.main-vermelha e não grava Entrega, Fluxo nem Ação")]

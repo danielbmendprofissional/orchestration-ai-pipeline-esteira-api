@@ -310,5 +310,76 @@ namespace Esteira.Application.Tests.Fatias
             var registro = _logExecutor.Collector.GetSnapshot().Should().ContainSingle(l => l.Level == Microsoft.Extensions.Logging.LogLevel.Warning).Subject;
             registro.Message.Should().Contain("4711").And.Contain("gitlab.pipeline-terminal").And.NotContain("segredo-do-gitlab");
         }
+
+        private AcaoBotEntity CancelarComDuasPipelines(Func<long, Result<PipelineGitLabDto>> gitlab)
+        {
+            _fluxo.Superar(FluxoId + 1, Agora.AddMinutes(-6)).IsSuccess.Should().BeTrue();   // a tag só cai para Fluxo Superado
+            _fluxo.Etapa(EtapaDoFluxo.Qa).IniciarExecucao(4711, Agora.AddMinutes(-8)).IsSuccess.Should().BeTrue();
+            var acao = Acao(TipoAcaoBot.CancelarPipeline, AmbienteDeploy.Qa, 14);
+            acao.RegistrarPipeline(7001);
+            _gitlab.CancelarPipelineAsync(Grupo, ProjetoGitLabId, Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(c => gitlab(c.ArgAt<long>(2)));
+            _gitlab.ApagarTagAsync(Grupo, ProjetoGitLabId, Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Result.Sucesso());
+            return acao;
+        }
+
+        private static Result<PipelineGitLabDto> Ok(long id) => Result<PipelineGitLabDto>.Sucesso(new PipelineGitLabDto(id, "canceled"));
+        private static Result<PipelineGitLabDto> Terminal() => Result<PipelineGitLabDto>.Falha(new Erro("gitlab.nao-cancelavel", "segredo", TipoErro.Conflict));
+        private static Result<PipelineGitLabDto> Fora() => Result<PipelineGitLabDto>.Falha(new Erro("gitlab.indisponivel", "fora", TipoErro.Failure));
+
+        [Fact, DisplayName("E4 review r13: Ação=P1 terminal (4xx) e Etapa=P2 viva: P2 é cancelada, a falha da P1 vira Warning, a tag cai e a Ação confirma")]
+        public async Task Cancelar_PrimariaTerminal_SecundariaViva()
+        {
+            var acao = CancelarComDuasPipelines(id => id == 7001 ? Terminal() : Ok(id));
+
+            (await Executor().ExecutarAsync(acao.PublicId, Ct)).Situacao.Should().Be(SituacaoDaExecucao.Concluida);
+
+            await _gitlab.Received(1).CancelarPipelineAsync(Grupo, ProjetoGitLabId, 4711, Arg.Any<CancellationToken>());
+            await _gitlab.Received(1).ApagarTagAsync(Grupo, ProjetoGitLabId, Arg.Any<string>(), Arg.Any<CancellationToken>());
+            acao.Estado.Should().Be(EstadoAcaoBot.Confirmada);
+            _logExecutor.Collector.GetSnapshot().Should().ContainSingle(l => l.Level == Microsoft.Extensions.Logging.LogLevel.Warning)
+                .Which.Message.Should().Contain("7001").And.NotContain("segredo");
+        }
+
+        [Theory, DisplayName("E4 review r13: falha transitória em qualquer das duas pipelines vai para o retry do consumer DEPOIS de tentar a outra; a tag não cai e a Ação não confirma")]
+        [InlineData(7001)]
+        [InlineData(4711)]
+        public async Task Cancelar_Transitoria_TentaAOutraEPropaga(long quemFalha)
+        {
+            var acao = CancelarComDuasPipelines(id => id == quemFalha ? Fora() : Ok(id));
+
+            (await Executor().ExecutarAsync(acao.PublicId, Ct)).Situacao.Should().Be(SituacaoDaExecucao.Transitoria);
+
+            await _gitlab.Received(1).CancelarPipelineAsync(Grupo, ProjetoGitLabId, 7001, Arg.Any<CancellationToken>());
+            await _gitlab.Received(1).CancelarPipelineAsync(Grupo, ProjetoGitLabId, 4711, Arg.Any<CancellationToken>());
+            await _gitlab.DidNotReceiveWithAnyArgs().ApagarTagAsync(default!, default, default!, default);
+            acao.Estado.Should().Be(EstadoAcaoBot.Executando);
+        }
+
+        [Fact, DisplayName("E4 review r13: as duas pipelines canceladas: tag cai e a Ação confirma")]
+        public async Task Cancelar_AsDuasOk()
+        {
+            var acao = CancelarComDuasPipelines(Ok);
+
+            (await Executor().ExecutarAsync(acao.PublicId, Ct)).Situacao.Should().Be(SituacaoDaExecucao.Concluida);
+
+            await _gitlab.Received(1).CancelarPipelineAsync(Grupo, ProjetoGitLabId, 7001, Arg.Any<CancellationToken>());
+            await _gitlab.Received(1).CancelarPipelineAsync(Grupo, ProjetoGitLabId, 4711, Arg.Any<CancellationToken>());
+            acao.Estado.Should().Be(EstadoAcaoBot.Confirmada);
+        }
+
+        [Fact, DisplayName("E4 review r13: cancelamento órfão que perde a corrida da chave (ViolacaoDeUnicidade) conta como já pedido: não propaga, descarta o rastreio e a Ação confirma")]
+        public async Task Retomada_CorridaDaChaveDoCancelamento_NaoBloqueiaAConfirmacao()
+        {
+            _entregas.QaPuladoNoBancoAsync(FluxoId, Arg.Any<CancellationToken>()).Returns(true);
+            var acao = Acao(TipoAcaoBot.DispararFluxo, AmbienteDeploy.Qa, 15);
+            acao.RegistrarPipeline(9001);
+            // 1º save: o executando da Ação; 2º: o cancelamento órfão (perde a corrida da chave); depois, a confirmação.
+            _uow.SaveChangesAsync().Returns(Task.FromResult(1), Task.FromException<int>(new ViolacaoDeUnicidadeException("IX_AcaoBot_ChaveIdempotencia")), Task.FromResult(1));
+
+            (await Executor().ExecutarAsync(acao.PublicId, Ct)).Situacao.Should().Be(SituacaoDaExecucao.Concluida);
+
+            _uow.Received().DescartarRastreamento();
+            acao.Estado.Should().Be(EstadoAcaoBot.Confirmada);
+        }
     }
 }

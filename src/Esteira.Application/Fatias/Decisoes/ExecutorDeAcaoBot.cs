@@ -193,13 +193,13 @@ namespace Esteira.Application.Fatias.Decisoes
             if (doGitLab is null)
                 return await conclusao.FalharAsync(acao, CodigoProjetoNaoEncontrado, ct);
 
-            // Retomada (crash depois de criar a pipeline): não cria outra.
             // E4 review r11: o qa (disparar-fluxo e reexecutar do qa; promover e a produção ficam de fora) é protegido contra o Atalho que pulou a Etapa.
             var doQa = ambiente == AmbienteDeploy.Qa && acao.Tipo is TipoAcaoBot.DispararFluxo or TipoAcaoBot.Reexecutar;
 
+            // Retomada (crash depois de criar a pipeline): não cria outra. O cancelamento da pipeline órfã não é atômico com o registro dela;
+            // refaz a checagem antes de confirmar.
             if (acao.PipelineId is { } jaCriada)
             {
-                // Retomada: o cancelamento da pipeline órfã não é atômico com o registro dela; refaz a checagem antes de confirmar.
                 if (doQa && acao.FluxoId is { } fluxoRetomado && entregas is not null && await entregas.QaPuladoNoBancoAsync(fluxoRetomado, ct))
                     await conclusao.PedirCancelamentoDaPipelineAsync(acao, jaCriada, ct);
                 return await conclusao.ConfirmarAsync(acao, ct);
@@ -344,29 +344,27 @@ namespace Esteira.Application.Fatias.Decisoes
             if (alvo is null)
                 return await conclusao.FalharAsync(acao, CodigoProjetoNaoEncontrado, ct);
 
-            // A pipeline da Ação (a que o pedido citou) tem prioridade; a que a Etapa guarda agora (o esteira-abrir pode ter registrado outra) também é
-            // cancelada quando difere, em melhor esforço: pode já ser terminal (ex.: a pipeline velha de uma Reexecução) e o GitLab recusar.
+            // A pipeline da Ação (a que o pedido citou) e a que a Etapa guarda agora (o esteira-abrir pode ter registrado outra) são tratadas
+            // simetricamente: tenta as duas sempre; erro definitivo (já terminal, não cancelável, 4xx) vira Warning; erro transitório
+            // (5xx, timeout, 429) só propaga ao retry do consumer depois de tentar a outra, sem apagar a tag nem confirmar.
             var daEtapa = acao.Ambiente is { } amb
                 ? alvo.Fluxo.Etapa(amb switch { AmbienteDeploy.Qa => EtapaDoFluxo.Qa, AmbienteDeploy.Hml => EtapaDoFluxo.Hml, _ => EtapaDoFluxo.Prd }).PipelineGitLabId
                 : null;
-            if (acao.PipelineId is { } daAcao)
+            Erro? transitorio = null;
+            foreach (var pipelineId in new[] { acao.PipelineId, daEtapa }.OfType<long>().Distinct())
             {
-                var cancelada = await gitlab.CancelarPipelineAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, daAcao, ct);
-                if (!cancelada.IsSuccess)
-                    return await TratarErroAsync(acao, cancelada.Errors[0], ct);
-                if (daEtapa is { } outra && outra != daAcao)
-                    {
-                        var secundaria = await gitlab.CancelarPipelineAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, outra, ct);
-                        if (!secundaria.IsSuccess)
-                            log.LogWarning("Ação {Acao}: a pipeline {Pipeline} da Etapa não foi cancelada ({Codigo}); pode já ter terminado.", acao.PublicId, outra, secundaria.Errors[0].Code);
-                    }
+                var cancelada = await gitlab.CancelarPipelineAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, pipelineId, ct);
+                if (cancelada.IsSuccess)
+                    continue;
+
+                if (EhTransitorio(cancelada.Errors[0]))
+                    transitorio ??= cancelada.Errors[0];
+                else
+                    log.LogWarning("Ação {Acao}: a pipeline {Pipeline} não foi cancelada ({Codigo}); pode já ter terminado.", acao.PublicId, pipelineId, cancelada.Errors[0].Code);
             }
-            else if (daEtapa is { } soDaEtapa)
-            {
-                var cancelada = await gitlab.CancelarPipelineAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, soDaEtapa, ct);
-                if (!cancelada.IsSuccess)
-                    return await TratarErroAsync(acao, cancelada.Errors[0], ct);
-            }
+            if (transitorio is not null)
+                return await TratarErroAsync(acao, transitorio, ct);
+
             // Só o Fluxo Superado perde a tag. O Atalho cancela a pipeline do qa de um Fluxo vivo: a tag é o que a produção publica.
             if (alvo.Fluxo.Superado)
             {

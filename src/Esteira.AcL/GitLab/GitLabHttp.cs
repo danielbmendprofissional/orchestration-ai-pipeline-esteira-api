@@ -409,7 +409,7 @@ namespace Esteira.AcL.GitLab
 
             var ultima = lido.Value;
             if (ultima is null || (ultima.Status == "success" && string.IsNullOrWhiteSpace(ultima.Sha)))
-                return Result<string>.Falha(SemVerde($"A {referencia} não tem nenhuma pipeline verde no GitLab."));
+                return Result<string>.Falha(SemVerde($"A {referencia} não tem nenhuma pipeline verde no GitLab. Corrija a {referencia} e abra a Entrega de novo."));
             if (ultima.Status == "success")
                 return Result<string>.Sucesso(ultima.Sha!);
 
@@ -417,10 +417,10 @@ namespace Esteira.AcL.GitLab
             return Result<string>.Falha(SemVerde(ultima.Status switch
             {
                 "running" or "pending" or "created" or "waiting_for_resource" or "preparing" or "scheduled" or "canceling" or "waiting_for_callback"
-                    => $"A pipeline mais recente da {referencia} ainda está rodando; aguarde ela terminar.",
+                    => $"A pipeline mais recente da {referencia} ainda está rodando. Aguarde a pipeline terminar e abra a Entrega de novo.",
                 "manual"
-                    => $"A pipeline mais recente da {referencia} está aguardando ação manual; resolva-a ou espere quem a conduz.",
-                _ => $"A pipeline mais recente da {referencia} falhou (falhou, foi cancelada ou pulada)."
+                    => $"A pipeline mais recente da {referencia} está aguardando ação manual. Resolva a ação manual pendente ou aguarde, e abra a Entrega de novo.",
+                _ => $"A pipeline mais recente da {referencia} falhou (falhou, foi cancelada ou pulada). Corrija a {referencia} e abra a Entrega de novo."
             }));
         }
 

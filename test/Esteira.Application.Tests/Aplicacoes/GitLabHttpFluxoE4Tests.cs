@@ -94,7 +94,7 @@ namespace Esteira.Application.Tests.Aplicacoes
             r.Errors[0].Code.Should().Be("gitlab.sem-pipeline-verde");
             r.Errors[0].Message.Should().Contain(trecho);
             if (trecho == "rodando")
-                r.Errors[0].Message.Should().Contain("aguarde").And.NotContain("falhou");
+                r.Errors[0].Message.Should().ContainEquivalentOf("aguarde").And.NotContain("falhou");
             else
                 r.Errors[0].Message.Should().NotContain("rodando");
         }
@@ -116,20 +116,22 @@ namespace Esteira.Application.Tests.Aplicacoes
                 r.Errors[0].Message.Should().NotContain("falhou");
         }
 
-        [Theory, DisplayName("E4 review r11: canceling e waiting_for_callback contam como rodando; a mensagem do adaptador é genérica (o \"abra a Entrega\" é do chamador)")]
-        [InlineData("canceling")]
-        [InlineData("waiting_for_callback")]
-        [InlineData("failed")]
-        [InlineData("manual")]
-        public async Task UltimoShaVerde_StatusExtrasEMensagemGenerica(string status)
+        [Theory, DisplayName("E4 review r13: cada status tem o código gitlab.sem-pipeline-verde e a frase final própria (falhou: corrija; rodando/canceling/waiting_for_callback: aguarde; manual: resolva a ação manual)")]
+        [InlineData("failed", "Corrija a main e abra a Entrega de novo.")]
+        [InlineData("canceled", "Corrija a main e abra a Entrega de novo.")]
+        [InlineData("skipped", "Corrija a main e abra a Entrega de novo.")]
+        [InlineData("manual", "Resolva a ação manual pendente ou aguarde, e abra a Entrega de novo.")]
+        [InlineData("running", "Aguarde a pipeline terminar e abra a Entrega de novo.")]
+        [InlineData("canceling", "Aguarde a pipeline terminar e abra a Entrega de novo.")]
+        [InlineData("waiting_for_callback", "Aguarde a pipeline terminar e abra a Entrega de novo.")]
+        public async Task UltimoShaVerde_FraseFinalPorStatus(string status, string frase)
         {
             var (gitlab, _) = Criar(_ => Json(HttpStatusCode.OK, $$"""[{"id":9,"sha":"{{Sha}}","status":"{{status}}"}]"""));
 
             var r = await gitlab.ObterUltimoShaVerdeAsync("valuto", 10, "main", Ct);
 
-            r.Errors[0].Message.Should().NotContain("Entrega");
-            if (status.StartsWith("canceling") || status.StartsWith("waiting"))
-                r.Errors[0].Message.Should().Contain("rodando");
+            r.Errors[0].Code.Should().Be("gitlab.sem-pipeline-verde");
+            r.Errors[0].Message.Should().EndWith(frase);
         }
 
         [Theory, DisplayName("E4 review r10: success sem sha, lista vazia ou sem status é sem pipeline verde (nunca sucesso com sha vazio)")]

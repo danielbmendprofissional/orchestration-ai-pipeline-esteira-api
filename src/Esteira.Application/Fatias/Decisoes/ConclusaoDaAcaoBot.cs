@@ -44,7 +44,15 @@ namespace Esteira.Application.Fatias.Decisoes
             await acoes.AdicionarAsync(cancelar.Value, ct);
             await publicador.Publish(
                 new AcaoBotPedida(cancelar.Value.PublicId, EnumKebab.Texto(TipoAcaoBot.CancelarPipeline), string.Empty, cancelar.Value.ChaveIdempotencia), ct);
-            await uow.SaveChangesAsync();
+            try
+            {
+                await uow.SaveChangesAsync();
+            }
+            catch (ViolacaoDeUnicidadeException)
+            {
+                // Outra execução pediu o mesmo cancelamento (mesma chave) entre a checagem e a gravação: já está pedido. O órfão nunca bloqueia a confirmação.
+                uow.DescartarRastreamento();
+            }
         }
 
         public async Task<ResultadoDaExecucao> ConfirmarAsync(Guid acaoPublicId, CancellationToken ct = default)
