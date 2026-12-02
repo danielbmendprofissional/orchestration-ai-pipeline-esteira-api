@@ -157,5 +157,19 @@ namespace Esteira.Application.Tests.Fatias
             await _gitlab.DidNotReceiveWithAnyArgs().CriarTagAsync(default!, default, default!, default!, default);
             await _gitlab.DidNotReceiveWithAnyArgs().CriarPipelinePorTriggerAsync(default!, default, default!, default!, default!, default);
         }
+
+        [Fact, DisplayName("E4 review r9 (corrida): o Atalho pula o qa depois de o executor ler o Fluxo e antes da pipeline sair: a releitura no banco impede o disparo")]
+        public async Task DispararNoQa_AtalhoGravadoDepoisDaLeitura_NaoCriaPipeline()
+        {
+            var acao = Definir(AcaoBotEntity.CriarDeFluxo(AppId, ProjetoId, FluxoId, TipoAcaoBot.DispararFluxo, AmbienteDeploy.Qa, 0, PessoaId, Agora.AddMinutes(-9)).Value, 4);
+            _acoes.ObterPorPublicIdAsync(acao.PublicId, Arg.Any<CancellationToken>()).Returns(acao);
+            _entregas.QaPuladoNoBancoAsync(FluxoId, Arg.Any<CancellationToken>()).Returns(true);   // o Fluxo em memória ainda mostra o qa não pulado
+
+            var r = await Executor().ExecutarAsync(acao.PublicId, Ct);
+
+            r.Situacao.Should().Be(SituacaoDaExecucao.Concluida);
+            await _gitlab.DidNotReceiveWithAnyArgs().CriarPipelinePorTriggerAsync(default!, default, default!, default!, default!, default);
+            await _gitlab.Received().ApagarTriggerTokenAsync(Grupo, ProjetoGitLabId, 55, Arg.Any<CancellationToken>());   // o token criado é apagado
+        }
     }
 }

@@ -168,5 +168,109 @@ namespace Esteira.Integration.Tests.Entregas
             publicador["fluxos"]![0]!["permissoes"]!["podeReexecutar"]!.GetValue<bool>().Should().BeFalse();
             desligada["fluxos"]![0]!["permissoes"]!["podeReexecutar"]!.GetValue<bool>().Should().BeFalse();
         }
+
+        private async Task<string> MorAsync()
+        {
+            var sub = $"sub-mor-{Guid.NewGuid():N}";
+            await using (var ctx = ContextoDoCadastro.Novo(_infra))
+            {
+                ctx.Add(PessoaEntity.Criar(sub, "Mor de teste", $"{sub}@x.com", Agora));
+                await ctx.SaveChangesAsync(Ct);
+            }
+            return await SessaoAsync(_ligada, sub, "mor");
+        }
+
+        [Theory, DisplayName("E4 review r9: reconstruir:true na prd: Publicador puro e Aprovador técnico puro recebem 403 (sem Ação gravada); MOR recebe 204 e a Ação reconstrói a imagem")]
+        [InlineData("publicador", HttpStatusCode.Forbidden)]
+        [InlineData("aprovador", HttpStatusCode.Forbidden)]
+        [InlineData("mor", HttpStatusCode.NoContent)]
+        public async Task ReconstruirNaPrd(string quem, HttpStatusCode esperado)
+        {
+            var c = await CenaAsync();
+            await FalharEtapaAsync(c, EtapaDoFluxo.Prd);
+            var sessao = quem switch
+            {
+                "publicador" => await SessaoAsync(_ligada, c.Publicador),
+                "aprovador" => await SessaoAsync(_ligada, c.Aprovador),
+                _ => await MorAsync()
+            };
+
+            var r = await EnviarAsync(_ligada, HttpMethod.Post, Base(c) + "/etapas/prd/reexecutar", sessao, new { reconstruir = true });
+
+            r.StatusCode.Should().Be(esperado);
+            await using var ctx = ContextoDoCadastro.Novo(_infra);
+            var acoes = await ctx.Set<AcaoBotEntity>().AsNoTracking().Where(a => a.FluxoId == c.Pipeline.Fluxo.Id && a.Tipo == TipoAcaoBot.Reexecutar).ToListAsync(Ct);
+            if (esperado == HttpStatusCode.NoContent)
+                acoes.Should().ContainSingle().Which.Comentario.Should().Be("reconstruir-imagem");
+            else
+                acoes.Should().BeEmpty();
+        }
+
+        [Fact, DisplayName("E4 review r9: reconstruir:true no qa pelo Aprovador técnico é 204; sem corpo nenhum o Reexecutar segue funcionando (204)")]
+        public async Task ReconstruirNoQaESemCorpo()
+        {
+            var c = await CenaAsync();
+            await FalharEtapaAsync(c, EtapaDoFluxo.Qa);
+            var aprovador = await SessaoAsync(_ligada, c.Aprovador);
+
+            var semCorpo = await EnviarAsync(_ligada, HttpMethod.Post, Base(c) + "/etapas/qa/reexecutar", aprovador);
+
+            semCorpo.StatusCode.Should().Be(HttpStatusCode.NoContent);
+            var c2 = await CenaAsync();
+            await FalharEtapaAsync(c2, EtapaDoFluxo.Qa);
+            var comReconstruir = await EnviarAsync(_ligada, HttpMethod.Post, Base(c2) + "/etapas/qa/reexecutar", await SessaoAsync(_ligada, c2.Aprovador), new { reconstruir = true });
+
+            comReconstruir.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        [Fact, DisplayName("E4 review r9: Substituir sem motivo (corpo {}) ou com motivo em branco é 400 fluxo.motivo-obrigatorio")]
+        public async Task SubstituirSemMotivo()
+        {
+            var c = await CenaAsync();
+            var publicador = await SessaoAsync(_ligada, c.Publicador);
+
+            var vazio = await EnviarAsync(_ligada, HttpMethod.Post, Base(c) + "/substituir", publicador, new { });
+            var branco = await EnviarAsync(_ligada, HttpMethod.Post, Base(c) + "/substituir", publicador, new { motivo = "   " });
+
+            vazio.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            branco.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await CodigoAsync(vazio)).Should().Be("fluxo.motivo-obrigatorio");
+        }
+
+        [Fact, DisplayName("26: leitura ponta a ponta: Fluxo Superado que recebeu o deploy no qa mostra flagLigadoNoQaAteOProximoDeploy true até o deploy do superador (de outra Entrega) chegar")]
+        public async Task FlagLigadoNoQaAteODeployDoSuperador()
+        {
+            var c = await CenaAsync();
+            var superador = await CenaAsync();
+            await using (var ctx = ContextoDoCadastro.Novo(_infra))
+            {
+                var velho = (await new EntregaRepositorio(ctx).ObterFluxoPorPublicIdAsync(c.Pipeline.Fluxo.PublicId, Ct))!;
+                velho.Etapa(EtapaDoFluxo.Qa).IniciarExecucao(100, Agora.AddMinutes(-30)).IsSuccess.Should().BeTrue();
+                velho.Etapa(EtapaDoFluxo.Qa).AplicarStatusDaPipeline("success", Agora.AddMinutes(-29)).IsSuccess.Should().BeTrue();
+                velho.Superar(superador.Pipeline.Fluxo.Id, Agora.AddMinutes(-20)).IsSuccess.Should().BeTrue();
+                await ctx.SaveChangesAsync(Ct);
+            }
+            var url = $"/api/v1/entregas/{c.Pipeline.Entrega.PublicId}";
+            var sessao = await SessaoAsync(_ligada, c.Publicador);
+
+            async Task<(bool B2, bool B3)> LerAsync()
+            {
+                var fatias = (await JsonAsync(await EnviarAsync(_ligada, HttpMethod.Get, url, sessao)))["fluxos"]![0]!["fatias"]!.AsArray();
+                bool Flag(string cod) => fatias.Single(f => f!["codigo"]!.GetValue<string>() == cod)!["flagLigadoNoQaAteOProximoDeploy"]!.GetValue<bool>();
+                return (Flag("B2"), Flag("B3"));
+            }
+
+            (await LerAsync()).Should().Be((true, false));   // superador ainda sem deploy no qa; B3 não tem flag
+
+            await using (var ctx = ContextoDoCadastro.Novo(_infra))
+            {
+                var novo = (await new EntregaRepositorio(ctx).ObterFluxoPorPublicIdAsync(superador.Pipeline.Fluxo.PublicId, Ct))!;
+                novo.Etapa(EtapaDoFluxo.Qa).IniciarExecucao(200, Agora.AddMinutes(-15)).IsSuccess.Should().BeTrue();
+                novo.Etapa(EtapaDoFluxo.Qa).AplicarStatusDaPipeline("success", Agora.AddMinutes(-14)).IsSuccess.Should().BeTrue();
+                await ctx.SaveChangesAsync(Ct);
+            }
+
+            (await LerAsync()).Should().Be((false, false));  // o deploy do superador desligou o flag
+        }
     }
 }

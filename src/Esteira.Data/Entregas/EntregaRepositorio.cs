@@ -26,6 +26,9 @@ namespace Esteira.Data.Entregas
         public Task<bool> FluxoSuperadoNoBancoAsync(long fluxoId, CancellationToken cancellationToken = default)
             => contexto.Set<FluxoEntity>().AsNoTracking().AnyAsync(f => f.Id == fluxoId && f.SuperadoEm != null, cancellationToken);
 
+        public Task<bool> QaPuladoNoBancoAsync(long fluxoId, CancellationToken cancellationToken = default)
+            => contexto.Set<EtapaFluxoEntity>().AsNoTracking().AnyAsync(e => e.FluxoId == fluxoId && e.Etapa == EtapaDoFluxo.Qa && e.Estado == EstadoEtapa.Pulada, cancellationToken);
+
         public Task<string?> ObterShaGravadoDoFluxoAsync(long fluxoId, CancellationToken cancellationToken = default)
             => contexto.Set<FluxoEntity>().AsNoTracking()
                 .Where(f => f.Id == fluxoId)

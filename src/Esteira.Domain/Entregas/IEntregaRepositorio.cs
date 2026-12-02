@@ -17,6 +17,9 @@ namespace Esteira.Domain.Entregas
         // Se o Fluxo já está Superado no banco (sem tracking): o entity em memória não vê o Superado que outra transação gravou.
         Task<bool> FluxoSuperadoNoBancoAsync(long fluxoId, CancellationToken cancellationToken = default);
 
+        // E4 review r9: a Etapa qa do Fluxo está `pulada` no banco agora (o Atalho pode ter gravado depois de o Fluxo ser lido). Sem tracking.
+        Task<bool> QaPuladoNoBancoAsync(long fluxoId, CancellationToken cancellationToken = default);
+
         // Webhook (E1b): a Etapa (tracking) que guardou esta pipeline, só entre os Fluxos do Projeto. Nunca por SHA nem ref.
         Task<EtapaDaPipeline?> ObterEtapaPorPipelineAsync(long projetoId, long pipelineGitLabId, CancellationToken cancellationToken = default);
 

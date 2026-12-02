@@ -260,6 +260,10 @@ namespace Esteira.Application.Fatias.Decisoes
                     }
                 }
                 // Recheca logo antes de criar a pipeline (o Superado pode ter chegado durante a tag e o token, gravado por outra transação: relê do banco); o finally apaga o token.
+                // E4 review r9: o Atalho pode ter pulado o qa depois da leitura do Fluxo: relê a Etapa no banco antes de criar a pipeline do qa.
+                if (acao.Tipo == TipoAcaoBot.DispararFluxo && ambiente == AmbienteDeploy.Qa && entregas is not null && await entregas.QaPuladoNoBancoAsync(alvo.Fluxo.Id, ct))
+                    return await conclusao.ConfirmarAsync(acao, ct);
+
                 if (alvo.Fluxo.Superado || (entregas is not null && await entregas.FluxoSuperadoNoBancoAsync(alvo.Fluxo.Id, ct)))
                     return await conclusao.ConfirmarAsync(acao, ct);
 
