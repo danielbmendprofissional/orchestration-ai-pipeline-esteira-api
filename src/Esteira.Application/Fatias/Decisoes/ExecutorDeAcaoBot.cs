@@ -334,7 +334,7 @@ namespace Esteira.Application.Fatias.Decisoes
         // cancelar-pipeline (E4.4, critério 11; E4.7, critério 25): cancela a pipeline da Ação e a que a Etapa guarda (se for outra), sempre as
         // duas; só o Fluxo Superado apaga também a tag `fluxo/<id>`. Os passos são idempotentes, então a reentrega repete sem efeito.
         // `gitlab.nao-cancelavel` (já terminal/apagada) é só Warning; erro transitório propaga ao retry do consumer depois de tentar as duas;
-        // erro definitivo (ex.: sem permissão) falha a Ação depois de tentar as duas. Tag e confirmação só sem falha restante.
+        // erro definitivo (ex.: sem permissão) falha a Ação depois de tentar as duas, só se não restou transitório. Tag e confirmação só sem falha restante.
         private async Task<ResultadoDaExecucao> ExecutarCancelarPipelineAsync(AcaoBotEntity acao, CancellationToken ct)
         {
             var doGitLab = await contexto.ResolverAsync(acao, ct);
@@ -369,11 +369,12 @@ namespace Esteira.Application.Fatias.Decisoes
                 else
                     definitivo ??= erro;
             }
-            // Depois de tentar as duas: o definitivo (ex.: sem permissão) falha a Ação; o transitório só vai ao retry se não houve definitivo.
-            if (definitivo is not null)
-                return await TratarErroAsync(acao, definitivo, ct);
+            // Depois de tentar as duas: o transitório vence (o retry tenta as duas de novo e nenhuma pipeline fica rodando); o definitivo
+            // (ex.: sem permissão) só falha a Ação quando não restou nenhum transitório.
             if (transitorio is not null)
                 return await TratarErroAsync(acao, transitorio, ct);
+            if (definitivo is not null)
+                return await TratarErroAsync(acao, definitivo, ct);
 
             // Só o Fluxo Superado perde a tag. O Atalho cancela a pipeline do qa de um Fluxo vivo: a tag é o que a produção publica.
             if (alvo.Fluxo.Superado)

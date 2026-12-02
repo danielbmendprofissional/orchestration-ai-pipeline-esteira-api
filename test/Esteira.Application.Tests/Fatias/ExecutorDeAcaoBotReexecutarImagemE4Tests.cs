@@ -329,13 +329,14 @@ namespace Esteira.Application.Tests.Fatias
             acao.Estado.Should().Be(EstadoAcaoBot.Falhou);
         }
 
-        [Fact, DisplayName("E4 review r14: sem-permissão numa e transitório na outra: o definitivo vence (Ação falha, sem retry)")]
-        public async Task Cancelar_SemPermissaoETransitoria_Falha()
+        [Fact, DisplayName("E4 review r15: sem-permissão numa e transitório na outra: o transitório vence (retry tenta as duas de novo; a Ação não falha)")]
+        public async Task Cancelar_SemPermissaoETransitoria_TransitorioVence()
         {
             var acao = CancelarComDuasPipelines(id => id == 7001 ? SemPermissao() : Fora());
 
-            (await Executor().ExecutarAsync(acao.PublicId, Ct)).Situacao.Should().Be(SituacaoDaExecucao.Falhou);
-            acao.Estado.Should().Be(EstadoAcaoBot.Falhou);
+            (await Executor().ExecutarAsync(acao.PublicId, Ct)).Situacao.Should().Be(SituacaoDaExecucao.Transitoria);
+            acao.Estado.Should().Be(EstadoAcaoBot.Executando);
+            await _gitlab.DidNotReceiveWithAnyArgs().ApagarTagAsync(default!, default, default!, default);
         }
 
         private AcaoBotEntity CancelarComDuasPipelines(Func<long, Result<PipelineGitLabDto>> gitlab)
@@ -405,23 +406,22 @@ namespace Esteira.Application.Tests.Fatias
 
             (await Executor().ExecutarAsync(acao.PublicId, Ct)).Situacao.Should().Be(SituacaoDaExecucao.Concluida);
 
-            _uow.Received().DescartarNovos();
+            _uow.Received().Descartar(Arg.Is<object[]>(e => e.Length == 1 && e[0] is AcaoBotEntity && ((AcaoBotEntity)e[0]).Tipo == TipoAcaoBot.CancelarPipeline));
             _uow.DidNotReceive().DescartarRastreamento();
             acao.Estado.Should().Be(EstadoAcaoBot.Confirmada);
         }
 
-        [Fact, DisplayName("E4 review r14: cancelamento órfão que perde por ConcorrenciaOtimista também conta como já pedido (descarta só os novos e a Ação confirma)")]
-        public async Task Retomada_ConcorrenciaNoCancelamento_NaoBloqueiaAConfirmacao()
+        [Fact, DisplayName("E4 review r15: ConcorrenciaOtimista no cancelamento órfão não é engolida: propaga (o consumer reentrega) e nada é descartado")]
+        public async Task Retomada_ConcorrenciaNoCancelamento_Propaga()
         {
             _entregas.QaPuladoNoBancoAsync(FluxoId, Arg.Any<CancellationToken>()).Returns(true);
             var acao = Acao(TipoAcaoBot.DispararFluxo, AmbienteDeploy.Qa, 16);
             acao.RegistrarPipeline(9001);
             _uow.SaveChangesAsync().Returns(Task.FromResult(1), Task.FromException<int>(new ConcorrenciaOtimistaException(new Exception("xmin"))), Task.FromResult(1));
 
-            (await Executor().ExecutarAsync(acao.PublicId, Ct)).Situacao.Should().Be(SituacaoDaExecucao.Concluida);
+            await FluentActions.Awaiting(() => Executor().ExecutarAsync(acao.PublicId, Ct)).Should().ThrowAsync<ConcorrenciaOtimistaException>();
 
-            _uow.Received().DescartarNovos();
-            acao.Estado.Should().Be(EstadoAcaoBot.Confirmada);
+            _uow.DidNotReceiveWithAnyArgs().Descartar();
         }
     }
 }

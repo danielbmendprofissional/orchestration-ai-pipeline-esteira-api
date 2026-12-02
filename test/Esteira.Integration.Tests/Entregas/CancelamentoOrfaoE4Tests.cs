@@ -45,6 +45,31 @@ namespace Esteira.Integration.Tests.Entregas
             await publicador.Received(2).Publish(Arg.Any<Esteira.Application.Fatias.Decisoes.AcaoBotPedida>(), Arg.Any<CancellationToken>());
         }
 
+        [Fact, DisplayName("E4 review r15: UnitOfWork.Descartar solta só as entidades dadas e a mensagem de outbox pendente; outra entidade nova sem relação e o que já estava salvo permanecem")]
+        public async Task Descartar_SoltaSoOsDadosEOOutbox()
+        {
+            var c = await CenarioDeEntrega.CriarAsync(infra);
+            await using var ctx = ContextoDoCadastro.Novo(infra);
+            var uow = new Esteira.Data.Common.Persistence.UnitOfWork(ctx);
+            var repositorio = new AcaoBotRepositorio(ctx);
+            var salva = AcaoBotEntity.CriarDeFluxo(c.Aplicacao.Id, c.Projetos[0].Id, c.Fluxo().Id, TipoAcaoBot.DispararFluxo, AmbienteDeploy.Qa, 0, c.Pessoa.Id, CenarioDeEntrega.T0).Value;
+            await repositorio.AdicionarAsync(salva, Ct);
+            await ctx.SaveChangesAsync(Ct);
+            var cancelar = AcaoBotEntity.CriarDeFluxo(c.Aplicacao.Id, c.Projetos[0].Id, c.Fluxo().Id, TipoAcaoBot.CancelarPipeline, AmbienteDeploy.Qa, 0, c.Pessoa.Id, CenarioDeEntrega.T0, null, 321).Value;
+            var semRelacao = AcaoBotEntity.CriarDeFluxo(c.Aplicacao.Id, c.Projetos[0].Id, c.Fluxo().Id, TipoAcaoBot.CancelarPipeline, AmbienteDeploy.Qa, 0, c.Pessoa.Id, CenarioDeEntrega.T0, null, 654).Value;
+            await repositorio.AdicionarAsync(cancelar, Ct);
+            await repositorio.AdicionarAsync(semRelacao, Ct);
+            var outbox = new MassTransit.EntityFrameworkCoreIntegration.OutboxMessage { MessageId = Guid.NewGuid(), Body = "{}", ContentType = "application/json", MessageType = "x" };
+            ctx.Add(outbox);
+
+            uow.Descartar(cancelar);
+
+            ctx.Entry(cancelar).State.Should().Be(EntityState.Detached);
+            ctx.Entry(outbox).State.Should().Be(EntityState.Detached);
+            ctx.Entry(semRelacao).State.Should().Be(EntityState.Added);
+            ctx.Entry(salva).State.Should().Be(EntityState.Unchanged);
+        }
+
         [Fact, DisplayName("E4 review r14: duas execuções pedem o mesmo cancelamento ao mesmo tempo (PostgreSQL real): uma grava, a outra trata como já pedido e a Ação que ela segura continua rastreada e utilizável")]
         public async Task CorridaDaChave_UmaGrava_AOutraContinuaUtilizavel()
         {

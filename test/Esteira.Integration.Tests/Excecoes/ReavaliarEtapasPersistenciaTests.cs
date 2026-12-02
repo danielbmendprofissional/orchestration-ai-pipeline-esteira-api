@@ -44,6 +44,7 @@ namespace Esteira.Integration.Tests.Excecoes
             public Task CommitAsync() => inner.CommitAsync();
             public Task RollbackAsync() => inner.RollbackAsync();
             public void DescartarRastreamento() => inner.DescartarRastreamento();
+            public void Descartar(params object[] entidades) => inner.Descartar(entidades);
             private int _esperou;
 
             // Só na primeira gravação: fase 1 = os dois já leram a Etapa; fase 2 = o outro já gravou. A releitura depois do conflito não espera.

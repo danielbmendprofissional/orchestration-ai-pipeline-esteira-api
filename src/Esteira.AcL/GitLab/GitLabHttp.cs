@@ -41,6 +41,9 @@ namespace Esteira.AcL.GitLab
         private static readonly Erro GrupoNaoEncontrado = new(
             "gitlab.grupo-nao-encontrado", "Grupo não encontrado no GitLab, ou o bot não tem acesso a ele.", TipoErro.Failure);
 
+        private static readonly Erro ProjetoNaoEncontrado = new(
+            "gitlab.projeto-nao-encontrado", "O projeto não foi encontrado no GitLab.", TipoErro.NotFound);
+
         private static readonly Erro NaoCancelavel = new(
             "gitlab.nao-cancelavel", "A pipeline já terminou, foi apagada ou expirou: não há o que cancelar.", TipoErro.Conflict);
 
@@ -384,11 +387,25 @@ namespace Esteira.AcL.GitLab
             using var mensagem = resposta.Mensagem!;
             if (!mensagem.IsSuccessStatusCode)
             {
-                // 404/409/422: a pipeline já terminou, foi apagada ou expirou; não há o que cancelar e repetir não muda nada (definitivo).
-                if (mensagem.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity)
+                // 409/422 e 404 de pipeline: já terminou, foi apagada ou expirou; não há o que cancelar (definitivo). O Warning único é do executor.
+                if (mensagem.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity)
                 {
-                    log.LogWarning("O GitLab respondeu {Status} ao cancelar a pipeline.", (int)mensagem.StatusCode);
+                    log.LogDebug("O GitLab respondeu {Status} ao cancelar a pipeline.", (int)mensagem.StatusCode);
                     return Result<PipelineGitLabDto>.Falha(NaoCancelavel);
+                }
+
+                // 404 só é "pipeline não encontrada" quando o corpo diz; 404 de projeto (ou sem corpo claro) é erro definitivo que falha a Ação.
+                if (mensagem.StatusCode == HttpStatusCode.NotFound)
+                {
+                    var corpo = await mensagem.Content.ReadAsStringAsync(cancellationToken);
+                    if (corpo.Contains("Pipeline Not Found", StringComparison.OrdinalIgnoreCase))
+                    {
+                        log.LogDebug("O GitLab respondeu 404 (pipeline) ao cancelar a pipeline.");
+                        return Result<PipelineGitLabDto>.Falha(NaoCancelavel);
+                    }
+
+                    log.LogWarning("O GitLab respondeu 404 (projeto) ao cancelar a pipeline.");
+                    return Result<PipelineGitLabDto>.Falha(ProjetoNaoEncontrado);
                 }
 
                 return Result<PipelineGitLabDto>.Falha(ErroDeEscritaDoProjeto(mensagem.StatusCode));
