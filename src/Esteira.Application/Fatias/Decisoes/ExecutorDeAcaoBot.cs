@@ -249,8 +249,8 @@ namespace Esteira.Application.Fatias.Decisoes
                         variaveis["ATALHO_MOTIVO"] = pulada.PuladaMotivo ?? string.Empty;
                     }
                 }
-                // Recheca logo antes de criar a pipeline (o Superado pode ter chegado durante a tag e o token); o finally apaga o token.
-                if (alvo.Fluxo.Superado)
+                // Recheca logo antes de criar a pipeline (o Superado pode ter chegado durante a tag e o token, gravado por outra transação: relê do banco); o finally apaga o token.
+                if (alvo.Fluxo.Superado || (entregas is not null && await entregas.FluxoSuperadoNoBancoAsync(alvo.Fluxo.Id, ct)))
                     return await conclusao.ConfirmarAsync(acao, ct);
 
                 var pipeline = await gitlab.CriarPipelinePorTriggerAsync(

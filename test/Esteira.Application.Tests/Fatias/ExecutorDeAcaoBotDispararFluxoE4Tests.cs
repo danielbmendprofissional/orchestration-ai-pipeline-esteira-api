@@ -150,7 +150,8 @@ namespace Esteira.Application.Tests.Fatias
             _gitlab.CriarTriggerTokenAsync(Grupo, ProjetoGitLabId, Arg.Any<string>(), Arg.Any<CancellationToken>())
                 .Returns(_ =>
                 {
-                    _fluxo.Superar(FluxoId + 1, Agora);
+                    // O Superado chega por outra transação: o entity em memória não muda, só o banco.
+                    _entregas.FluxoSuperadoNoBancoAsync(FluxoId, Arg.Any<CancellationToken>()).Returns(true);
                     return Result<TriggerTokenGitLabDto>.Sucesso(new TriggerTokenGitLabDto(55, "trg-NOVO"));
                 });
 

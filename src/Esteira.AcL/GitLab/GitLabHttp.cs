@@ -391,7 +391,7 @@ namespace Esteira.AcL.GitLab
         public async Task<Result<string>> ObterUltimoShaVerdeAsync(
             string grupoCaminho, long projetoId, string referencia, CancellationToken cancellationToken = default)
         {
-            var url = $"api/v4/projects/{projetoId}/pipelines?ref={Uri.EscapeDataString(referencia)}&status=success&order_by=id&sort=desc&per_page=1";
+            var url = $"api/v4/projects/{projetoId}/pipelines?ref={Uri.EscapeDataString(referencia)}&status=success&source=push&order_by=id&sort=desc&per_page=1";
             var resposta = await ExecutarAsync(grupoCaminho, HttpMethod.Get, url, null, cancellationToken);
             if (resposta.Erro is not null)
                 return Result<string>.Falha(resposta.Erro);

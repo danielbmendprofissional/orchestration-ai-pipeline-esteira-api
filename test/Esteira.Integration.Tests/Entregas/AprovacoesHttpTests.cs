@@ -35,6 +35,7 @@ namespace Esteira.Integration.Tests.Entregas
             public Task AdicionarAsync(EntregaEntity entrega, CancellationToken cancellationToken = default) => interno.AdicionarAsync(entrega, cancellationToken);
             public Task<FluxoEntity?> ObterFluxoPorPublicIdAsync(Guid fluxoPublicId, CancellationToken cancellationToken = default) => interno.ObterFluxoPorPublicIdAsync(fluxoPublicId, cancellationToken);
             public Task<string?> ObterShaGravadoDoFluxoAsync(long fluxoId, CancellationToken cancellationToken = default) => interno.ObterShaGravadoDoFluxoAsync(fluxoId, cancellationToken);
+            public Task<bool> FluxoSuperadoNoBancoAsync(long fluxoId, CancellationToken cancellationToken = default) => interno.FluxoSuperadoNoBancoAsync(fluxoId, cancellationToken);
             public Task<EtapaDaPipeline?> ObterEtapaPorPipelineAsync(long projetoId, long pipelineGitLabId, CancellationToken cancellationToken = default) => interno.ObterEtapaPorPipelineAsync(projetoId, pipelineGitLabId, cancellationToken);
             public Task RecarregarAsync(EtapaFluxoEntity etapa, CancellationToken cancellationToken = default) => interno.RecarregarAsync(etapa, cancellationToken);
 

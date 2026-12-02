@@ -55,7 +55,7 @@ namespace Esteira.Application.Tests.Aplicacoes
             var pedido = handler.Pedidos.Should().ContainSingle().Subject;
             pedido.Method.Should().Be(HttpMethod.Get);
             pedido.RequestUri!.AbsolutePath.Should().Be("/api/v4/projects/10/pipelines");
-            pedido.RequestUri.Query.Should().Contain("ref=main").And.Contain("status=success").And.Contain("order_by=id").And.Contain("sort=desc");
+            pedido.RequestUri.Query.Should().Contain("ref=main").And.Contain("status=success").And.Contain("order_by=id").And.Contain("sort=desc").And.Contain("source=push");
             pedido.Headers.GetValues("PRIVATE-TOKEN").Should().ContainSingle().Which.Should().Be(Token);
         }
 
