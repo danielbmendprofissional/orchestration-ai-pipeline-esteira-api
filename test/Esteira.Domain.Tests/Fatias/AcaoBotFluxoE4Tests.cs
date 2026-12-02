@@ -46,6 +46,38 @@ namespace Esteira.Domain.Tests.Fatias
             AcaoBotEntity.Criar(3, "B2", 11, 42, TipoAcaoBot.ComentarAtalho, 0, null, 5, null, T0).IsSuccess.Should().BeFalse();
         }
 
+        [Fact, DisplayName("review E4: reexecutar Confirmada cuja pipeline nova morreu antes da Etapa vira Falhou (solta a trava) com o código")]
+        public void ReexecucaoConfirmadaSolta()
+        {
+            var a = AcaoBotEntity.CriarDeFluxo(3, 11, 7, TipoAcaoBot.Reexecutar, AmbienteDeploy.Hml, 1, 5, T0).Value;
+            a.Iniciar(T0).IsSuccess.Should().BeTrue();
+            a.Confirmar(T0).IsSuccess.Should().BeTrue();
+
+            var r = a.SoltarReexecucao("reexecucao.pipeline-nova-falhou", T0.AddMinutes(3));
+
+            r.IsSuccess.Should().BeTrue();
+            (a.Estado, a.CodigoErro, a.AtualizadaEm).Should().Be((EstadoAcaoBot.Falhou, "reexecucao.pipeline-nova-falhou", T0.AddMinutes(3)));
+        }
+
+        [Theory, DisplayName("review E4: SoltarReexecucao só vale para reexecutar Confirmada")]
+        [InlineData(TipoAcaoBot.Reexecutar, false)]
+        [InlineData(TipoAcaoBot.Promover, true)]
+        public void SoltarSoDaConfirmadaDeReexecutar(TipoAcaoBot tipo, bool confirmar)
+        {
+            var a = AcaoBotEntity.CriarDeFluxo(3, 11, 7, tipo, AmbienteDeploy.Hml, 1, 5, T0).Value;
+            if (confirmar)
+            {
+                a.Iniciar(T0).IsSuccess.Should().BeTrue();
+                a.Confirmar(T0).IsSuccess.Should().BeTrue();
+            }
+
+            var r = a.SoltarReexecucao("x", T0);
+
+            r.IsSuccess.Should().BeFalse();
+            r.Errors[0].Code.Should().Be("acao-bot.transicao-invalida");
+            a.Estado.Should().Be(confirmar ? EstadoAcaoBot.Confirmada : EstadoAcaoBot.Pedida);
+        }
+
         [Fact, DisplayName("Os tipos de MR de antes seguem iguais: chave e regra do comentário")]
         public void ComportamentoAnteriorIntacto()
         {

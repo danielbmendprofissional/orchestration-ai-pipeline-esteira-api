@@ -14,5 +14,12 @@ namespace Esteira.Application.Entregas
     public interface IOpcoesDaOrquestracao
     {
         bool E4Ligada { get; }
+
+        // `Orquestracao:PrazoDaReexecucaoMinutos` (padrão 15): quanto uma Reexecução confirmada pode ficar sem a nova pipeline chegar à Etapa
+        // (esteira-abrir) antes de a trava soltar e a Etapa poder ser reexecutada de novo.
+        int PrazoDaReexecucaoMinutos => 15;
+
+        // `Orquestracao:IntervaloDaReconciliacaoSegundos` (padrão 300): intervalo da varredura que libera a produção ocupada por Fluxo terminal.
+        int IntervaloDaReconciliacaoSegundos => 300;
     }
 }

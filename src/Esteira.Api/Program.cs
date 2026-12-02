@@ -124,6 +124,8 @@ builder.Services.AddMensageria(builder.Configuration, builder.Environment.IsProd
 builder.Services.AddHostedService<PartidaDoWebhookService>();
 // Consulta periódica do status da pipeline do `abrir-review` (P2b.3): confirma/falha a Ação quando o preview termina.
 builder.Services.AddHostedService<ConsultaDePipelinesService>();
+// Reconciliação da produção (E4): libera a ocupação da prd que ficou para trás por Fluxo terminal (Orquestracao:IntervaloDaReconciliacaoSegundos).
+builder.Services.AddHostedService<ReconciliacaoDaProducaoService>();
 builder.Services.AddDependencyInjection();
 builder.Services.AddGitLab(builder.Configuration);
 builder.Services.AddPainelDeFatias(builder.Configuration);

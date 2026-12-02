@@ -128,6 +128,12 @@ namespace Esteira.Domain.Fatias
 
         public Result Falhar(string? codigoErro, DateTime quando) => Transitar(EstadoAcaoBot.Executando, EstadoAcaoBot.Falhou, quando, codigoErro);
 
+        // E4 review: a pipeline da Reexecução terminou ruim antes de chegar à Etapa; a Ação deixa de contar como "em curso".
+        public Result SoltarReexecucao(string codigoErro, DateTime quando)
+            => Tipo == TipoAcaoBot.Reexecutar
+                ? Transitar(EstadoAcaoBot.Confirmada, EstadoAcaoBot.Falhou, quando, codigoErro)
+                : Result.Falha(new Erro("acao-bot.transicao-invalida", $"A ação {Tipo} não é uma reexecução.", TipoErro.Conflict));
+
         public Result Cancelar(DateTime quando) => Transitar(EstadoAcaoBot.Pedida, EstadoAcaoBot.Cancelada, quando, null);
 
         // API primeiro (ADR-0025): a Ação que depende de outra (a do front) só passa a executando com a dependência confirmada.

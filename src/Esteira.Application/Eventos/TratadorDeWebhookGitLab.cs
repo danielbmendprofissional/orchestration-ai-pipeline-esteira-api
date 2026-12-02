@@ -51,6 +51,7 @@ namespace Esteira.Application.Eventos
         public const string EventoMergeRequest = "Merge Request Hook";
 
         private const string CodigoPipelineFalhou = "preview.pipeline-falhou";
+        private const string CodigoReexecucaoFalhou = "reexecucao.pipeline-falhou";
 
         private static readonly Erro CorpoInvalido = new(
             "webhook.corpo-invalido", "O corpo do webhook não é um evento válido do GitLab.", TipoErro.Validation);
@@ -96,6 +97,7 @@ namespace Esteira.Application.Eventos
 
             // Conclui antes de publicar: quando o front recebe o evento, a Ação já está gravada.
             await ConcluirAcaoAsync(projeto, pipelineId, status, ct);
+            await SoltarReexecucaoAsync(projeto, pipelineId, status, ct);
 
             await eventos.PublicarAsync(new PipelineAtualizada(
                 projeto.AplicacaoPublicId, projeto.ProjetoPublicId, pipelineId, status,
@@ -328,6 +330,30 @@ namespace Esteira.Application.Eventos
             catch (ConcorrenciaOtimistaException)
             {
                 log.LogInformation("Ação {Acao}: já concluída por outro caminho; webhook ignorado.", acao.PublicId);
+            }
+        }
+
+        // E4 (review): a pipeline criada por uma Reexecução que termina failed/canceled antes de o esteira-abrir levá-la à Etapa nunca atualizará a
+        // Etapa (que ainda guarda a pipeline antiga); a Ação `reexecutar` Confirmada vira Falhou e a Etapa pode ser reexecutada de novo.
+        // Nada aqui devolve erro ao webhook; o prazo da trava no orquestrador cobre a falha desta gravação.
+        private async Task SoltarReexecucaoAsync(ProjetoDoWebhook projeto, long pipelineId, string status, CancellationToken ct)
+        {
+            var ruim = string.Equals(status, "failed", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(status, "canceled", StringComparison.OrdinalIgnoreCase);
+            if (!ruim || orquestrador?.Ativo != true || unitOfWork is null)
+                return;
+
+            try
+            {
+                var acao = await acoes.ObterReexecucaoConfirmadaPorPipelineAsync(projeto.ProjetoId, pipelineId, ct);
+                if (acao is null || !acao.SoltarReexecucao(CodigoReexecucaoFalhou, (relogio ?? TimeProvider.System).GetUtcNow().UtcDateTime).IsSuccess)
+                    return;
+
+                await unitOfWork.SaveChangesAsync();
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogWarning(ex, "Pipeline {Pipeline}: falha ao soltar a trava da Reexecução; webhook segue sem erro.", pipelineId);
             }
         }
 

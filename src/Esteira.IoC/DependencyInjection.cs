@@ -55,6 +55,7 @@ namespace Esteira.IoC
             services.AddScoped<Esteira.Application.Entregas.IOpcoesDaOrquestracao, OpcoesDaOrquestracao>();
             services.AddScoped<Esteira.Application.Entregas.Orquestracao.IOrquestradorDoFluxo, Esteira.Application.Entregas.Orquestracao.OrquestradorDoFluxo>();
             services.AddScoped<Esteira.Application.Entregas.Orquestracao.IComentadorDoAtalho, Esteira.Application.Entregas.Orquestracao.ComentadorDoAtalho>();
+            services.AddScoped<Esteira.Application.Entregas.Orquestracao.ReconciliadorDaProducao>();
             // X3: `Pipeline:TetoCustoPadraoUsd` (X3.3 consolida o uso no esteira-abrir e no detalhe).
             services.AddScoped<Esteira.Application.Aplicacoes.IOpcoesDosAgentes, OpcoesDosAgentes>();
             // E2b: Excecoes vigentes (sem flag: sem Excecao gravada o conjunto e vazio). Reavaliacao da Etapa depois de ativar Excecao.

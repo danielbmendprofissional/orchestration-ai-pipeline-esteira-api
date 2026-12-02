@@ -151,6 +151,14 @@ namespace Esteira.Application.Entregas.Orquestracao
                         return pedido;
 
                     Auditar(contexto, alvo.Fluxo, AmbienteDeploy.Hml, $"foi Superado ao Substituir pelo Fluxo {fluxo.PublicId}");
+                    // O ocupante do hml pode já esperar a produção: Superado não pode ser promovido depois.
+                    var naFilaDaProducao = (await fila.ListarAsync(alvo.Fluxo.ProjetoId, AmbienteDeploy.Producao, cancellationToken)).FirstOrDefault(f => f.FluxoId == alvo.Fluxo.Id);
+                    if (naFilaDaProducao is not null)
+                    {
+                        fila.Remover(naFilaDaProducao);
+                        Auditar(contexto, alvo.Fluxo, AmbienteDeploy.Producao, "saiu da fila");
+                    }
+
                     (await entregas.ObterPorPublicIdAsync(alvo.EntregaPublicId, cancellationToken))?.EncerrarSeSuperada();
                 }
 
@@ -196,9 +204,12 @@ namespace Esteira.Application.Entregas.Orquestracao
                 var ambienteAtual = etapa.Etapa switch { EtapaDoFluxo.Qa => AmbienteDeploy.Qa, EtapaDoFluxo.Hml => AmbienteDeploy.Hml, _ => AmbienteDeploy.Producao };
                 var emCurso = await acoes.ObterPorChaveAsync(
                     AcaoBotEntity.MontarChaveDeFluxo(contexto.AplicacaoId, fluxo.Id, TipoAcaoBot.Reexecutar, ambienteAtual, etapa.TentativasDeDisparo), cancellationToken);
-                // Confirmada também conta enquanto a nova pipeline ainda não chegou à Etapa (o esteira-abrir leva a Etapa a `executando` com o id dela).
+                // Confirmada também conta enquanto a nova pipeline ainda não chegou à Etapa (o esteira-abrir leva a Etapa a `executando` com o id dela),
+                // mas só até o prazo: sem esteira-abrir depois dele a trava solta (a pipeline nova que falha antes disso solta pelo webhook).
+                var prazo = TimeSpan.FromMinutes(opcoes.PrazoDaReexecucaoMinutos > 0 ? opcoes.PrazoDaReexecucaoMinutos : 15);
                 if (emCurso is { Estado: EstadoAcaoBot.Pedida or EstadoAcaoBot.Executando }
-                    || emCurso is { Estado: EstadoAcaoBot.Confirmada, PipelineId: { } nova } && nova != etapa.PipelineGitLabId)
+                    || emCurso is { Estado: EstadoAcaoBot.Confirmada, PipelineId: { } nova } && nova != etapa.PipelineGitLabId
+                        && relogio.GetUtcNow().UtcDateTime - emCurso.AtualizadaEm < prazo)
                     return Result.Falha(OrquestracaoErros.ReexecucaoInvalida);
             }
 

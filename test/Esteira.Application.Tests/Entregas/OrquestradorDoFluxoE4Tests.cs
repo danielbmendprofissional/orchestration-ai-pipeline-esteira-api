@@ -459,6 +459,26 @@ namespace Esteira.Application.Tests.Entregas
             entregaDoOcupante.Situacao.Should().Be(SituacaoEntrega.Encerrada);
         }
 
+        [Fact, DisplayName("14 (review E4): Substituir também tira o ocupante Superado da fila da produção; quem esperava atrás dele continua nela")]
+        public async Task SubstituirTiraOSuperadoDaFilaDaProducao()
+        {
+            var ocupante = NovoFluxo();
+            await Ocupar(ocupante, AmbienteDeploy.Hml);
+            var dono = NovoFluxo();
+            await Ocupar(dono, AmbienteDeploy.Producao);
+            var outro = NovoFluxo();
+            var alvo = NovoFluxo();
+            await Enfileirar(alvo, AmbienteDeploy.Hml, T0.AddMinutes(2));
+            await Enfileirar(ocupante, AmbienteDeploy.Producao, T0.AddMinutes(3));
+            await Enfileirar(outro, AmbienteDeploy.Producao, T0.AddMinutes(4));
+
+            var r = await Orquestrador().SubstituirAsync(Contexto, alvo, Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            ocupante.Superado.Should().BeTrue();
+            _fila.Linhas.Where(f => f.Ambiente == AmbienteDeploy.Producao).Should().ContainSingle().Which.FluxoId.Should().Be(outro.Id);
+        }
+
         [Fact, DisplayName("14: Substituir num Fluxo que não está na fila do hml é fluxo.nao-esta-na-fila (409) e não muda nada")]
         public async Task SubstituirForaDaFila()
         {
