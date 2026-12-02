@@ -102,9 +102,9 @@ namespace Esteira.Application.Eventos
                 Texto(atributos, "ref") ?? string.Empty, Texto(atributos, "sha") ?? string.Empty), ct);
 
             // Pipeline filha (um Destino): atualiza só o Deploy; o estado da Etapa vem da pipeline mãe, que espera a filha.
-            if (OrigemDaFilha(raiz) is { } mae)
-                await AplicarNoDeployAsync(projeto, mae, pipelineId, status, atributos, ct);
-            else
+            // Sem E4 ou sem Deploy do Destino, a pipeline segue o caminho da E1b: se é a da Etapa, atualiza a Etapa.
+            var tratadaNoDeploy = OrigemDaFilha(raiz) is { } mae && await AplicarNoDeployAsync(projeto, mae, pipelineId, status, atributos, ct);
+            if (!tratadaNoDeploy)
                 await AplicarNaEtapaAsync(projeto, pipelineId, status, Texto(atributos, "finished_at"), ct);
 
             return Result.Sucesso();
@@ -116,11 +116,11 @@ namespace Esteira.Application.Eventos
                 && origem.TryGetProperty("pipeline_id", out var id) && id.TryGetInt64(out var mae) ? mae : null;
 
         // E4 (critério 17): casa a pipeline mãe com a Etapa e o Destino (variável DESTINO da filha) com a linha de Deploy. Nada aqui devolve
-        // erro ao webhook. Sem Features:E4, ou sem linha para o Destino, é no-op.
-        private async Task AplicarNoDeployAsync(ProjetoDoWebhook projeto, long maeId, long filhaId, string status, JsonElement atributos, CancellationToken ct)
+        // erro ao webhook. Devolve true quando a pipeline era de um Destino com Deploy (tratada aqui); false (E4 desligada, sem DESTINO ou sem linha) deixa a Etapa tratar.
+        private async Task<bool> AplicarNoDeployAsync(ProjetoDoWebhook projeto, long maeId, long filhaId, string status, JsonElement atributos, CancellationToken ct)
         {
             if (orquestrador?.Ativo != true || deploys is null || entregas is null || unitOfWork is null)
-                return;
+                return false;
 
             try
             {
@@ -128,13 +128,13 @@ namespace Esteira.Application.Eventos
                 var achada = destino is null ? null : await entregas.ObterEtapaPorPipelineAsync(projeto.ProjetoId, maeId, ct);
                 var deploy = achada is null ? null : await deploys.ObterAsync(achada.Etapa.Id, destino!, ct);
                 if (achada is null || deploy is null)
-                    return;
+                    return false;
 
                 var eventoEm = LerData(Texto(atributos, "finished_at")) ?? (relogio ?? TimeProvider.System).GetUtcNow().UtcDateTime;
                 var antes = (deploy.Estado, deploy.PipelineGitLabId);
                 var aplicado = deploy.AplicarStatusDaPipeline(status, filhaId, eventoEm);
                 if (!aplicado.IsSuccess || (deploy.Estado, deploy.PipelineGitLabId) == antes)
-                    return;
+                    return true;
 
                 await unitOfWork.SaveChangesAsync();
                 await eventos.PublicarAsync(new EntregaAtualizada(projeto.AplicacaoPublicId, achada.EntregaPublicId, achada.FluxoPublicId,
@@ -144,6 +144,8 @@ namespace Esteira.Application.Eventos
             {
                 log.LogWarning(ex, "Pipeline {Pipeline}: falha ao aplicar o status ao Deploy; webhook segue sem erro.", filhaId);
             }
+
+            return true;
         }
 
         // Valor da variável da pipeline em `object_attributes.variables` ([{ key, value }]); nulo se ausente.

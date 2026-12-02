@@ -286,6 +286,21 @@ namespace Esteira.Application.Tests.Eventos
             await _uow.DidNotReceive().SaveChangesAsync();
         }
 
+        private static string ComOrigem(string corpo) => corpo.Replace(@",""project""", @",""source_pipeline"":{""pipeline_id"":5,""job_id"":1},""project""");
+
+        [Theory, DisplayName("E4 review r5: pipeline guardada na Etapa que traz source_pipeline continua atualizando a Etapa com Features:E4 desligada, ou ligada sem Deploy do Destino")]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task PipelineDaEtapaComOrigem_SemDeploy_AtualizaAEtapa(bool e4Ligada)
+        {
+            _orquestrador.Ativo.Returns(e4Ligada);
+            EtapaExecutando(EtapaDoFluxo.Hml);
+
+            (await Tratador().TratarAsync("Pipeline Hook", ComOrigem(Corpo("success")), Ct)).IsSuccess.Should().BeTrue();
+
+            _fluxo.Etapa(EtapaDoFluxo.Hml).Estado.Should().Be(EstadoEtapa.AguardandoAprovacao);
+        }
+
         [Fact, DisplayName("17: com Features:E4 desligada a pipeline filha não toca o Deploy")]
         public async Task Filha_Desligada_NaoToca()
         {
