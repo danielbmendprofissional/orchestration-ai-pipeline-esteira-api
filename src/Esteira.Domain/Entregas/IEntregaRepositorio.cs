@@ -23,6 +23,10 @@ namespace Esteira.Domain.Entregas
         // Relê a Etapa do banco (após conflito de concorrência): o estado do vencedor substitui o valor local.
         Task RecarregarAsync(EtapaFluxoEntity etapa, CancellationToken cancellationToken = default);
 
+        // E4: marca a linha da Entrega como escrita (a versão dela muda no commit). Quem decide encerrá-la a partir do estado dos Fluxos
+        // toca a Entrega, para que duas transações que superam Fluxos diferentes dela conflitem em vez de nenhuma ver o outro Superado.
+        void Tocar(EntregaEntity entrega);
+
         // E4.2: o Fluxo pelo Id (tracking, com Etapas e Fatias) e o PublicId da Entrega dele, para o consumer do `disparar-fluxo`.
         Task<FluxoParaDisparo?> ObterFluxoParaDisparoAsync(long fluxoId, CancellationToken cancellationToken = default);
     }

@@ -5,7 +5,8 @@ using Esteira.Domain.Entregas;
 namespace Esteira.Application.Entregas.Orquestracao
 {
     // Quem decide (a Aplicação da Entrega e a pessoa que pediu): vai na Ação do bot e na auditoria.
-    public sealed record ContextoDaOrquestracao(long AplicacaoId, long PessoaId);
+    // `Origem` é a da auditoria: sem sessão (webhook, esteira-abrir, reconciliador) o autor é o ator fixo da origem, nunca o usuário atual.
+    public sealed record ContextoDaOrquestracao(long AplicacaoId, long PessoaId, OrigemAuditoria Origem = OrigemAuditoria.Tela);
 
     // E4.3 (spec 06): reserva da ocupação, fila FIFO e Ações `promover`/`disparar-fluxo`. Serviço de aplicação chamado DENTRO da
     // transação de quem decide (aprovar, confirmar, Atalho, Substituir), nunca do controller. Com Features:E4 desligada é inerte.
@@ -42,6 +43,8 @@ namespace Esteira.Application.Entregas.Orquestracao
     public static class OrquestracaoErros
     {
         public static readonly Erro NaoEstaNaFila = new("fluxo.nao-esta-na-fila", "O Fluxo não está na fila do hml.", TipoErro.Conflict);
+        // Fluxo Superado nunca volta: nenhuma decisão humana (aprovar, reprovar, confirmar produção, Atalho) vale mais.
+        public static readonly Erro FluxoSuperado = new("fluxo.superado", "O Fluxo foi Superado por outro mais novo; não aceita mais decisões.", TipoErro.Conflict);
         public static readonly Erro ReexecucaoInvalida = new("etapa.reexecucao-invalida", "Só uma Etapa que falhou pode ser reexecutada.", TipoErro.Conflict);
     }
 }

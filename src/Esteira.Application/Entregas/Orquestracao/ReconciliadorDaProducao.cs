@@ -53,7 +53,7 @@ namespace Esteira.Application.Entregas.Orquestracao
             // O orquestrador descarrega gravações parciais (liberação, fila) antes de reservar o próximo: só valem numa transação.
             // Exceção (corrida, banco) sobe para ExecutarAsync, que desfaz a transação e segue com a próxima ocupação.
             await uow.BeginTransactionAsync();
-            var liberada = await orquestrador.AoLiberarAsync(new ContextoDaOrquestracao(projeto.AplicacaoId, pessoaId.Value), ocupacao.ProjetoId, AmbienteDeploy.Producao, ct);
+            var liberada = await orquestrador.AoLiberarAsync(new ContextoDaOrquestracao(projeto.AplicacaoId, pessoaId.Value, OrigemAuditoria.Bot), ocupacao.ProjetoId, AmbienteDeploy.Producao, ct);
             if (!liberada.IsSuccess)
             {
                 log.LogWarning("Reconciliação da produção: Fluxo {Fluxo} não liberado ({Codigo}).", ocupacao.FluxoId, liberada.Errors.FirstOrDefault()?.Code);

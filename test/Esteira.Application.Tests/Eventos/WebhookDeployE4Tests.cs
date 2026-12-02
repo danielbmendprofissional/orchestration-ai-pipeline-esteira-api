@@ -125,7 +125,7 @@ namespace Esteira.Application.Tests.Eventos
             (await Tratador().TratarAsync("Pipeline Hook", Corpo("success"), Ct)).IsSuccess.Should().BeTrue();
 
             _fluxo.Etapa(EtapaDoFluxo.Prd).Estado.Should().Be(EstadoEtapa.Concluido);
-            await _orquestrador.Received(1).AoLiberarAsync(new ContextoDaOrquestracao(7, 3), ProjetoId, AmbienteDeploy.Producao, Arg.Any<CancellationToken>());
+            await _orquestrador.Received(1).AoLiberarAsync(new ContextoDaOrquestracao(7, 3, Esteira.Domain.Aplicacoes.OrigemAuditoria.Pipeline), ProjetoId, AmbienteDeploy.Producao, Arg.Any<CancellationToken>());
             _ordem.Should().Equal("liberar", "commit");
         }
         private void OcupanteDaProducao(long? fluxoId)

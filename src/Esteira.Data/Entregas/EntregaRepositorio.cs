@@ -49,6 +49,10 @@ namespace Esteira.Data.Entregas
             return new EtapaDaPipeline(achada.Etapa, achada.FluxoPublicId, entregaPublicId);
         }
 
+        // Só a Situacao é marcada (mesmo valor): o UPDATE leva o token xmin no WHERE e o PostgreSQL gera outra versão da linha.
+        public void Tocar(EntregaEntity entrega)
+            => contexto.Entry(entrega).Property(e => e.Situacao).IsModified = true;
+
         public Task RecarregarAsync(EtapaFluxoEntity etapa, CancellationToken cancellationToken = default)
             => contexto.Entry(etapa).ReloadAsync(cancellationToken);
 

@@ -528,6 +528,81 @@ namespace Esteira.Integration.Tests.Entregas
             }
         }
 
+        // E4 review (3): a Entrega antiga tem um Fluxo por Projeto (api e frontend); o qa de cada Projeto novo supera o Fluxo dele. Cada
+        // chamada vê o Fluxo do outro Projeto ainda vivo; sem tocar a Entrega, nenhuma a encerra e ela ficaria Aberta com tudo Superado.
+        [Fact, DisplayName("review E4 (3): esteira-abrir do qa de api e de frontend ao mesmo tempo superam os dois Fluxos da mesma Entrega antiga: ela termina Encerrada")]
+        public async Task EntregaAntigaComDoisProjetosTerminaEncerrada()
+        {
+            for (var rodada = 0; rodada < 3; rodada++)
+            {
+                var c = await CenaAsync(1);
+                var aplicacao = c.Pipeline.Aplicacao;
+                ProjetoEntity api = c.Pipeline.Projeto, frontend;
+                long antigaId;
+                Alvo novoApi, novoFront;
+                var antigaFluxos = new List<long>();
+                await using (var ctx = ContextoDoCadastro.Novo(_infra))
+                {
+                    frontend = ProjetoEntity.Criar(aplicacao.Id, ContextoDoCadastro.IdUnico(), $"grupo/front-{Guid.NewGuid():N}", "front", Stack.Dotnet);
+                    ctx.Add(frontend);
+                    await ctx.SaveChangesAsync(Ct);
+                    ctx.Add(AmbienteProjetoEntity.Criar(frontend.Id, AmbienteDeploy.Qa).Value);
+                    ctx.Add(AmbienteProjetoEntity.Criar(frontend.Id, AmbienteDeploy.Hml, true).Value);
+                    ctx.Add(AmbienteProjetoEntity.Criar(frontend.Id, AmbienteDeploy.Producao).Value);
+                    await ctx.SaveChangesAsync(Ct);
+
+                    var repo = new EntregaRepositorio(ctx);
+                    var fatias = new[] { new FatiaDaEntrega("B2", true) };
+                    var antiga = EntregaEntity.Abrir(aplicacao, c.Pipeline.Pessoa,
+                        [new FluxoDaEntrega(api, true, TipoMudanca.Minor, fatias), new FluxoDaEntrega(frontend, true, TipoMudanca.Minor, fatias)], CenarioDeEntrega.T0).Value;
+                    var entregaApi = EntregaEntity.Abrir(aplicacao, c.Pipeline.Pessoa, [new FluxoDaEntrega(api, true, TipoMudanca.Minor, fatias)], CenarioDeEntrega.T0).Value;
+                    var entregaFront = EntregaEntity.Abrir(aplicacao, c.Pipeline.Pessoa, [new FluxoDaEntrega(frontend, true, TipoMudanca.Minor, fatias)], CenarioDeEntrega.T0).Value;
+                    foreach (var e in new[] { antiga, entregaApi, entregaFront })
+                    {
+                        await repo.AdicionarAsync(e, Ct);
+                        await ctx.SaveChangesAsync(Ct);
+                    }
+
+                    antigaId = antiga.Id;
+                    antigaFluxos.AddRange(antiga.Fluxos.Select(f => f.Id));
+                    novoApi = new Alvo(entregaApi.PublicId, entregaApi.Fluxos[0].PublicId, entregaApi.Fluxos[0].Id);
+                    novoFront = new Alvo(entregaFront.PublicId, entregaFront.Fluxos[0].PublicId, entregaFront.Fluxos[0].Id);
+                    entregaApi.Fluxos[0].RegistrarSha(CenarioDePipeline.Sha).IsSuccess.Should().BeTrue();
+                    entregaFront.Fluxos[0].RegistrarSha(CenarioDePipeline.Sha).IsSuccess.Should().BeTrue();
+                    await ctx.SaveChangesAsync(Ct);
+                }
+
+                Task<Desfecho> Abrir(Alvo a, string caminho) => AbrirNoCaminhoAsync(caminho, a, ProximaPipeline());
+                var desfechos = await CorrerAsync(() => Abrir(novoApi, api.Caminho), () => Abrir(novoFront, frontend.Caminho));
+
+                SemExcecao(desfechos);
+                // Quem recebeu 409 tenta de novo: ao final os dois Projetos novos foram abertos.
+                if (!desfechos[0].Sucesso) (await Abrir(novoApi, api.Caminho)).Sucesso.Should().BeTrue("a nova tentativa do 409 passa");
+                if (!desfechos[1].Sucesso) (await Abrir(novoFront, frontend.Caminho)).Sucesso.Should().BeTrue("a nova tentativa do 409 passa");
+
+                await using var leitura = ContextoDoCadastro.Novo(_infra);
+                var fluxos = await leitura.Set<FluxoEntity>().AsNoTracking().Where(f => antigaFluxos.Contains(f.Id)).ToListAsync(Ct);
+                fluxos.Should().OnlyContain(f => f.Superado, $"rodada {rodada}: cada Projeto novo superou o Fluxo dele");
+                var situacao = await leitura.Set<EntregaEntity>().AsNoTracking().Where(e => e.Id == antigaId).Select(e => e.Situacao).SingleAsync(Ct);
+                situacao.Should().Be(SituacaoEntrega.Encerrada, $"rodada {rodada}: todos os Fluxos Superados encerram a Entrega, mesmo com as duas chamadas simultâneas");
+            }
+        }
+
+        private async Task<Desfecho> AbrirNoCaminhoAsync(string caminho, Alvo a, long pipeline)
+        {
+            try
+            {
+                await using var escopo = _host.Services.CreateAsyncScope();
+                var r = await escopo.ServiceProvider.GetRequiredService<IAbrirPipeline>().ExecutarAsync(
+                    new AbrirPipelineEntrada("fluxo", "qa", a.EntregaPublicId, a.FluxoPublicId, CenarioDePipeline.Sha, caminho, pipeline.ToString(), null, null, null, false), Ct);
+                return new Desfecho(r, null);
+            }
+            catch (Exception ex)
+            {
+                return new Desfecho(null, ex);
+            }
+        }
+
         // ---------- (e) Superado × decisão da Etapa ----------
 
         [Fact, DisplayName("19 (e): Fluxo novo no qa (Superado) e aprovação do qa do Fluxo mais velho ao mesmo tempo: nunca Superado com o qa aprovado e o hml reservado")]

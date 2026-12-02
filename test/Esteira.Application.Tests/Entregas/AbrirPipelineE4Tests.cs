@@ -86,7 +86,7 @@ namespace Esteira.Application.Tests.Entregas
             r.IsSuccess.Should().BeTrue();
             Received.InOrder(() =>
             {
-                _orquestrador.AoSuperarAsync(new ContextoDaOrquestracao(_entrega.AplicacaoId, _entrega.AbertaPorPessoaId), _fluxo, Arg.Any<CancellationToken>());
+                _orquestrador.AoSuperarAsync(new ContextoDaOrquestracao(_entrega.AplicacaoId, _entrega.AbertaPorPessoaId, Esteira.Domain.Aplicacoes.OrigemAuditoria.Pipeline), _fluxo, Arg.Any<CancellationToken>());
                 _uow.SaveChangesAsync();
             });
         }

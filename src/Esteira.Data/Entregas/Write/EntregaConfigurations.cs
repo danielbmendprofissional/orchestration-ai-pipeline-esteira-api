@@ -14,6 +14,9 @@ namespace Esteira.Data.Entregas.Write
         {
             b.ConfigurarBase("Entrega");
             b.Property(x => x.Situacao).HasConversion(new EnumKebabConverter<SituacaoEntrega>());
+            // E4: xmin como token de concorrência da Entrega (ADR-0009): quem supera Fluxos dela a toca (IEntregaRepositorio.Tocar) e a
+            // segunda transação conflita. Coluna de sistema: sem DDL.
+            b.Property<uint>("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
             b.HasIndex(x => new { x.AplicacaoId, x.Situacao });
             b.HasOne<AplicacaoEntity>().WithMany().HasForeignKey(x => x.AplicacaoId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<PessoaEntity>().WithMany().HasForeignKey(x => x.AbertaPorPessoaId).OnDelete(DeleteBehavior.Restrict);

@@ -27,6 +27,10 @@ namespace Esteira.Application.Entregas.Aprovacoes
             if (!e3Ligada)
                 return new PermissoesDoFluxoDto(false, false, false, false, false, podeSubstituir, podeReexecutar);
 
+            // Superado não aceita decisão humana (Substituir e Reexecutar já recusam por conta própria).
+            if (fluxo.Superado)
+                return new PermissoesDoFluxoDto(false, false, false, false, false, podeSubstituir, podeReexecutar);
+
             var naoDecide = leitorAbriu && !acesso.EhMor;
 
             var algumaAguardando = qa.Estado == EstadoEtapa.AguardandoAprovacao || hml.Estado == EstadoEtapa.AguardandoAprovacao;

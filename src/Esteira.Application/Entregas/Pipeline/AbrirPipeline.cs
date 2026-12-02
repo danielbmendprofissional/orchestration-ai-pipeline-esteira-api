@@ -191,7 +191,7 @@ namespace Esteira.Application.Entregas.Pipeline
                 Result superou;
                 try
                 {
-                    superou = await orquestrador!.AoSuperarAsync(new Esteira.Application.Entregas.Orquestracao.ContextoDaOrquestracao(entrega.AplicacaoId, entrega.AbertaPorPessoaId), fluxo, cancellationToken);
+                    superou = await orquestrador!.AoSuperarAsync(new Esteira.Application.Entregas.Orquestracao.ContextoDaOrquestracao(entrega.AplicacaoId, entrega.AbertaPorPessoaId, Esteira.Domain.Aplicacoes.OrigemAuditoria.Pipeline), fluxo, cancellationToken);
                 }
                 catch (Exception ex) when (ex is ConcorrenciaOtimistaException or ViolacaoDeUnicidadeException)
                 {

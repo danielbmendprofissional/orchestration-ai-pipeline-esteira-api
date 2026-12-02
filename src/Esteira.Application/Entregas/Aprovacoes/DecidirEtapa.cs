@@ -76,6 +76,9 @@ namespace Esteira.Application.Entregas.Aprovacoes
             if (!permissao.Pode(operacao))
                 return AprovacaoErros.SemPermissao;
 
+            if (fluxo.Superado)
+                return OrquestracaoErros.FluxoSuperado;
+
             var pessoa = await pessoas.ObterPorSubAsync(usuario.Id, ct);
             if (pessoa is null)
                 return DecisaoErros.PessoaNaoRegistrada;

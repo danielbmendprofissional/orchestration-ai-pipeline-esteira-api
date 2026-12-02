@@ -217,7 +217,7 @@ namespace Esteira.Application.Eventos
                             try
                             {
                                 var liberada = await orquestrador.AoLiberarAsync(
-                                    new Esteira.Application.Entregas.Orquestracao.ContextoDaOrquestracao(projeto.AplicacaoId, pessoa), projeto.ProjetoId, AmbienteDeploy.Producao, ct);
+                                    new Esteira.Application.Entregas.Orquestracao.ContextoDaOrquestracao(projeto.AplicacaoId, pessoa, OrigemAuditoria.Pipeline), projeto.ProjetoId, AmbienteDeploy.Producao, ct);
                                 if (!liberada.IsSuccess)
                                 {
                                     log.LogWarning("Pipeline {Pipeline}: não liberou a produção ({Codigo}).", pipelineId, liberada.Errors.FirstOrDefault()?.Code);

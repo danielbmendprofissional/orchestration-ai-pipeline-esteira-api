@@ -97,6 +97,9 @@ namespace Esteira.Application.Entregas.Orquestracao
 
                     Auditar(contexto, fluxo, AmbienteDeploy.Qa, $"foi Superado pelo Fluxo {novoFluxo.PublicId}");
                     superados.Add((entrega, fluxo));
+                    // O encerramento decide sobre o estado lido aqui: sem tocar a Entrega, duas chamadas que superam Fluxos diferentes
+                    // dela não conflitam e nenhuma a encerra. A perdedora sobe ConcorrenciaOtimista e o chamador tenta de novo.
+                    entregas.Tocar(entrega);
                 }
             }
 
@@ -159,7 +162,12 @@ namespace Esteira.Application.Entregas.Orquestracao
                         Auditar(contexto, alvo.Fluxo, AmbienteDeploy.Producao, "saiu da fila");
                     }
 
-                    (await entregas.ObterPorPublicIdAsync(alvo.EntregaPublicId, cancellationToken))?.EncerrarSeSuperada();
+                    var entregaDoAlvo = await entregas.ObterPorPublicIdAsync(alvo.EntregaPublicId, cancellationToken);
+                    if (entregaDoAlvo is not null)
+                    {
+                        entregas.Tocar(entregaDoAlvo);
+                        entregaDoAlvo.EncerrarSeSuperada();
+                    }
                 }
 
                 var liberada = await ocupacoes.LiberarAsync(fluxo.ProjetoId, AmbienteDeploy.Hml, ocupante.FluxoId, cancellationToken);
@@ -333,6 +341,6 @@ namespace Esteira.Application.Entregas.Orquestracao
 
         private void Auditar(ContextoDaOrquestracao contexto, FluxoEntity fluxo, AmbienteDeploy ambiente, string verbo)
             => auditoria.Registrar("Fluxo", fluxo.PublicId, AcaoAuditoria.Alterou, null, new { ambiente = EnumKebab.Texto(ambiente), acao = verbo },
-                new DadosDoRegistro(contexto.AplicacaoId, CategoriaAuditoria.Entrega, Verbo: verbo, ObjetoCodigo: EnumKebab.Texto(ambiente)));
+                new DadosDoRegistro(contexto.AplicacaoId, CategoriaAuditoria.Entrega, Origem: contexto.Origem, Verbo: verbo, ObjetoCodigo: EnumKebab.Texto(ambiente)));
     }
 }
