@@ -201,6 +201,20 @@ namespace Esteira.Application.Tests.Entregas
             await _ocupacoes.DidNotReceiveWithAnyArgs().ReservarAsync(default, default, default, default, default);
         }
 
+        [Fact, DisplayName("E4 review r11: fluxo no qa com a Etapa qa pulada (Atalho) é 409 pipeline.etapa-pulada, fail-closed: sem Artefato, Etapa intacta e nada gravado; promocao no hml não é afetada")]
+        public async Task QaPulada_Recusa()
+        {
+            _fluxo.Etapa(EtapaDoFluxo.Qa).Pular("Chefe", "incidente", T0).IsSuccess.Should().BeTrue();
+
+            var r = await Handler().ExecutarAsync(Entrada(), Ct);
+
+            Recusou(r, "pipeline.etapa-pulada", TipoErro.Conflict);
+            _fluxo.Sha.Should().BeNull();
+            _fluxo.Etapa(EtapaDoFluxo.Qa).Estado.Should().Be(EstadoEtapa.Pulada);
+            await _uow.DidNotReceive().SaveChangesAsync();
+            await _orquestrador.DidNotReceiveWithAnyArgs().AoSuperarAsync(default!, default!, default);
+        }
+
         [Fact, DisplayName("16: Fluxo superado em Entrega já encerrada também responde pipeline.fluxo-superado")]
         public async Task FluxoSuperado_EntregaEncerrada()
         {

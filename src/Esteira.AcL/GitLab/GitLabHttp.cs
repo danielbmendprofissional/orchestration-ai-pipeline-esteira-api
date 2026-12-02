@@ -409,24 +409,25 @@ namespace Esteira.AcL.GitLab
 
             var ultima = lido.Value;
             if (ultima is null || (ultima.Status == "success" && string.IsNullOrWhiteSpace(ultima.Sha)))
-                return Result<string>.Falha(SemVerde($"A {referencia} não tem nenhuma pipeline verde no GitLab; corrija a {referencia} antes de abrir a Entrega."));
+                return Result<string>.Falha(SemVerde($"A {referencia} não tem nenhuma pipeline verde no GitLab."));
             if (ultima.Status == "success")
                 return Result<string>.Sucesso(ultima.Sha!);
 
             // Mesmo código para a abertura da Entrega (entrega.main-vermelha); a mensagem diz se é só esperar, agir ou corrigir.
             return Result<string>.Falha(SemVerde(ultima.Status switch
             {
-                "running" or "pending" or "created" or "waiting_for_resource" or "preparing" or "scheduled"
-                    => $"A pipeline mais recente da {referencia} ainda está rodando; aguarde ela terminar e abra a Entrega de novo.",
+                "running" or "pending" or "created" or "waiting_for_resource" or "preparing" or "scheduled" or "canceling" or "waiting_for_callback"
+                    => $"A pipeline mais recente da {referencia} ainda está rodando; aguarde ela terminar.",
                 "manual"
-                    => $"A pipeline mais recente da {referencia} está aguardando ação manual; resolva (ou espere quem a conduz) e abra a Entrega de novo.",
-                _ => $"A pipeline mais recente da {referencia} falhou (falhou, foi cancelada ou pulada); corrija a {referencia} antes de abrir a Entrega."
+                    => $"A pipeline mais recente da {referencia} está aguardando ação manual; resolva-a ou espere quem a conduz.",
+                _ => $"A pipeline mais recente da {referencia} falhou (falhou, foi cancelada ou pulada)."
             }));
         }
 
         private sealed record UltimaPipeline(string? Sha, string? Status);
 
         private static Erro SemVerde(string mensagem) => new("gitlab.sem-pipeline-verde", mensagem, TipoErro.NotFound);
+
         public async Task<Result> CriarTagAsync(
             string grupoCaminho, long projetoId, string nome, string sha, CancellationToken cancellationToken = default)
         {

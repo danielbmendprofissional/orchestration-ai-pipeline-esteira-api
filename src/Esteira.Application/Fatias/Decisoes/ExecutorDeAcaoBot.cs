@@ -194,8 +194,16 @@ namespace Esteira.Application.Fatias.Decisoes
                 return await conclusao.FalharAsync(acao, CodigoProjetoNaoEncontrado, ct);
 
             // Retomada (crash depois de criar a pipeline): não cria outra.
-            if (acao.PipelineId is not null)
+            // E4 review r11: o qa (disparar-fluxo e reexecutar do qa; promover e a produção ficam de fora) é protegido contra o Atalho que pulou a Etapa.
+            var doQa = ambiente == AmbienteDeploy.Qa && acao.Tipo is TipoAcaoBot.DispararFluxo or TipoAcaoBot.Reexecutar;
+
+            if (acao.PipelineId is { } jaCriada)
+            {
+                // Retomada: o cancelamento da pipeline órfã não é atômico com o registro dela; refaz a checagem antes de confirmar.
+                if (doQa && acao.FluxoId is { } fluxoRetomado && entregas is not null && await entregas.QaPuladoNoBancoAsync(fluxoRetomado, ct))
+                    await conclusao.PedirCancelamentoDaPipelineAsync(acao, jaCriada, ct);
                 return await conclusao.ConfirmarAsync(acao, ct);
+            }
 
             var alvo = acao.FluxoId is { } fluxoId && entregas is not null
                 ? await entregas.ObterFluxoParaDisparoAsync(fluxoId, ct)
@@ -205,7 +213,7 @@ namespace Esteira.Application.Fatias.Decisoes
 
             // Superado antes do disparo (o cancelar-pipeline pode ter sido pedido sem PipelineId): não recria tag nem pipeline de Fluxo morto.
             // E4 review r9: Atalho pulou o qa antes da pipeline sair (nada foi criado ainda): não dispara um qa que ninguém espera.
-            if (acao.Tipo == TipoAcaoBot.DispararFluxo && ambiente == AmbienteDeploy.Qa && alvo.Fluxo.Etapa(EtapaDoFluxo.Qa).Estado == EstadoEtapa.Pulada)
+            if (doQa && alvo.Fluxo.Etapa(EtapaDoFluxo.Qa).Estado == EstadoEtapa.Pulada)
                 return await conclusao.ConfirmarAsync(acao, ct);
 
             if (alvo.Fluxo.Superado)
@@ -261,7 +269,7 @@ namespace Esteira.Application.Fatias.Decisoes
                 }
                 // Recheca logo antes de criar a pipeline (o Superado pode ter chegado durante a tag e o token, gravado por outra transação: relê do banco); o finally apaga o token.
                 // E4 review r9: o Atalho pode ter pulado o qa depois da leitura do Fluxo: relê a Etapa no banco antes de criar a pipeline do qa.
-                if (acao.Tipo == TipoAcaoBot.DispararFluxo && ambiente == AmbienteDeploy.Qa && entregas is not null && await entregas.QaPuladoNoBancoAsync(alvo.Fluxo.Id, ct))
+                if (doQa && entregas is not null && await entregas.QaPuladoNoBancoAsync(alvo.Fluxo.Id, ct))
                     return await conclusao.ConfirmarAsync(acao, ct);
 
                 if (alvo.Fluxo.Superado || (entregas is not null && await entregas.FluxoSuperadoNoBancoAsync(alvo.Fluxo.Id, ct)))
@@ -276,7 +284,7 @@ namespace Esteira.Application.Fatias.Decisoes
                 await uow.SaveChangesAsync();
 
                 // E4 review r10: o Atalho pode ter pulado o qa entre a releitura e o registro do PipelineId (ele não via pipeline para cancelar): relê e cancela a nova.
-                if (acao.Tipo == TipoAcaoBot.DispararFluxo && ambiente == AmbienteDeploy.Qa && entregas is not null && await entregas.QaPuladoNoBancoAsync(alvo.Fluxo.Id, ct))
+                if (doQa && entregas is not null && await entregas.QaPuladoNoBancoAsync(alvo.Fluxo.Id, ct))
                     await conclusao.PedirCancelamentoDaPipelineAsync(acao, pipeline.Value, ct);
             }
             finally
@@ -336,17 +344,29 @@ namespace Esteira.Application.Fatias.Decisoes
             if (alvo is null)
                 return await conclusao.FalharAsync(acao, CodigoProjetoNaoEncontrado, ct);
 
-            // O snapshot da Ação pode ter nascido antes da pipeline: relê o PipelineGitLabId atual da Etapa do Ambiente.
+            // A pipeline da Ação (a que o pedido citou) tem prioridade; a que a Etapa guarda agora (o esteira-abrir pode ter registrado outra) também é
+            // cancelada quando difere, em melhor esforço: pode já ser terminal (ex.: a pipeline velha de uma Reexecução) e o GitLab recusar.
             var daEtapa = acao.Ambiente is { } amb
                 ? alvo.Fluxo.Etapa(amb switch { AmbienteDeploy.Qa => EtapaDoFluxo.Qa, AmbienteDeploy.Hml => EtapaDoFluxo.Hml, _ => EtapaDoFluxo.Prd }).PipelineGitLabId
                 : null;
-            if ((daEtapa ?? acao.PipelineId) is { } pipelineId)
+            if (acao.PipelineId is { } daAcao)
             {
-                var cancelada = await gitlab.CancelarPipelineAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, pipelineId, ct);
+                var cancelada = await gitlab.CancelarPipelineAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, daAcao, ct);
+                if (!cancelada.IsSuccess)
+                    return await TratarErroAsync(acao, cancelada.Errors[0], ct);
+                if (daEtapa is { } outra && outra != daAcao)
+                    {
+                        var secundaria = await gitlab.CancelarPipelineAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, outra, ct);
+                        if (!secundaria.IsSuccess)
+                            log.LogWarning("Ação {Acao}: a pipeline {Pipeline} da Etapa não foi cancelada ({Codigo}); pode já ter terminado.", acao.PublicId, outra, secundaria.Errors[0].Code);
+                    }
+            }
+            else if (daEtapa is { } soDaEtapa)
+            {
+                var cancelada = await gitlab.CancelarPipelineAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, soDaEtapa, ct);
                 if (!cancelada.IsSuccess)
                     return await TratarErroAsync(acao, cancelada.Errors[0], ct);
             }
-
             // Só o Fluxo Superado perde a tag. O Atalho cancela a pipeline do qa de um Fluxo vivo: a tag é o que a produção publica.
             if (alvo.Fluxo.Superado)
             {

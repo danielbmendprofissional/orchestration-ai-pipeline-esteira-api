@@ -36,7 +36,7 @@ namespace Esteira.Application.Fatias.Decisoes
                 return;
 
             var cancelar = AcaoBotEntity.CriarDeFluxo(origem.AplicacaoId, origem.ProjetoId, fluxoId, TipoAcaoBot.CancelarPipeline, ambiente, 0,
-                origem.PedidaPorPessoaId, relogio.GetUtcNow().UtcDateTime);
+                origem.PedidaPorPessoaId, relogio.GetUtcNow().UtcDateTime, null, pipelineId);
             if (!cancelar.IsSuccess || await acoes.ObterPorChaveAsync(cancelar.Value.ChaveIdempotencia, ct) is not null)
                 return;
 

@@ -44,6 +44,7 @@ namespace Esteira.Application.Tests.Fatias
         private readonly Guid _entregaPublicId = Guid.NewGuid();
         private readonly FluxoEntity _fluxo;
         private IReadOnlyDictionary<string, string>? _variaveis;
+        private readonly FakeLogger<ExecutorDeAcaoBot> _logExecutor = new();
 
         public ExecutorDeAcaoBotReexecutarImagemE4Tests()
         {
@@ -94,7 +95,7 @@ namespace Esteira.Application.Tests.Fatias
             var conclusao = new ConclusaoDaAcaoBot(_acoes, _aplicacoes, _projetos, _gitlab, progresso, _publicador,
                 new FakeLogger<ConclusaoDaAcaoBot>(), _entregas, _uow, relogio);
             return new ExecutorDeAcaoBot(_acoes, _pessoas, _gitlab, progresso, contexto, conclusao, _uow, relogio,
-                new FakeLogger<ExecutorDeAcaoBot>(), _entregas);
+                _logExecutor, _entregas);
         }
 
         private AcaoBotEntity Reexecutar(AmbienteDeploy ambiente, string escolha)
@@ -189,6 +190,125 @@ namespace Esteira.Application.Tests.Fatias
             var cancelar = pedidas.Should().ContainSingle().Subject;
             (cancelar.Tipo, cancelar.Ambiente, cancelar.FluxoId, cancelar.PipelineId).Should().Be((TipoAcaoBot.CancelarPipeline, AmbienteDeploy.Qa, (long?)FluxoId, (long?)9001));
             await _publicador.Received(1).Publish(Arg.Is<AcaoBotPedida>(m => m.AcaoId == cancelar.PublicId && m.Tipo == "cancelar-pipeline"), Arg.Any<CancellationToken>());
+        }
+
+        private AcaoBotEntity Acao(TipoAcaoBot tipo, AmbienteDeploy ambiente, long id, string? escolha = null)
+        {
+            var acao = Definir(AcaoBotEntity.CriarDeFluxo(AppId, ProjetoId, FluxoId, tipo, ambiente, tipo == TipoAcaoBot.Reexecutar ? 1 : 0, PessoaId, Agora.AddMinutes(-9), escolha).Value, id);
+            _acoes.ObterPorPublicIdAsync(acao.PublicId, Arg.Any<CancellationToken>()).Returns(acao);
+            return acao;
+        }
+
+        private List<AcaoBotEntity> Capturar()
+        {
+            var lista = new List<AcaoBotEntity>();
+            _acoes.AdicionarAsync(Arg.Do<AcaoBotEntity>(a => lista.Add(a)), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+            return lista;
+        }
+
+        [Fact, DisplayName("E4 review r11: reexecutar do qa com a Etapa qa pulada não cria tag nem pipeline (mesma proteção do disparar-fluxo)")]
+        public async Task ReexecutarNoQaComQaPulado_NaoDispara()
+        {
+            _fluxo.Etapa(EtapaDoFluxo.Qa).Pular("Chefe", "incidente", Agora.AddMinutes(-8)).IsSuccess.Should().BeTrue();
+            var acao = Acao(TipoAcaoBot.Reexecutar, AmbienteDeploy.Qa, 6, "reconstruir-imagem");
+
+            var r = await Executor().ExecutarAsync(acao.PublicId, Ct);
+
+            r.Situacao.Should().Be(SituacaoDaExecucao.Concluida);
+            await _gitlab.DidNotReceiveWithAnyArgs().CriarTagAsync(default!, default, default!, default!, default);
+            await _gitlab.DidNotReceiveWithAnyArgs().CriarPipelinePorTriggerAsync(default!, default, default!, default!, default!, default);
+        }
+
+        [Fact, DisplayName("E4 review r11: reexecutar do qa: Atalho gravado entre a releitura e o registro do PipelineId cancela a pipeline criada; releitura antes de criar impede o disparo")]
+        public async Task ReexecutarNoQa_Corridas()
+        {
+            _entregas.QaPuladoNoBancoAsync(FluxoId, Arg.Any<CancellationToken>()).Returns(true);
+            var antes = Acao(TipoAcaoBot.Reexecutar, AmbienteDeploy.Qa, 7, "reconstruir-imagem");
+
+            (await Executor().ExecutarAsync(antes.PublicId, Ct)).Situacao.Should().Be(SituacaoDaExecucao.Concluida);
+            await _gitlab.DidNotReceiveWithAnyArgs().CriarPipelinePorTriggerAsync(default!, default, default!, default!, default!, default);
+
+            _entregas.QaPuladoNoBancoAsync(FluxoId, Arg.Any<CancellationToken>()).Returns(false, true);
+            var pedidas = Capturar();
+            var janela = Acao(TipoAcaoBot.Reexecutar, AmbienteDeploy.Qa, 8, "reconstruir-imagem");
+
+            (await Executor().ExecutarAsync(janela.PublicId, Ct)).Situacao.Should().Be(SituacaoDaExecucao.Concluida);
+
+            janela.PipelineId.Should().Be(9001);
+            pedidas.Should().ContainSingle().Which.Should().Match<AcaoBotEntity>(a => a.Tipo == TipoAcaoBot.CancelarPipeline && a.PipelineId == 9001);
+        }
+
+        [Fact, DisplayName("E4 review r11: a proteção do qa não vale para hml (reexecutar/promover): qa pulada no banco não impede o deploy do hml")]
+        public async Task ProtecaoSoDoQa()
+        {
+            _entregas.QaPuladoNoBancoAsync(FluxoId, Arg.Any<CancellationToken>()).Returns(true);
+            var acao = Acao(TipoAcaoBot.Promover, AmbienteDeploy.Hml, 9);
+
+            (await Executor().ExecutarAsync(acao.PublicId, Ct)).Situacao.Should().Be(SituacaoDaExecucao.Concluida);
+
+            acao.PipelineId.Should().Be(9001);
+        }
+
+        [Fact, DisplayName("E4 review r11: retomada (Ação do qa já com PipelineId) relê o qa pulado e pede o cancelamento, mesmo havendo um cancelar-pipeline anterior do mesmo ambiente com outra pipeline")]
+        public async Task Retomada_CancelaOrfa_ComChaveQueNaoColide()
+        {
+            _entregas.QaPuladoNoBancoAsync(FluxoId, Arg.Any<CancellationToken>()).Returns(true);
+            var pedidas = Capturar();
+            var anterior = AcaoBotEntity.CriarDeFluxo(AppId, ProjetoId, FluxoId, TipoAcaoBot.CancelarPipeline, AmbienteDeploy.Qa, 0, PessoaId, Agora.AddMinutes(-20)).Value;
+            anterior.RegistrarPipeline(5555);
+            _acoes.ObterPorChaveAsync(anterior.ChaveIdempotencia, Arg.Any<CancellationToken>()).Returns(anterior);
+            var acao = Acao(TipoAcaoBot.DispararFluxo, AmbienteDeploy.Qa, 10);
+            acao.RegistrarPipeline(9001);
+
+            (await Executor().ExecutarAsync(acao.PublicId, Ct)).Situacao.Should().Be(SituacaoDaExecucao.Concluida);
+
+            var cancelar = pedidas.Should().ContainSingle().Subject;
+            (cancelar.Tipo, cancelar.PipelineId).Should().Be((TipoAcaoBot.CancelarPipeline, (long?)9001));
+            cancelar.ChaveIdempotencia.Should().NotBe(anterior.ChaveIdempotencia);
+        }
+
+        [Fact, DisplayName("E4 review r11: retomada com o qa não pulado só confirma, sem pedir cancelamento")]
+        public async Task Retomada_SemAtalho_SoConfirma()
+        {
+            var pedidas = Capturar();
+            var acao = Acao(TipoAcaoBot.DispararFluxo, AmbienteDeploy.Qa, 11);
+            acao.RegistrarPipeline(9001);
+
+            (await Executor().ExecutarAsync(acao.PublicId, Ct)).Situacao.Should().Be(SituacaoDaExecucao.Concluida);
+
+            pedidas.Should().BeEmpty();
+        }
+
+        [Fact, DisplayName("E4 review r11: cancelar-pipeline prioriza o PipelineId da Ação e também cancela a pipeline da Etapa quando for outra (melhor esforço)")]
+        public async Task Cancelar_PriorizaAAcao_ECancelaAsDuas()
+        {
+            _fluxo.Etapa(EtapaDoFluxo.Qa).IniciarExecucao(4711, Agora.AddMinutes(-8)).IsSuccess.Should().BeTrue();
+            var acao = Acao(TipoAcaoBot.CancelarPipeline, AmbienteDeploy.Qa, 12);
+            acao.RegistrarPipeline(7001);
+            var ordem = new List<long>();
+            _gitlab.CancelarPipelineAsync(Grupo, ProjetoGitLabId, Arg.Any<long>(), Arg.Any<CancellationToken>())
+                .Returns(c => { ordem.Add(c.ArgAt<long>(2)); return Result<PipelineGitLabDto>.Sucesso(new PipelineGitLabDto(c.ArgAt<long>(2), "canceled")); });
+
+            (await Executor().ExecutarAsync(acao.PublicId, Ct)).Situacao.Should().Be(SituacaoDaExecucao.Concluida);
+
+            ordem.Should().Equal(7001, 4711);
+        }
+
+        [Fact, DisplayName("E4 review r12: a falha ao cancelar a pipeline velha da Etapa (melhor esforço) não derruba a Ação, mas vai para o log como Warning, sem texto do GitLab")]
+        public async Task Cancelar_PipelineDaEtapaTerminal_FalhaEngolidaELogada()
+        {
+            _fluxo.Etapa(EtapaDoFluxo.Qa).IniciarExecucao(4711, Agora.AddMinutes(-8)).IsSuccess.Should().BeTrue();
+            var acao = Acao(TipoAcaoBot.CancelarPipeline, AmbienteDeploy.Qa, 13);
+            acao.RegistrarPipeline(7001);
+            _gitlab.CancelarPipelineAsync(Grupo, ProjetoGitLabId, 7001, Arg.Any<CancellationToken>())
+                .Returns(Result<PipelineGitLabDto>.Sucesso(new PipelineGitLabDto(7001, "canceled")));
+            _gitlab.CancelarPipelineAsync(Grupo, ProjetoGitLabId, 4711, Arg.Any<CancellationToken>())
+                .Returns(Result<PipelineGitLabDto>.Falha(new Erro("gitlab.pipeline-terminal", "segredo-do-gitlab", TipoErro.Conflict)));
+
+            (await Executor().ExecutarAsync(acao.PublicId, Ct)).Situacao.Should().Be(SituacaoDaExecucao.Concluida);
+
+            var registro = _logExecutor.Collector.GetSnapshot().Should().ContainSingle(l => l.Level == Microsoft.Extensions.Logging.LogLevel.Warning).Subject;
+            registro.Message.Should().Contain("4711").And.Contain("gitlab.pipeline-terminal").And.NotContain("segredo-do-gitlab");
         }
     }
 }

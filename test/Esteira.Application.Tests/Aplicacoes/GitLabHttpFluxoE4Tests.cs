@@ -116,6 +116,22 @@ namespace Esteira.Application.Tests.Aplicacoes
                 r.Errors[0].Message.Should().NotContain("falhou");
         }
 
+        [Theory, DisplayName("E4 review r11: canceling e waiting_for_callback contam como rodando; a mensagem do adaptador é genérica (o \"abra a Entrega\" é do chamador)")]
+        [InlineData("canceling")]
+        [InlineData("waiting_for_callback")]
+        [InlineData("failed")]
+        [InlineData("manual")]
+        public async Task UltimoShaVerde_StatusExtrasEMensagemGenerica(string status)
+        {
+            var (gitlab, _) = Criar(_ => Json(HttpStatusCode.OK, $$"""[{"id":9,"sha":"{{Sha}}","status":"{{status}}"}]"""));
+
+            var r = await gitlab.ObterUltimoShaVerdeAsync("valuto", 10, "main", Ct);
+
+            r.Errors[0].Message.Should().NotContain("Entrega");
+            if (status.StartsWith("canceling") || status.StartsWith("waiting"))
+                r.Errors[0].Message.Should().Contain("rodando");
+        }
+
         [Theory, DisplayName("E4 review r10: success sem sha, lista vazia ou sem status é sem pipeline verde (nunca sucesso com sha vazio)")]
         [InlineData("""[{"id":9,"sha":"","status":"success"}]""")]
         [InlineData("""[{"id":9,"status":"success"}]""")]

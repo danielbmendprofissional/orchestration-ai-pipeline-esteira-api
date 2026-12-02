@@ -164,7 +164,7 @@ namespace Esteira.Application.Tests.Entregas
             var r = await Handler().Handle(Comando(_api, _front), Ct);
 
             r.Errors.Single().Code.Should().Be("entrega.main-vermelha");
-            r.Errors.Single().Message.Should().Contain("rodando");
+            r.Errors.Single().Message.Should().Contain("rodando").And.Contain("abra a Entrega");
         }
 
         [Fact, DisplayName("2: main sem pipeline verde recusa com 409 entrega.main-vermelha e não grava Entrega, Fluxo nem Ação")]

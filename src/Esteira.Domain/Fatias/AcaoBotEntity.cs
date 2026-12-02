@@ -45,14 +45,14 @@ namespace Esteira.Domain.Fatias
         private static bool EhDeFluxo(TipoAcaoBot tipo)
             => tipo is TipoAcaoBot.DispararFluxo or TipoAcaoBot.Promover or TipoAcaoBot.Reexecutar or TipoAcaoBot.CancelarPipeline;
 
-        // <aplicação>:<fluxo>:<tipo>:<ambiente>:<tentativa>.
-        public static string MontarChaveDeFluxo(long aplicacaoId, long fluxoId, TipoAcaoBot tipo, AmbienteDeploy ambiente, int tentativa)
-            => $"{aplicacaoId}:{fluxoId}:{NomeDoTipo(tipo)}:{NomeDoAmbiente(ambiente)}:{tentativa}";
+        // <aplicação>:<fluxo>:<tipo>:<ambiente>:<tentativa>[:p<pipeline>] (o cancelamento da pipeline órfã leva a pipeline para não colidir com outro cancelar-pipeline do ambiente).
+        public static string MontarChaveDeFluxo(long aplicacaoId, long fluxoId, TipoAcaoBot tipo, AmbienteDeploy ambiente, int tentativa, long? pipelineId = null)
+            => $"{aplicacaoId}:{fluxoId}:{NomeDoTipo(tipo)}:{NomeDoAmbiente(ambiente)}:{tentativa}{(pipelineId is null ? string.Empty : $":p{pipelineId}")}";
 
         // Ação do Fluxo (E4): outbox da orquestração, sem Fatia nem MR. Tipo de MR aqui é erro de programação.
         public static Result<AcaoBotEntity> CriarDeFluxo(
             long aplicacaoId, long projetoId, long fluxoId, TipoAcaoBot tipo, AmbienteDeploy ambiente, int tentativa,
-            long pedidaPorPessoaId, DateTime pedidaEm, string? comentario = null)
+            long pedidaPorPessoaId, DateTime pedidaEm, string? comentario = null, long? pipelineNaChave = null)
         {
             Guard.AgainstInvalidEnum<TipoAcaoBot>(tipo, nameof(tipo));
             Guard.AgainstInvalidEnum<AmbienteDeploy>(ambiente, nameof(ambiente));
@@ -68,7 +68,7 @@ namespace Esteira.Domain.Fatias
                 MrIid = 0,
                 Tipo = tipo,
                 Estado = EstadoAcaoBot.Pedida,
-                ChaveIdempotencia = MontarChaveDeFluxo(aplicacaoId, fluxoId, tipo, ambiente, tentativa),
+                ChaveIdempotencia = MontarChaveDeFluxo(aplicacaoId, fluxoId, tipo, ambiente, tentativa, pipelineNaChave),
                 PedidaPorPessoaId = pedidaPorPessoaId,
                 Comentario = comentario,
                 PedidaEm = pedidaEm,

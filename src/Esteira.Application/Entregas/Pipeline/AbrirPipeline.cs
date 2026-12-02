@@ -80,6 +80,7 @@ namespace Esteira.Application.Entregas.Pipeline
         private static readonly Erro AtalhoObrigatorio = new("pipeline.atalho-obrigatorio", "O Atalho exige atalho_por e atalho_motivo.", TipoErro.Failure);
         private static readonly Erro EtapaAnteriorBloqueada = new("pipeline.etapa-anterior-bloqueada", "Uma Etapa anterior do Fluxo está bloqueada; corrija e reexecute antes de promover.", TipoErro.Conflict);
         private static readonly Erro FluxoSuperado = new("pipeline.fluxo-superado", "O Fluxo foi Superado por outro mais novo.", TipoErro.Conflict);
+        private static readonly Erro EtapaPulada = new("pipeline.etapa-pulada", "A Etapa qa deste Fluxo foi pulada pelo Atalho; a pipeline do qa não deve rodar.", TipoErro.Conflict);
         private const int TentativasDeReserva = 3;
         private static readonly Erro ConflitoDeGravacao = new("pipeline.conflito-de-gravacao", "Outra gravação concorrente no mesmo Fluxo; tente de novo.", TipoErro.Conflict);
         private static readonly Erro CorpoInvalido = new("pipeline.corpo-invalido", "O corpo da requisição é inválido.", TipoErro.Failure);
@@ -105,6 +106,9 @@ namespace Esteira.Application.Entregas.Pipeline
             // E4: Fluxo Superado (a Entrega pode já ter encerrado por isso) recusa com o motivo certo, antes de qualquer gravação.
             if (fluxo.Superado)
                 return FluxoSuperado;
+            // E4 review r11 (fail-closed): o Atalho pulou o qa; a pipeline que ainda chegou aqui não registra Artefato, Deploy nem muda Etapa.
+            if (orquestrador?.Ativo == true && fluxoProcesso && ambiente == AmbienteDeploy.Qa && fluxo.Etapa(EtapaDoFluxo.Qa).Estado == EstadoEtapa.Pulada)
+                return EtapaPulada;
             if (entrega.Situacao != SituacaoEntrega.Aberta)
                 return SemEntrega;
 

@@ -114,7 +114,7 @@ namespace Esteira.Application.Entregas.Commands.Abrir
                     var verde = await gitlab.ObterUltimoShaVerdeAsync(aplicacao.GrupoGitLabCaminho, projeto.ProjetoGitLabId, RefPrincipal, cancellationToken);
                     if (!verde.IsSuccess)
                         return verde.Errors[0].Code == CodigoSemVerde
-                            ? Result<Guid>.Falha(new Erro("entrega.main-vermelha", verde.Errors[0].Message, TipoErro.Conflict))
+                            ? Result<Guid>.Falha(new Erro("entrega.main-vermelha", $"{verde.Errors[0].Message} Resolva isso e abra a Entrega de novo.", TipoErro.Conflict))
                             : Result<Guid>.Falha(verde.Errors.ToArray());
 
                     var registrado = fluxo.RegistrarSha(verde.Value);
