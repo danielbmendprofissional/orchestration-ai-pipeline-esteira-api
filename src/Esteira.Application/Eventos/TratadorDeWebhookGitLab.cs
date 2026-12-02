@@ -41,12 +41,17 @@ namespace Esteira.Application.Eventos
         IEntregaRepositorio? entregas = null,
         IUnitOfWork? unitOfWork = null,
         IOpcoesDaEntrega? opcoes = null,
-        TimeProvider? relogio = null) : ITratadorDeWebhookGitLab
+        TimeProvider? relogio = null,
+        Esteira.Application.Entregas.Orquestracao.IOrquestradorDoFluxo? orquestrador = null,
+        IDeployRepositorio? deploys = null,
+        IConsultasDaOrquestracao? consultas = null,
+        IOcupacaoAmbienteRepositorio? ocupacoes = null) : ITratadorDeWebhookGitLab
     {
         public const string EventoPipeline = "Pipeline Hook";
         public const string EventoMergeRequest = "Merge Request Hook";
 
         private const string CodigoPipelineFalhou = "preview.pipeline-falhou";
+        private const string CodigoReexecucaoFalhou = "reexecucao.pipeline-falhou";
 
         private static readonly Erro CorpoInvalido = new(
             "webhook.corpo-invalido", "O corpo do webhook não é um evento válido do GitLab.", TipoErro.Validation);
@@ -92,14 +97,72 @@ namespace Esteira.Application.Eventos
 
             // Conclui antes de publicar: quando o front recebe o evento, a Ação já está gravada.
             await ConcluirAcaoAsync(projeto, pipelineId, status, ct);
+            await SoltarReexecucaoAsync(projeto, pipelineId, status, ct);
 
             await eventos.PublicarAsync(new PipelineAtualizada(
                 projeto.AplicacaoPublicId, projeto.ProjetoPublicId, pipelineId, status,
                 Texto(atributos, "ref") ?? string.Empty, Texto(atributos, "sha") ?? string.Empty), ct);
 
-            await AplicarNaEtapaAsync(projeto, pipelineId, status, Texto(atributos, "finished_at"), ct);
+            // Pipeline filha (um Destino): atualiza só o Deploy; o estado da Etapa vem da pipeline mãe, que espera a filha.
+            // Sem E4 ou sem Deploy do Destino, a pipeline segue o caminho da E1b: se é a da Etapa, atualiza a Etapa.
+            var tratadaNoDeploy = OrigemDaFilha(raiz) is { } mae && await AplicarNoDeployAsync(projeto, mae, pipelineId, status, atributos, ct);
+            if (!tratadaNoDeploy)
+                await AplicarNaEtapaAsync(projeto, pipelineId, status, Texto(atributos, "finished_at"), ct);
 
             return Result.Sucesso();
+        }
+
+        // `source_pipeline.pipeline_id` do Pipeline Hook de uma pipeline filha: o id da pipeline mãe.
+        private static long? OrigemDaFilha(JsonElement raiz)
+            => raiz.TryGetProperty("source_pipeline", out var origem) && origem.ValueKind == JsonValueKind.Object
+                && origem.TryGetProperty("pipeline_id", out var id) && id.TryGetInt64(out var mae) ? mae : null;
+
+        // E4 (critério 17): casa a pipeline mãe com a Etapa e o Destino (variável DESTINO da filha) com a linha de Deploy. Nada aqui devolve
+        // erro ao webhook. Devolve true quando a pipeline era de um Destino com Deploy (tratada aqui); false (E4 desligada, sem DESTINO ou sem linha) deixa a Etapa tratar.
+        private async Task<bool> AplicarNoDeployAsync(ProjetoDoWebhook projeto, long maeId, long filhaId, string status, JsonElement atributos, CancellationToken ct)
+        {
+            if (orquestrador?.Ativo != true || deploys is null || entregas is null || unitOfWork is null)
+                return false;
+
+            try
+            {
+                var destino = VariavelDaPipeline(atributos, "DESTINO");
+                var achada = destino is null ? null : await entregas.ObterEtapaPorPipelineAsync(projeto.ProjetoId, maeId, ct);
+                var deploy = achada is null ? null : await deploys.ObterAsync(achada.Etapa.Id, destino!, ct);
+                if (achada is null || deploy is null)
+                    return false;
+
+                var eventoEm = LerData(Texto(atributos, "finished_at")) ?? (relogio ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+                var antes = (deploy.Estado, deploy.PipelineGitLabId);
+                var aplicado = deploy.AplicarStatusDaPipeline(status, filhaId, eventoEm);
+                if (!aplicado.IsSuccess || (deploy.Estado, deploy.PipelineGitLabId) == antes)
+                    return true;
+
+                await unitOfWork.SaveChangesAsync();
+                await eventos.PublicarAsync(new EntregaAtualizada(projeto.AplicacaoPublicId, achada.EntregaPublicId, achada.FluxoPublicId,
+                    EnumKebab.Texto(achada.Etapa.Etapa), EnumKebab.Texto(achada.Etapa.Estado)), ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogWarning(ex, "Pipeline {Pipeline}: falha ao aplicar o status ao Deploy; webhook segue sem erro.", filhaId);
+            }
+
+            return true;
+        }
+
+        // Valor da variável da pipeline em `object_attributes.variables` ([{ key, value }]); nulo se ausente.
+        private static string? VariavelDaPipeline(JsonElement atributos, string chave)
+        {
+            if (!atributos.TryGetProperty("variables", out var variaveis) || variaveis.ValueKind != JsonValueKind.Array)
+                return null;
+
+            foreach (var v in variaveis.EnumerateArray())
+            {
+                if (Texto(v, "key") == chave)
+                    return Texto(v, "value");
+            }
+
+            return null;
         }
 
         // E1b: a Etapa só é exibição, então nada aqui devolve erro ao webhook (no-op com log, sem corpo). Casa por id da
@@ -118,7 +181,8 @@ namespace Esteira.Application.Eventos
                 var etapa = achada.Etapa;
                 var eventoEm = LerData(finishedAt) ?? (relogio ?? TimeProvider.System).GetUtcNow().UtcDateTime;
 
-                for (var tentativa = 0; tentativa < 2; tentativa++)
+                var liberou = false;
+                for (var tentativa = 0; tentativa < 3; tentativa++)
                 {
                     // Depois do conflito o vencedor pode ter guardado outra pipeline na Etapa (novo esteira-abrir): esta não é mais dela.
                     if (etapa.PipelineGitLabId != pipelineId)
@@ -135,15 +199,85 @@ namespace Esteira.Application.Eventos
                     if ((etapa.Estado, etapa.CodigoFalha) == antes)
                         return;
 
+                    // E4 (critério 10): a prd concluida solta a ocupação da produção (e promove a fila), na mesma gravação da Etapa.
+                    // falhou/bloqueada mantêm a ocupação.
+                    var emTransacao = false;
+                    if (!liberou && tentativa < 2 && orquestrador?.Ativo == true && consultas is not null && etapa.Etapa == EtapaDoFluxo.Prd && etapa.Estado == EstadoEtapa.Concluido)
+                    {
+                        var pessoaId = await consultas.ObterAbertaPorDoFluxoAsync(etapa.FluxoId, ct);
+                        // Só quem ocupa solta: se a produção é de outro Fluxo (ou de ninguém), esta Etapa concluída não mexe na ocupação.
+                        var ocupante = ocupacoes is null ? null : await ocupacoes.ObterAsync(projeto.ProjetoId, AmbienteDeploy.Producao, ct);
+                        if (pessoaId is { } pessoa && (ocupacoes is null || ocupante?.FluxoId == etapa.FluxoId))
+                        {
+                            // Corrida: tenta liberar de novo (até 2 vezes; na última rodada só o status), senão a produção ficaria ocupada pelo Fluxo concluído.
+                            // O orquestrador descarrega gravações parciais (liberação, fila) antes de reservar: só valem numa transação.
+                            // Perdeu a corrida (token/unicidade) ou recusou: desfaz tudo e o webhook segue sem erro (só log).
+                            await unitOfWork.BeginTransactionAsync();
+                            emTransacao = true;
+                            try
+                            {
+                                var liberada = await orquestrador.AoLiberarAsync(
+                                    new Esteira.Application.Entregas.Orquestracao.ContextoDaOrquestracao(projeto.AplicacaoId, pessoa, OrigemAuditoria.Pipeline), projeto.ProjetoId, AmbienteDeploy.Producao, ct);
+                                if (!liberada.IsSuccess)
+                                {
+                                    log.LogWarning("Pipeline {Pipeline}: não liberou a produção ({Codigo}).", pipelineId, liberada.Errors.FirstOrDefault()?.Code);
+                                    liberou = true; // recusa definitiva (não é o ocupante, regra): repetir dá o mesmo; grava só o status
+                                    await unitOfWork.RollbackAsync();
+                                    unitOfWork.DescartarRastreamento();
+                                    achada = await entregas.ObterEtapaPorPipelineAsync(projeto.ProjetoId, pipelineId, ct);
+                                    if (achada is null)
+                                        return;
+                                    etapa = achada.Etapa;
+                                    continue;
+                                }
+                            }
+                            catch (Exception ex) when (ex is ConcorrenciaOtimistaException or ViolacaoDeUnicidadeException)
+                            {
+                                log.LogWarning("Pipeline {Pipeline}: corrida ao liberar a produção ({Tipo}); nada foi gravado.", pipelineId, ex.GetType().Name);
+                                await unitOfWork.RollbackAsync();
+                                unitOfWork.DescartarRastreamento();
+                                achada = await entregas.ObterEtapaPorPipelineAsync(projeto.ProjetoId, pipelineId, ct);
+                                if (achada is null)
+                                    return;
+                                etapa = achada.Etapa;
+                                continue;
+                            }
+                            catch
+                            {
+                                await unitOfWork.RollbackAsync();
+                                throw;
+                            }
+                        }
+                    }
+
                     try
                     {
                         await unitOfWork.SaveChangesAsync();
+                        if (emTransacao)
+                            await unitOfWork.CommitAsync();
+                    }
+                    catch (Exception ex) when (emTransacao && (ex is ConcorrenciaOtimistaException or ViolacaoDeUnicidadeException))
+                    {
+                        // Perdeu a corrida ao gravar a liberação: desfaz, descarta o rastreamento (liberação/fila desfeitas), relê a Etapa e grava só o status (o resultado não se perde).
+                        log.LogWarning("Pipeline {Pipeline}: corrida ao gravar a liberação da produção ({Tipo}); grava só o status da Etapa.", pipelineId, ex.GetType().Name);
+                        await unitOfWork.RollbackAsync();
+                        unitOfWork.DescartarRastreamento();
+                        achada = await entregas.ObterEtapaPorPipelineAsync(projeto.ProjetoId, pipelineId, ct);
+                        if (achada is null)
+                            return;
+                        etapa = achada.Etapa;
+                        continue;
+                    }
+                    catch when (emTransacao)
+                    {
+                        await unitOfWork.RollbackAsync();
+                        throw;
                     }
                     catch (ConcorrenciaOtimistaException)
                     {
                         // Outra gravação (esteira-abrir ou outro webhook) levou a Etapa: relê o vencedor e decide de novo.
                         await entregas.RecarregarAsync(etapa, ct);
-                        if (tentativa == 1)
+                        if (tentativa == 2)
                             log.LogInformation("Pipeline {Pipeline}: conflito repetido na Etapa; o estado do vencedor prevalece.", pipelineId);
                         continue;
                     }
@@ -196,6 +330,30 @@ namespace Esteira.Application.Eventos
             catch (ConcorrenciaOtimistaException)
             {
                 log.LogInformation("Ação {Acao}: já concluída por outro caminho; webhook ignorado.", acao.PublicId);
+            }
+        }
+
+        // E4 (review): a pipeline criada por uma Reexecução que termina failed/canceled antes de o esteira-abrir levá-la à Etapa nunca atualizará a
+        // Etapa (que ainda guarda a pipeline antiga); a Ação `reexecutar` Confirmada vira Falhou e a Etapa pode ser reexecutada de novo.
+        // Nada aqui devolve erro ao webhook; o prazo da trava no orquestrador cobre a falha desta gravação.
+        private async Task SoltarReexecucaoAsync(ProjetoDoWebhook projeto, long pipelineId, string status, CancellationToken ct)
+        {
+            var ruim = string.Equals(status, "failed", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(status, "canceled", StringComparison.OrdinalIgnoreCase);
+            if (!ruim || orquestrador?.Ativo != true || unitOfWork is null)
+                return;
+
+            try
+            {
+                var acao = await acoes.ObterReexecucaoConfirmadaPorPipelineAsync(projeto.ProjetoId, pipelineId, ct);
+                if (acao is null || !acao.SoltarReexecucao(CodigoReexecucaoFalhou, (relogio ?? TimeProvider.System).GetUtcNow().UtcDateTime).IsSuccess)
+                    return;
+
+                await unitOfWork.SaveChangesAsync();
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogWarning(ex, "Pipeline {Pipeline}: falha ao soltar a trava da Reexecução; webhook segue sem erro.", pipelineId);
             }
         }
 

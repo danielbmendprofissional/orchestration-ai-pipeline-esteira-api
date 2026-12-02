@@ -4,6 +4,8 @@ using Esteira.Application.Interfaces.Fatias;
 using Esteira.Application.Interfaces.Integracoes;
 using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Common.Resultados;
+using Esteira.Application.Interfaces.UnitOfWork;
+using Esteira.Domain.Entregas;
 using Esteira.Domain.Fatias;
 using MassTransit;
 using Microsoft.Extensions.Logging;
@@ -19,9 +21,40 @@ namespace Esteira.Application.Fatias.Decisoes
         IGitLab gitlab,
         RegistrarProgressoDaAcao progresso,
         IPublishEndpoint publicador,
-        ILogger<ConclusaoDaAcaoBot> log)
+        ILogger<ConclusaoDaAcaoBot> log,
+        IEntregaRepositorio? entregas = null,
+        IUnitOfWork? uow = null,
+        TimeProvider? relogio = null)
     {
         private const string RefPrincipal = "main";
+
+        // E4 review r10: a pipeline que o executor acabou de criar não deve rodar (o Atalho pulou o qa na janela): grava a Ação `cancelar-pipeline`
+        // dela (outbox, mesmo SaveChanges do UnitOfWork). Idempotente pela chave: já pedida, não repete.
+        public async Task PedirCancelamentoDaPipelineAsync(AcaoBotEntity origem, long pipelineId, CancellationToken ct = default)
+        {
+            if (origem.FluxoId is not { } fluxoId || origem.Ambiente is not { } ambiente || uow is null || relogio is null)
+                return;
+
+            var cancelar = AcaoBotEntity.CriarDeFluxo(origem.AplicacaoId, origem.ProjetoId, fluxoId, TipoAcaoBot.CancelarPipeline, ambiente, 0,
+                origem.PedidaPorPessoaId, relogio.GetUtcNow().UtcDateTime, null, pipelineId);
+            if (!cancelar.IsSuccess || await acoes.ObterPorChaveAsync(cancelar.Value.ChaveIdempotencia, ct) is not null)
+                return;
+
+            cancelar.Value.RegistrarPipeline(pipelineId);
+            await acoes.AdicionarAsync(cancelar.Value, ct);
+            await publicador.Publish(
+                new AcaoBotPedida(cancelar.Value.PublicId, EnumKebab.Texto(TipoAcaoBot.CancelarPipeline), string.Empty, cancelar.Value.ChaveIdempotencia), ct);
+            try
+            {
+                await uow.SaveChangesAsync();
+            }
+            catch (ViolacaoDeUnicidadeException)
+            {
+                // Outra execução pediu o mesmo cancelamento (mesma chave) entre a checagem e a gravação: já está pedido. O órfão nunca bloqueia a confirmação.
+                // Solta só o que ia ser inserido (a Ação de cancelamento e a mensagem de outbox dela): a Ação e o Fluxo que o executor segura ficam rastreados.
+                uow.Descartar(cancelar.Value);
+            }
+        }
 
         public async Task<ResultadoDaExecucao> ConfirmarAsync(Guid acaoPublicId, CancellationToken ct = default)
         {
@@ -36,7 +69,10 @@ namespace Esteira.Application.Fatias.Decisoes
         {
             // Republica a mensagem dos dependentes ainda pedidos ANTES de salvar: o outbox do MassTransit grava no
             // mesmo SaveChanges do RegistrarProgressoDaAcao, então a retomada da Ação do front é atômica com a confirmação.
-            var daFatia = await acoes.ListarDaFatiaAsync(acao.AplicacaoId, acao.FatiaCodigo, ct);
+            // Ação do Fluxo (E4) não tem Fatia nem dependentes.
+            IReadOnlyList<AcaoBotEntity> daFatia = acao.FatiaCodigo is null
+                ? []
+                : await acoes.ListarDaFatiaAsync(acao.AplicacaoId, acao.FatiaCodigo, ct);
             foreach (var dependente in daFatia.Where(a => a.DependeDeAcaoId == acao.Id && a.Estado == EstadoAcaoBot.Pedida))
                 await publicador.Publish(
                     new AcaoBotPedida(dependente.PublicId, EnumKebab.Texto(dependente.Tipo), dependente.FatiaCodigo, dependente.ChaveIdempotencia),
@@ -67,11 +103,40 @@ namespace Esteira.Application.Fatias.Decisoes
 
         public async Task<ResultadoDaExecucao> FalharAsync(AcaoBotEntity acao, string codigo, CancellationToken ct = default, OrigemAuditoria origem = OrigemAuditoria.Bot)
         {
+            // E4: a Etapa vai a `falhou` na memória ANTES de registrar a Ação, para o SaveChanges único do RegistrarProgressoDaAcao
+            // gravar os dois juntos (Ação Falhou + Etapa falhou, atômico).
+            if (acao.Tipo is TipoAcaoBot.DispararFluxo or TipoAcaoBot.Promover or TipoAcaoBot.Reexecutar)
+                await MarcarEtapaFalhouAsync(acao, ct);
+
             var falha = await progresso.RegistrarAsync(acao.PublicId, EstadoAcaoBot.Falhou, codigo, ct, origem);
             if (!falha.IsSuccess)
                 log.LogWarning("Ação {Acao}: não foi possível registrar a falha ({Codigo}).", acao.PublicId, falha.Errors[0].Code);
 
             return ResultadoDaExecucao.Falhou(codigo);
+        }
+
+        // E4: disparar-fluxo falhou (definitivo ou tentativas esgotadas): a Etapa do Ambiente vai a `falhou` com acao-bot.falhou
+        // (inclusive a prd já confirmada). A ocupação não é tocada (falhou mantém). Só muda a entidade rastreada; quem grava é o
+        // SaveChanges da Ação. Perder a corrida da Etapa (token) sobe ConcorrenciaOtimistaException e o consumer reentrega.
+        private async Task MarcarEtapaFalhouAsync(AcaoBotEntity acao, CancellationToken ct)
+        {
+            if (acao.FluxoId is not { } fluxoId || acao.Ambiente is not { } ambiente || entregas is null)
+                return;
+
+            var alvo = await entregas.ObterFluxoParaDisparoAsync(fluxoId, ct);
+            if (alvo is null)
+                return;
+
+            var etapa = alvo.Fluxo.Etapa(ambiente switch
+            {
+                AmbienteDeploy.Qa => EtapaDoFluxo.Qa,
+                AmbienteDeploy.Hml => EtapaDoFluxo.Hml,
+                _ => EtapaDoFluxo.Prd
+            });
+
+            var marcada = etapa.FalharNoDisparo((relogio ?? TimeProvider.System).GetUtcNow().UtcDateTime);
+            if (!marcada.IsSuccess)
+                log.LogInformation("Ação {Acao}: a Etapa já não aceita falha de disparo ({Codigo}).", acao.PublicId, marcada.Errors[0].Code);
         }
 
         // Para cada Projeto Angular da Fatia que teve `abrir-review` (qualquer estado), dispara o `preview-destroy` na

@@ -1,3 +1,4 @@
+using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Common.Base;
 using Esteira.Domain.Common.Resultados;
 using Esteira.Domain.Common.Validations;
@@ -5,7 +6,8 @@ using Esteira.Domain.Common.Validations;
 namespace Esteira.Domain.Fatias
 {
     // Persistidos como texto em kebab-case (abrir-review, aprovar, reprovar / pedida, executando...).
-    public enum TipoAcaoBot { AbrirReview, Aprovar, Reprovar, Reabrir }
+    // E4: DispararFluxo, Promover, Reexecutar e CancelarPipeline são Ações do Fluxo (sem Fatia nem MR); ComentarAtalho posta na MR da Fatia.
+    public enum TipoAcaoBot { AbrirReview, Aprovar, Reprovar, Reabrir, DispararFluxo, Promover, Reexecutar, CancelarPipeline, ComentarAtalho }
 
     public enum EstadoAcaoBot { Pedida, Executando, Confirmada, Falhou, Cancelada }
 
@@ -18,6 +20,7 @@ namespace Esteira.Domain.Fatias
         private AcaoBotEntity() { }
 
         public long AplicacaoId { get; private set; }
+        // Nulo no banco e em runtime nas Ações do Fluxo (E4). Declarado não-nulo para não propagar aviso aos consumidores de MR (Fatias); E4.2+ trata Ação de Fluxo antes de ler.
         public string FatiaCodigo { get; private set; } = default!;
         public long ProjetoId { get; private set; }
         public long MrIid { get; private set; }
@@ -35,6 +38,47 @@ namespace Esteira.Domain.Fatias
         public long? PipelineId { get; private set; }
         // P2b: a Ação falhada que esta repete (Reexecutar). Nula nas Ações normais.
         public long? ReexecucaoDeAcaoId { get; private set; }
+        // E4: Ações do Fluxo guardam o Fluxo e o Ambiente alvo (nulos nas de MR). FatiaCodigo é nulo nelas e MrIid fica 0.
+        public long? FluxoId { get; private set; }
+        public AmbienteDeploy? Ambiente { get; private set; }
+
+        private static bool EhDeFluxo(TipoAcaoBot tipo)
+            => tipo is TipoAcaoBot.DispararFluxo or TipoAcaoBot.Promover or TipoAcaoBot.Reexecutar or TipoAcaoBot.CancelarPipeline;
+
+        // <aplicação>:<fluxo>:<tipo>:<ambiente>:<tentativa>[:p<pipeline>] (o cancelamento da pipeline órfã leva a pipeline para não colidir com outro cancelar-pipeline do ambiente).
+        public static string MontarChaveDeFluxo(long aplicacaoId, long fluxoId, TipoAcaoBot tipo, AmbienteDeploy ambiente, int tentativa, long? pipelineId = null)
+            => $"{aplicacaoId}:{fluxoId}:{NomeDoTipo(tipo)}:{NomeDoAmbiente(ambiente)}:{tentativa}{(pipelineId is null ? string.Empty : $":p{pipelineId}")}";
+
+        // Ação do Fluxo (E4): outbox da orquestração, sem Fatia nem MR. Tipo de MR aqui é erro de programação.
+        public static Result<AcaoBotEntity> CriarDeFluxo(
+            long aplicacaoId, long projetoId, long fluxoId, TipoAcaoBot tipo, AmbienteDeploy ambiente, int tentativa,
+            long pedidaPorPessoaId, DateTime pedidaEm, string? comentario = null, long? pipelineNaChave = null)
+        {
+            Guard.AgainstInvalidEnum<TipoAcaoBot>(tipo, nameof(tipo));
+            Guard.AgainstInvalidEnum<AmbienteDeploy>(ambiente, nameof(ambiente));
+            if (!EhDeFluxo(tipo))
+                throw new ArgumentException("O tipo não é de uma Ação do Fluxo.", nameof(tipo));
+
+            return Result<AcaoBotEntity>.Sucesso(new AcaoBotEntity
+            {
+                AplicacaoId = aplicacaoId,
+                ProjetoId = projetoId,
+                FluxoId = fluxoId,
+                Ambiente = ambiente,
+                MrIid = 0,
+                Tipo = tipo,
+                Estado = EstadoAcaoBot.Pedida,
+                ChaveIdempotencia = MontarChaveDeFluxo(aplicacaoId, fluxoId, tipo, ambiente, tentativa, pipelineNaChave),
+                PedidaPorPessoaId = pedidaPorPessoaId,
+                Comentario = comentario,
+                PedidaEm = pedidaEm,
+                AtualizadaEm = pedidaEm
+            });
+        }
+
+        // E4.8: no `reexecutar`, o Comentario guarda a escolha da imagem (o executor não decide sozinho: depende de quem pediu e da chave do qa).
+        public const string ReaproveitarImagem = "reaproveitar-imagem";
+        public const string ReconstruirImagem = "reconstruir-imagem";
 
         public static string MontarChave(long aplicacaoId, string fatiaCodigo, TipoAcaoBot tipo, long projetoId, long mrIid, int tentativa)
             => $"{aplicacaoId}:{fatiaCodigo}:{NomeDoTipo(tipo)}:{projetoId}:{mrIid}:{tentativa}";
@@ -46,8 +90,10 @@ namespace Esteira.Domain.Fatias
         {
             Guard.AgainstNullOrWhiteSpace(fatiaCodigo, nameof(fatiaCodigo));
             Guard.AgainstInvalidEnum<TipoAcaoBot>(tipo, nameof(tipo));
+            if (EhDeFluxo(tipo))
+                throw new ArgumentException("Ação do Fluxo se cria por CriarDeFluxo.", nameof(tipo));
 
-            var invalido = tipo == TipoAcaoBot.Reprovar
+            var invalido = tipo is TipoAcaoBot.Reprovar or TipoAcaoBot.ComentarAtalho
                 ? string.IsNullOrWhiteSpace(comentario) || comentario.Length > ComentarioMaximo
                 : comentario is not null;
             if (invalido)
@@ -86,6 +132,12 @@ namespace Esteira.Domain.Fatias
         public Result Confirmar(DateTime quando) => Transitar(EstadoAcaoBot.Executando, EstadoAcaoBot.Confirmada, quando, null);
 
         public Result Falhar(string? codigoErro, DateTime quando) => Transitar(EstadoAcaoBot.Executando, EstadoAcaoBot.Falhou, quando, codigoErro);
+
+        // E4 review: a pipeline da Reexecução terminou ruim antes de chegar à Etapa; a Ação deixa de contar como "em curso".
+        public Result SoltarReexecucao(string codigoErro, DateTime quando)
+            => Tipo == TipoAcaoBot.Reexecutar
+                ? Transitar(EstadoAcaoBot.Confirmada, EstadoAcaoBot.Falhou, quando, codigoErro)
+                : Result.Falha(new Erro("acao-bot.transicao-invalida", $"A ação {Tipo} não é uma reexecução.", TipoErro.Conflict));
 
         public Result Cancelar(DateTime quando) => Transitar(EstadoAcaoBot.Pedida, EstadoAcaoBot.Cancelada, quando, null);
 
@@ -128,7 +180,20 @@ namespace Esteira.Domain.Fatias
             TipoAcaoBot.Aprovar => "aprovar",
             TipoAcaoBot.Reprovar => "reprovar",
             TipoAcaoBot.Reabrir => "reabrir",
+            TipoAcaoBot.DispararFluxo => "disparar-fluxo",
+            TipoAcaoBot.Promover => "promover",
+            TipoAcaoBot.Reexecutar => "reexecutar",
+            TipoAcaoBot.CancelarPipeline => "cancelar-pipeline",
+            TipoAcaoBot.ComentarAtalho => "comentar-atalho",
             _ => throw new ArgumentOutOfRangeException(nameof(tipo))
+        };
+
+        private static string NomeDoAmbiente(AmbienteDeploy ambiente) => ambiente switch
+        {
+            AmbienteDeploy.Qa => "qa",
+            AmbienteDeploy.Hml => "hml",
+            AmbienteDeploy.Producao => "producao",
+            _ => throw new ArgumentOutOfRangeException(nameof(ambiente))
         };
     }
 }

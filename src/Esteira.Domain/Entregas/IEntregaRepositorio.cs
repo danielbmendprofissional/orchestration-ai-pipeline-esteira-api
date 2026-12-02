@@ -14,13 +14,28 @@ namespace Esteira.Domain.Entregas
         // O SHA hoje gravado no banco para o Fluxo (sem tracking): usado após conflito de concorrência, para saber o que o vencedor gravou.
         Task<string?> ObterShaGravadoDoFluxoAsync(long fluxoId, CancellationToken cancellationToken = default);
 
+        // Se o Fluxo já está Superado no banco (sem tracking): o entity em memória não vê o Superado que outra transação gravou.
+        Task<bool> FluxoSuperadoNoBancoAsync(long fluxoId, CancellationToken cancellationToken = default);
+
+        // E4 review r9: a Etapa qa do Fluxo está `pulada` no banco agora (o Atalho pode ter gravado depois de o Fluxo ser lido). Sem tracking.
+        Task<bool> QaPuladoNoBancoAsync(long fluxoId, CancellationToken cancellationToken = default);
+
         // Webhook (E1b): a Etapa (tracking) que guardou esta pipeline, só entre os Fluxos do Projeto. Nunca por SHA nem ref.
         Task<EtapaDaPipeline?> ObterEtapaPorPipelineAsync(long projetoId, long pipelineGitLabId, CancellationToken cancellationToken = default);
 
         // Relê a Etapa do banco (após conflito de concorrência): o estado do vencedor substitui o valor local.
         Task RecarregarAsync(EtapaFluxoEntity etapa, CancellationToken cancellationToken = default);
+
+        // E4: marca a linha da Entrega como escrita (a versão dela muda no commit). Quem decide encerrá-la a partir do estado dos Fluxos
+        // toca a Entrega, para que duas transações que superam Fluxos diferentes dela conflitem em vez de nenhuma ver o outro Superado.
+        void Tocar(EntregaEntity entrega);
+
+        // E4.2: o Fluxo pelo Id (tracking, com Etapas e Fatias) e o PublicId da Entrega dele, para o consumer do `disparar-fluxo`.
+        Task<FluxoParaDisparo?> ObterFluxoParaDisparoAsync(long fluxoId, CancellationToken cancellationToken = default);
     }
 
     // A Etapa achada pela pipeline e os identificadores públicos do Fluxo e da Entrega, para o evento.
     public sealed record EtapaDaPipeline(EtapaFluxoEntity Etapa, Guid FluxoPublicId, Guid EntregaPublicId);
+
+    public sealed record FluxoParaDisparo(FluxoEntity Fluxo, Guid EntregaPublicId);
 }

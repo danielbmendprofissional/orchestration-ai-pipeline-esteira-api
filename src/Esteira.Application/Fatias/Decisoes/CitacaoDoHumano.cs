@@ -23,6 +23,10 @@ namespace Esteira.Application.Fatias.Decisoes
             return corpo.ToString();
         }
 
+        // Só o texto, cada linha citada com "> " (o nome do humano já está no próprio texto, ex.: o comentário do Atalho).
+        public static string CitarTexto(string texto)
+            => string.Join('\n', SemQuebrasDeTexto(texto).Select(linha => "> " + linha));
+
         private static string SemQuebras(string? valor)
             => (valor ?? string.Empty)
                 .Replace("\r\n", " ")

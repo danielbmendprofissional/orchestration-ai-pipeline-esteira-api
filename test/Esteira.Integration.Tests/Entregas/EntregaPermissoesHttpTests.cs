@@ -128,7 +128,7 @@ namespace Esteira.Integration.Tests.Entregas
                 ["decididaPor", "decididaEm", "motivoDaDecisao", "autoaprovacao", "confirmadaEm"]);
             schemas["FluxoDaEntregaDto"]!["properties"]!.AsObject().Select(p => p.Key).Should().Contain("permissoes");
             schemas["PermissoesDoFluxoDto"]!["properties"]!.AsObject().Select(p => p.Key)
-                .Should().BeEquivalentTo(["podeAprovar", "podeReprovar", "podeConfirmarProducao", "podeUsarAtalho", "seraAutoaprovacao"]);
+                .Should().BeEquivalentTo(["podeAprovar", "podeReprovar", "podeConfirmarProducao", "podeUsarAtalho", "seraAutoaprovacao", "podeSubstituir", "podeReexecutar"]);
         }
     }
 }

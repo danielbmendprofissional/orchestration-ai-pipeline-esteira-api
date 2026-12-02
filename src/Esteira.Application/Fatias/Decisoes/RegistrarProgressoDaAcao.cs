@@ -47,7 +47,8 @@ namespace Esteira.Application.Fatias.Decisoes
             var mudaram = new List<AcaoBotEntity> { acao };
 
             // A da API falhou: as Ações que dependem dela (a do front) nunca vão rodar.
-            if (estado == EstadoAcaoBot.Falhou)
+            // (Ação do Fluxo, E4, não tem Fatia nem dependentes.)
+            if (estado == EstadoAcaoBot.Falhou && acao.FatiaCodigo is not null)
             {
                 var daFatia = await acoes.ListarDaFatiaAsync(acao.AplicacaoId, acao.FatiaCodigo, cancellationToken);
                 foreach (var dependente in daFatia.Where(a => a.DependeDeAcaoId == acao.Id && a.Estado == EstadoAcaoBot.Pedida))
@@ -72,7 +73,7 @@ namespace Esteira.Application.Fatias.Decisoes
 
             // T1: depois do commit (nunca antes) e depois do descarte do instantâneo, para a releitura do front já vir fresca.
             // É o ponto único de transição da Ação: executor, consulta periódica e webhook passam por aqui.
-            foreach (var mudou in mudaram)
+            foreach (var mudou in mudaram.Where(m => m.FatiaCodigo is not null))
                 await eventos.PublicarAsync(new AcaoAtualizada(publicId.Value, mudou.FatiaCodigo, mudou.PublicId, EnumKebab.Texto(mudou.Estado)), cancellationToken);
 
             return Result.Sucesso();

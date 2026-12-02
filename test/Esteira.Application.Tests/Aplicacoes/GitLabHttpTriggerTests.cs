@@ -117,10 +117,9 @@ namespace Esteira.Application.Tests.Aplicacoes
             pedido.Headers.GetValues("PRIVATE-TOKEN").Should().ContainSingle().Which.Should().Be(Token);
         }
 
-        [Theory, DisplayName("CancelarPipeline 401/403: gitlab.sem-permissao; 5xx/404: gitlab.indisponivel")]
+        [Theory, DisplayName("CancelarPipeline 401/403: gitlab.sem-permissao; 5xx: gitlab.indisponivel (os 404/409/422 estão em GitLabHttpFluxoE4Tests)")]
         [InlineData(HttpStatusCode.Unauthorized, "gitlab.sem-permissao")]
         [InlineData(HttpStatusCode.Forbidden, "gitlab.sem-permissao")]
-        [InlineData(HttpStatusCode.NotFound, "gitlab.indisponivel")]
         [InlineData(HttpStatusCode.InternalServerError, "gitlab.indisponivel")]
         public async Task CancelarPipeline_Erros(HttpStatusCode status, string codigo)
         {

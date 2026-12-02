@@ -24,7 +24,54 @@ namespace Esteira.Domain.Entregas
         // Abertura, QA, HML e PRD (E1b): criadas com o Fluxo.
         public IReadOnlyList<EtapaFluxoEntity> Etapas => _etapas;
 
+        // E4: preenchidos quando o Fluxo é Superado; nunca voltam.
+        public DateTime? SuperadoEm { get; private set; }
+        public long? SuperadoPorFluxoId { get; private set; }
+        public bool Superado => SuperadoEm is not null;
+
         public EtapaFluxoEntity Etapa(EtapaDoFluxo etapa) => _etapas.Single(e => e.Etapa == etapa);
+
+        // E4: marca o Fluxo como Superado por outro. Já Superado: idempotente, mantém os dados originais.
+        public Result Superar(long porFluxoId, DateTime em)
+        {
+            if (porFluxoId == Id)
+                return Result.Falha(new Erro("fluxo.superado-por-si", "O Fluxo não pode ser Superado por ele mesmo.", TipoErro.Validation));
+
+            if (Superado)
+                return Result.Sucesso();
+
+            SuperadoEm = em;
+            SuperadoPorFluxoId = porFluxoId;
+            // Escreve cada Etapa (token de concorrência): aprovar/confirmar/Atalho/Reexecutar da mesma Etapa, lidos antes do Superado,
+            // perdem a corrida em vez de deixar um Fluxo Superado com decisão ou ocupação nova.
+            foreach (var etapa in _etapas)
+                etapa.RegistrarSuperacao(em);
+            return Result.Sucesso();
+        }
+
+        // E4: no qa, o Fluxo mais velho do mesmo Projeto, ainda vivo e com o qa não aprovado (concluido/pulada seguem), é Superado.
+        public bool ElegivelParaSuperarNoQa(FluxoEntity novo)
+        {
+            if (Superado || novo.ProjetoId != ProjetoId || Id >= novo.Id)
+                return false;
+
+            return Etapa(EtapaDoFluxo.Qa).Estado is not (EstadoEtapa.Concluido or EstadoEtapa.Pulada);
+        }
+
+        // E4 (ADR-0021): quando a ocupação do Ambiente é liberada. falhou e bloqueada mantêm. `reservouProducao`: o Fluxo acabou de
+        // reservar a produção (o hml sai junto). qa não tem ocupação.
+        public bool DeveLiberarOcupacao(AmbienteDeploy ambiente, bool reservouProducao)
+        {
+            Guard.AgainstInvalidEnum<AmbienteDeploy>(ambiente, nameof(ambiente));
+
+            return ambiente switch
+            {
+                AmbienteDeploy.Hml => Superado || reservouProducao
+                    || Etapa(EtapaDoFluxo.Hml).Estado is EstadoEtapa.Reprovada or EstadoEtapa.Pulada,
+                AmbienteDeploy.Producao => Superado || Etapa(EtapaDoFluxo.Prd).Estado == EstadoEtapa.Concluido,
+                _ => false
+            };
+        }
 
         internal static Result<FluxoEntity> Criar(long projetoId, TipoMudanca tipo, IReadOnlyList<FatiaDaEntrega> fatias, DateTime abertaEm)
         {

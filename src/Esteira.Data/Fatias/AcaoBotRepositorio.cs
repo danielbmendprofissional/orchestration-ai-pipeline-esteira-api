@@ -25,6 +25,10 @@ namespace Esteira.Data.Fatias
                 .Where(a => a.Tipo == tipo && a.Estado == EstadoAcaoBot.Executando)
                 .OrderBy(a => a.Id).ToListAsync(cancellationToken);
 
+        public Task<AcaoBotEntity?> ObterReexecucaoConfirmadaPorPipelineAsync(long projetoId, long pipelineId, CancellationToken cancellationToken = default)
+            => contexto.Set<AcaoBotEntity>().FirstOrDefaultAsync(a => a.Tipo == TipoAcaoBot.Reexecutar && a.Estado == EstadoAcaoBot.Confirmada
+                && a.ProjetoId == projetoId && a.PipelineId == pipelineId, cancellationToken);
+
         // hashtextextended do Postgres: hash estável de 64 bits, sem depender de GetHashCode do .NET.
         public async Task TravarFatiaAsync(long aplicacaoId, string fatiaCodigo, CancellationToken cancellationToken = default)
         {

@@ -3,22 +3,34 @@ using Esteira.Domain.Entregas;
 
 namespace Esteira.Application.Entregas.Aprovacoes
 {
+    // E4: PodeSubstituir (Fluxo na fila do hml, Publicador ou MOR) e PodeReexecutar (alguma Etapa falhou que a pessoa pode reexecutar).
+    // Só valem com Features:E4 ligada; padrão false mantém o contrato da E3.
     public sealed record PermissoesDoFluxoDto(
-        bool PodeAprovar, bool PodeReprovar, bool PodeConfirmarProducao, bool PodeUsarAtalho, bool SeraAutoaprovacao);
+        bool PodeAprovar, bool PodeReprovar, bool PodeConfirmarProducao, bool PodeUsarAtalho, bool SeraAutoaprovacao,
+        bool PodeSubstituir = false, bool PodeReexecutar = false);
 
     // Permissões do Fluxo na leitura da Entrega (spec 05). Mesmas regras das rotas de DecidirEtapaHandler: o papel vem de
     // AcessoAplicacao.Pode(operação), o estado é o que a transição do domínio exige e "quem abriu" só barra aprovar/confirmar
     // (não o MOR; reprovar não tem a restrição). Com Features:E3 desligada tudo é false.
     public static class PermissoesDoFluxo
     {
-        public static PermissoesDoFluxoDto Calcular(FluxoEntity fluxo, AcessoAplicacao acesso, bool leitorAbriu, bool e3Ligada)
+        public static PermissoesDoFluxoDto Calcular(
+            FluxoEntity fluxo, AcessoAplicacao acesso, bool leitorAbriu, bool e3Ligada, bool e4Ligada = false, bool naFilaDoHml = false)
         {
-            if (!e3Ligada)
-                return new PermissoesDoFluxoDto(false, false, false, false, false);
-
             var qa = fluxo.Etapa(EtapaDoFluxo.Qa);
             var hml = fluxo.Etapa(EtapaDoFluxo.Hml);
             var prd = fluxo.Etapa(EtapaDoFluxo.Prd);
+            var podeSubstituir = e4Ligada && PodeSubstituir(fluxo, acesso, naFilaDoHml);
+            var podeReexecutar = e4Ligada && new[] { qa, hml, prd }.Any(e => PodeReexecutar(fluxo, e, acesso));
+
+            // As rotas da E4 (Substituir, Reexecutar) não dependem da E3.
+            if (!e3Ligada)
+                return new PermissoesDoFluxoDto(false, false, false, false, false, podeSubstituir, podeReexecutar);
+
+            // Superado não aceita decisão humana (Substituir e Reexecutar já recusam por conta própria).
+            if (fluxo.Superado)
+                return new PermissoesDoFluxoDto(false, false, false, false, false, podeSubstituir, podeReexecutar);
+
             var naoDecide = leitorAbriu && !acesso.EhMor;
 
             var algumaAguardando = qa.Estado == EstadoEtapa.AguardandoAprovacao || hml.Estado == EstadoEtapa.AguardandoAprovacao;
@@ -32,8 +44,23 @@ namespace Esteira.Application.Entregas.Aprovacoes
                 PodeReprovar: papelDeAprovar && algumaAguardando,
                 PodeConfirmarProducao: podeConfirmar,
                 PodeUsarAtalho: podeAtalho,
-                SeraAutoaprovacao: acesso.EhMor && leitorAbriu);
+                SeraAutoaprovacao: acesso.EhMor && leitorAbriu,
+                PodeSubstituir: podeSubstituir,
+                PodeReexecutar: podeReexecutar);
         }
+
+        // A operação que a rota Reexecutar exige para a Etapa: Aprovador técnico em qa/hml, Publicador na prd (MOR em todas).
+        public static OperacaoAplicacao OperacaoDeReexecutar(EtapaDoFluxo etapa)
+            => etapa == EtapaDoFluxo.Prd ? OperacaoAplicacao.ReexecutarProducao : OperacaoAplicacao.Reexecutar;
+
+        // Mesma regra da rota Reexecutar: Etapa falhou de Fluxo vivo e o papel certo.
+        public static bool PodeReexecutar(FluxoEntity fluxo, EtapaFluxoEntity etapa, AcessoAplicacao acesso)
+            => !fluxo.Superado && etapa.Etapa is EtapaDoFluxo.Qa or EtapaDoFluxo.Hml or EtapaDoFluxo.Prd
+                && etapa.Estado == EstadoEtapa.Falhou && acesso.Pode(OperacaoDeReexecutar(etapa.Etapa));
+
+        // Mesma regra da rota Substituir: Fluxo vivo na fila do hml e Publicador (ou MOR).
+        public static bool PodeSubstituir(FluxoEntity fluxo, AcessoAplicacao acesso, bool naFilaDoHml)
+            => !fluxo.Superado && naFilaDoHml && acesso.Pode(OperacaoAplicacao.Substituir);
 
         private static bool Decidida(EtapaFluxoEntity e) => e.Estado is EstadoEtapa.Concluido or EstadoEtapa.Reprovada;
     }

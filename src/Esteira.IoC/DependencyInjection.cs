@@ -39,6 +39,9 @@ namespace Esteira.IoC
             services.AddScoped<IProjetoRepositorio, ProjetoRepositorio>();
             services.AddScoped<Esteira.Domain.Entregas.IEntregaRepositorio, Esteira.Data.Entregas.EntregaRepositorio>();
             services.AddScoped<Esteira.Domain.Entregas.IOcupacaoAmbienteRepositorio, Esteira.Data.Entregas.OcupacaoAmbienteRepositorio>();
+            services.AddScoped<Esteira.Domain.Entregas.IFilaAmbienteRepositorio, Esteira.Data.Entregas.FilaAmbienteRepositorio>();
+            services.AddScoped<Esteira.Domain.Entregas.IDeployRepositorio, Esteira.Data.Entregas.DeployRepositorio>();
+            services.AddScoped<Esteira.Domain.Entregas.IConsultasDaOrquestracao, Esteira.Data.Entregas.ConsultasDaOrquestracao>();
             services.AddScoped<Esteira.Application.Entregas.Pipeline.IProjetoDaPipelineQuery, Esteira.Data.Entregas.ProjetoDaPipelineQuery>();
             services.AddScoped<Esteira.Application.Entregas.Pipeline.PorteiroDaPipeline>();
             // E1.4: passos 3–9 do `esteira-abrir`.
@@ -49,6 +52,10 @@ namespace Esteira.IoC
             // E1b: `Features:E1b`, lida da configuração a cada uso.
             services.AddScoped<Esteira.Application.Entregas.IOpcoesDaEntrega, OpcoesDaEntrega>();
             services.AddScoped<Esteira.Application.Entregas.IOpcoesDeAprovacao, OpcoesDeAprovacao>();
+            services.AddScoped<Esteira.Application.Entregas.IOpcoesDaOrquestracao, OpcoesDaOrquestracao>();
+            services.AddScoped<Esteira.Application.Entregas.Orquestracao.IOrquestradorDoFluxo, Esteira.Application.Entregas.Orquestracao.OrquestradorDoFluxo>();
+            services.AddScoped<Esteira.Application.Entregas.Orquestracao.IComentadorDoAtalho, Esteira.Application.Entregas.Orquestracao.ComentadorDoAtalho>();
+            services.AddScoped<Esteira.Application.Entregas.Orquestracao.ReconciliadorDaProducao>();
             // X3: `Pipeline:TetoCustoPadraoUsd` (X3.3 consolida o uso no esteira-abrir e no detalhe).
             services.AddScoped<Esteira.Application.Aplicacoes.IOpcoesDosAgentes, OpcoesDosAgentes>();
             // E2b: Excecoes vigentes (sem flag: sem Excecao gravada o conjunto e vazio). Reavaliacao da Etapa depois de ativar Excecao.

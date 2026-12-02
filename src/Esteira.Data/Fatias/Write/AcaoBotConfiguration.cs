@@ -1,6 +1,7 @@
 using Esteira.Data.Aplicacoes.Write;
 using Esteira.Data.Common.Persistence.Converters;
 using Esteira.Domain.Aplicacoes;
+using Esteira.Domain.Entregas;
 using Esteira.Domain.Fatias;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -13,7 +14,8 @@ namespace Esteira.Data.Fatias.Write
         public void Configure(EntityTypeBuilder<AcaoBotEntity> b)
         {
             b.ConfigurarBase("AcaoBot");
-            b.Property(x => x.FatiaCodigo).IsRequired();
+            b.Property(x => x.FatiaCodigo).IsRequired(false);
+            b.Property(x => x.Ambiente).HasConversion(new EnumKebabConverter<AmbienteDeploy>());
             b.Property(x => x.Tipo).HasConversion(new EnumKebabConverter<TipoAcaoBot>());
             b.Property(x => x.Estado).HasConversion(new EnumKebabConverter<EstadoAcaoBot>());
             b.Property(x => x.ChaveIdempotencia).IsRequired();
@@ -26,6 +28,8 @@ namespace Esteira.Data.Fatias.Write
             b.HasOne<AcaoBotEntity>().WithMany().HasForeignKey(x => x.DependeDeAcaoId).OnDelete(DeleteBehavior.Restrict);
             // P2b: a Ação que esta repete (Reexecutar); opcional, Restrict como a dependência.
             b.HasOne<AcaoBotEntity>().WithMany().HasForeignKey(x => x.ReexecucaoDeAcaoId).OnDelete(DeleteBehavior.Restrict);
+            // E4: Ações do Fluxo apontam para o Fluxo; Restrict como as demais.
+            b.HasOne<FluxoEntity>().WithMany().HasForeignKey(x => x.FluxoId).OnDelete(DeleteBehavior.Restrict);
         }
     }
 }

@@ -48,6 +48,12 @@ namespace Esteira.Integration.Tests.Aplicacoes
 
             public Task<Result<PipelineGitLabDto>> CancelarPipelineAsync( string grupoCaminho, long projetoId, long pipelineId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
+            public Task<Result<string>> ObterUltimoShaVerdeAsync(string grupoCaminho, long projetoId, string referencia, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+            public Task<Result> CriarTagAsync(string grupoCaminho, long projetoId, string nome, string sha, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+            public Task<Result> ApagarTagAsync(string grupoCaminho, long projetoId, string nome, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
             public Dictionary<string, GrupoGitLabDto> Grupos { get; } = new(StringComparer.OrdinalIgnoreCase);
 
             public Task<Result<GrupoGitLabDto>> ObterGrupoAsync(string caminho, CancellationToken cancellationToken = default)

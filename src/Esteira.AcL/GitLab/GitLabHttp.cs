@@ -41,6 +41,12 @@ namespace Esteira.AcL.GitLab
         private static readonly Erro GrupoNaoEncontrado = new(
             "gitlab.grupo-nao-encontrado", "Grupo não encontrado no GitLab, ou o bot não tem acesso a ele.", TipoErro.Failure);
 
+        private static readonly Erro ProjetoNaoEncontrado = new(
+            "gitlab.projeto-nao-encontrado", "O projeto não foi encontrado no GitLab.", TipoErro.NotFound);
+
+        private static readonly Erro NaoCancelavel = new(
+            "gitlab.nao-cancelavel", "A pipeline já terminou, foi apagada ou expirou: não há o que cancelar.", TipoErro.Conflict);
+
         private static readonly Erro Indisponivel = new(
             "gitlab.indisponivel", "Não foi possível consultar o GitLab agora. Tente novamente.", TipoErro.Failure);
 
@@ -49,6 +55,9 @@ namespace Esteira.AcL.GitLab
 
         private static readonly Erro MrNaoEncontrada = new(
             "gitlab.mr-nao-encontrada", "A merge request não foi encontrada no GitLab.", TipoErro.NotFound);
+
+        private static readonly Erro TagJaExiste = new(
+            "gitlab.tag-ja-existe", "A tag já existe no GitLab apontando para outro SHA.", TipoErro.Conflict);
 
         private static readonly Erro MergeRecusado = new(
             "gitlab.merge-recusado", "O GitLab recusou o merge (conflito ou regra do projeto).", TipoErro.Conflict);
@@ -377,9 +386,124 @@ namespace Esteira.AcL.GitLab
 
             using var mensagem = resposta.Mensagem!;
             if (!mensagem.IsSuccessStatusCode)
+            {
+                // 409/422 e 404 de pipeline: já terminou, foi apagada ou expirou; não há o que cancelar (definitivo). O Warning único é do executor.
+                if (mensagem.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity)
+                {
+                    log.LogDebug("O GitLab respondeu {Status} ao cancelar a pipeline.", (int)mensagem.StatusCode);
+                    return Result<PipelineGitLabDto>.Falha(NaoCancelavel);
+                }
+
+                // 404: só o corpo "Project Not Found" é erro de projeto (falha a Ação). Qualquer outro 404 ("Pipeline Not Found", "404 Not Found" genérico, corpo vazio ou HTML de proxy) é pipeline inexistente: nada a cancelar.
+                if (mensagem.StatusCode == HttpStatusCode.NotFound)
+                {
+                    var corpo = await mensagem.Content.ReadAsStringAsync(cancellationToken);
+                    if (corpo.Contains("Project Not Found", StringComparison.OrdinalIgnoreCase))
+                    {
+                        log.LogWarning("O GitLab respondeu 404 (projeto) ao cancelar a pipeline {PipelineId} do projeto {ProjetoId}.", pipelineId, projetoId);
+                        return Result<PipelineGitLabDto>.Falha(ProjetoNaoEncontrado);
+                    }
+
+                    log.LogDebug("O GitLab respondeu 404 ao cancelar a pipeline {PipelineId} do projeto {ProjetoId}.", pipelineId, projetoId);
+                    return Result<PipelineGitLabDto>.Falha(NaoCancelavel);
+                }
+
                 return Result<PipelineGitLabDto>.Falha(ErroDeEscritaDoProjeto(mensagem.StatusCode));
+            }
 
             return await LerJsonAsync(mensagem, MapearPipeline, cancellationToken);
+        }
+
+        public async Task<Result<string>> ObterUltimoShaVerdeAsync(
+            string grupoCaminho, long projetoId, string referencia, CancellationToken cancellationToken = default)
+        {
+            var url = $"api/v4/projects/{projetoId}/pipelines?ref={Uri.EscapeDataString(referencia)}&order_by=id&sort=desc&per_page=1";
+            var resposta = await ExecutarAsync(grupoCaminho, HttpMethod.Get, url, null, cancellationToken);
+            if (resposta.Erro is not null)
+                return Result<string>.Falha(resposta.Erro);
+
+            using var mensagem = resposta.Mensagem!;
+            if (!mensagem.IsSuccessStatusCode)
+                return Result<string>.Falha(ErroDeEscritaDoProjeto(mensagem.StatusCode));
+
+            // A pipeline mais recente (nulo: nenhuma).
+            var lido = await LerJsonAsync(mensagem, raiz =>
+                raiz.ValueKind == JsonValueKind.Array && raiz.GetArrayLength() > 0
+                    ? new UltimaPipeline(
+                        raiz[0].TryGetProperty("sha", out var s) ? s.GetString() : null,
+                        raiz[0].TryGetProperty("status", out var st) ? st.GetString() : null)
+                    : null, cancellationToken);
+            if (!lido.IsSuccess)
+                return Result<string>.Falha(lido.Errors.ToArray());
+
+            var ultima = lido.Value;
+            if (ultima is null || (ultima.Status == "success" && string.IsNullOrWhiteSpace(ultima.Sha)))
+                return Result<string>.Falha(SemVerde($"A {referencia} não tem nenhuma pipeline verde no GitLab. Corrija a {referencia} e abra a Entrega de novo."));
+            if (ultima.Status == "success")
+                return Result<string>.Sucesso(ultima.Sha!);
+
+            // Mesmo código para a abertura da Entrega (entrega.main-vermelha); a mensagem diz se é só esperar, agir ou corrigir.
+            return Result<string>.Falha(SemVerde(ultima.Status switch
+            {
+                "running" or "pending" or "created" or "waiting_for_resource" or "preparing" or "scheduled" or "canceling" or "waiting_for_callback"
+                    => $"A pipeline mais recente da {referencia} ainda está rodando. Aguarde a pipeline terminar e abra a Entrega de novo.",
+                "manual"
+                    => $"A pipeline mais recente da {referencia} está aguardando ação manual. Resolva a ação manual pendente ou aguarde, e abra a Entrega de novo.",
+                _ => $"A pipeline mais recente da {referencia} falhou (falhou, foi cancelada ou pulada). Corrija a {referencia} e abra a Entrega de novo."
+            }));
+        }
+
+        private sealed record UltimaPipeline(string? Sha, string? Status);
+
+        private static Erro SemVerde(string mensagem) => new("gitlab.sem-pipeline-verde", mensagem, TipoErro.NotFound);
+
+        public async Task<Result> CriarTagAsync(
+            string grupoCaminho, long projetoId, string nome, string sha, CancellationToken cancellationToken = default)
+        {
+            var resposta = await ExecutarAsync(
+                grupoCaminho, HttpMethod.Post, $"api/v4/projects/{projetoId}/repository/tags",
+                CorpoJson(new { tag_name = nome, @ref = sha }), cancellationToken);
+            if (resposta.Erro is not null)
+                return Result.Falha(resposta.Erro);
+
+            using var mensagem = resposta.Mensagem!;
+            if (mensagem.IsSuccessStatusCode)
+                return Result.Sucesso();
+
+            // 400/409: a tag já existe. Idempotente só se ela aponta para o mesmo SHA; senão é conflito.
+            if (mensagem.StatusCode is not (HttpStatusCode.BadRequest or HttpStatusCode.Conflict))
+                return Result.Falha(ErroDeEscritaDoProjeto(mensagem.StatusCode));
+
+            var atual = await ExecutarAsync(
+                grupoCaminho, HttpMethod.Get, $"api/v4/projects/{projetoId}/repository/tags/{Uri.EscapeDataString(nome)}", null, cancellationToken);
+            if (atual.Erro is not null)
+                return Result.Falha(atual.Erro);
+
+            using var existente = atual.Mensagem!;
+            if (!existente.IsSuccessStatusCode)
+                return Result.Falha(ErroDeEscritaDoProjeto(existente.StatusCode));
+
+            var lido = await LerJsonAsync(existente, raiz => raiz.GetProperty("commit").GetProperty("id").GetString(), cancellationToken);
+            if (!lido.IsSuccess)
+                return Result.Falha(lido.Errors.ToArray());
+
+            return string.Equals(lido.Value, sha, StringComparison.OrdinalIgnoreCase) ? Result.Sucesso() : Result.Falha(TagJaExiste);
+        }
+
+        public async Task<Result> ApagarTagAsync(
+            string grupoCaminho, long projetoId, string nome, CancellationToken cancellationToken = default)
+        {
+            var resposta = await ExecutarAsync(
+                grupoCaminho, HttpMethod.Delete, $"api/v4/projects/{projetoId}/repository/tags/{Uri.EscapeDataString(nome)}", null, cancellationToken);
+            if (resposta.Erro is not null)
+                return Result.Falha(resposta.Erro);
+
+            using var mensagem = resposta.Mensagem!;
+            // 404 = a tag já não existe; apagar é idempotente.
+            if (mensagem.StatusCode == HttpStatusCode.NotFound || mensagem.IsSuccessStatusCode)
+                return Result.Sucesso();
+
+            return Result.Falha(ErroDeEscritaDoProjeto(mensagem.StatusCode));
         }
 
         public async Task<Result<IReadOnlyList<TriggerTokenListadoGitLabDto>>> ListarTriggerTokensAsync(

@@ -1,6 +1,7 @@
 using Esteira.Api.Erros;
 using Esteira.Api.Features;
 using Esteira.Application.Entregas.Aprovacoes;
+using Esteira.Application.Entregas.Orquestracao;
 using Esteira.Application.Entregas.Queries.Obter;
 using Esteira.Domain.Common.Resultados;
 using MediatR;
@@ -60,6 +61,36 @@ namespace Esteira.Api.Controllers
         public async Task<Result<EtapaDecididaDto>> Confirmar(
             Guid entregaId, Guid fluxoId, [FromBody] MotivoRequest? corpo, CancellationToken cancellationToken)
             => await mediator.Send(new ConfirmarProducaoCommand(entregaId, fluxoId, corpo?.Motivo), cancellationToken);
+
+        // E4.3: Substituir (hml). Fluxo da fila toma o hml e o ocupante vira Superado. Publicador ou MOR; 404 igual para sem papel e inexistente.
+        // E4.7 (critério 24): corpo `{motivo}` obrigatório (não vazio após trim), senão 400 fluxo.motivo-obrigatorio; vai na auditoria.
+        [HttpPost("{entregaId:guid}/fluxos/{fluxoId:guid}/substituir")]
+        [FeatureFlag("E4")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        public async Task<Result> Substituir(Guid entregaId, Guid fluxoId, [FromBody] MotivoRequest? corpo, CancellationToken cancellationToken)
+            => await mediator.Send(new SubstituirFluxoCommand(entregaId, fluxoId, corpo?.Motivo), cancellationToken);
+
+        // Corpo opcional do Reexecutar (E4.8): `reconstruir: true` pede "Reexecutar reconstruindo a imagem" (Aprovador técnico ou MOR).
+        public sealed record ReexecutarRequest(bool? Reconstruir);
+
+        // E4.5: Reexecutar a Etapa que falhou. qa/hml: Aprovador técnico; prd: Publicador; MOR em todas.
+        // E4.8: com evidência de build reaproveita a imagem, salvo `reconstruir: true`: exige poder reexecutar a Etapa E ser Aprovador técnico ou MOR
+        // (na prd: Publicador + Aprovador técnico, ou MOR; só um dos dois papéis recebe 403).
+        // 404 igual para sem papel e inexistente; 403 só com papel sem a ação; 409 etapa.reexecucao-invalida fora de `falhou`.
+        [HttpPost("{entregaId:guid}/fluxos/{fluxoId:guid}/etapas/{etapa:regex(^(qa|hml|prd)$)}/reexecutar")]
+        [FeatureFlag("E4")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        public async Task<Result> Reexecutar(Guid entregaId, Guid fluxoId, string etapa, [FromBody] ReexecutarRequest? corpo, CancellationToken cancellationToken)
+            => await mediator.Send(new ReexecutarEtapaCommand(entregaId, fluxoId, etapa, corpo?.Reconstruir ?? false), cancellationToken);
 
         public sealed record AtalhoRequest(string? OrdenadoPor, string? Motivo, bool AceitarBloqueantes, DateOnly? ValidaAte);
 

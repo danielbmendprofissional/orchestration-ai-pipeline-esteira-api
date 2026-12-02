@@ -6,3 +6,24 @@ namespace Esteira.Application.Entregas
         bool E1bLigada { get; }
     }
 }
+
+namespace Esteira.Application.Entregas
+{
+    // Flag `Features:E4` (só `true` liga; ausente = desligado), lida da configuração a cada uso. Provisória até a E4.5 (que também
+    // liga/desliga as rotas): aqui só decide se a abertura da Entrega recusa a `main` vermelha e dispara o Fluxo.
+    public interface IOpcoesDaOrquestracao
+    {
+        bool E4Ligada { get; }
+
+        // `Orquestracao:PrazoDaReexecucaoMinutos` (padrão 15): quanto uma Reexecução confirmada pode ficar sem a nova pipeline chegar à Etapa
+        // (esteira-abrir) antes de a trava soltar e a Etapa poder ser reexecutada de novo.
+        int PrazoDaReexecucaoMinutos => 15;
+
+        // `Orquestracao:IntervaloDaReconciliacaoSegundos` (padrão 300): intervalo da varredura que libera a produção ocupada por Fluxo terminal.
+        int IntervaloDaReconciliacaoSegundos => 300;
+
+        // `Orquestracao:ReaproveitarArtefatoNoQa` (padrão desligada): o Reexecutar do qa reaproveita a imagem (`promocao`) em vez de reconstruí-la.
+        // Depende do `promocao` do template aceitar `PIPELINE_ENV=qa` (template-ci#2).
+        bool ReaproveitarArtefatoNoQa => false;
+    }
+}

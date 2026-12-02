@@ -23,6 +23,12 @@ namespace Esteira.Data.Entregas
                 .AsSplitQuery()
                 .FirstOrDefaultAsync(f => f.PublicId == fluxoPublicId, cancellationToken);
 
+        public Task<bool> FluxoSuperadoNoBancoAsync(long fluxoId, CancellationToken cancellationToken = default)
+            => contexto.Set<FluxoEntity>().AsNoTracking().AnyAsync(f => f.Id == fluxoId && f.SuperadoEm != null, cancellationToken);
+
+        public Task<bool> QaPuladoNoBancoAsync(long fluxoId, CancellationToken cancellationToken = default)
+            => contexto.Set<EtapaFluxoEntity>().AsNoTracking().AnyAsync(e => e.FluxoId == fluxoId && e.Etapa == EtapaDoFluxo.Qa && e.Estado == EstadoEtapa.Pulada, cancellationToken);
+
         public Task<string?> ObterShaGravadoDoFluxoAsync(long fluxoId, CancellationToken cancellationToken = default)
             => contexto.Set<FluxoEntity>().AsNoTracking()
                 .Where(f => f.Id == fluxoId)
@@ -46,7 +52,26 @@ namespace Esteira.Data.Entregas
             return new EtapaDaPipeline(achada.Etapa, achada.FluxoPublicId, entregaPublicId);
         }
 
+        // Só a Situacao é marcada (mesmo valor): o UPDATE leva o token xmin no WHERE e o PostgreSQL gera outra versão da linha.
+        public void Tocar(EntregaEntity entrega)
+            => contexto.Entry(entrega).Property(e => e.Situacao).IsModified = true;
+
         public Task RecarregarAsync(EtapaFluxoEntity etapa, CancellationToken cancellationToken = default)
             => contexto.Entry(etapa).ReloadAsync(cancellationToken);
+
+        public async Task<FluxoParaDisparo?> ObterFluxoParaDisparoAsync(long fluxoId, CancellationToken cancellationToken = default)
+        {
+            var fluxo = await contexto.Set<FluxoEntity>()
+                .Include(f => f.Fatias)
+                .Include(f => f.Etapas)
+                .AsSplitQuery()
+                .FirstOrDefaultAsync(f => f.Id == fluxoId, cancellationToken);
+            if (fluxo is null)
+                return null;
+
+            var entregaPublicId = await contexto.Set<EntregaEntity>().AsNoTracking()
+                .Where(e => e.Id == fluxo.EntregaId).Select(e => e.PublicId).FirstAsync(cancellationToken);
+            return new FluxoParaDisparo(fluxo, entregaPublicId);
+        }
     }
 }

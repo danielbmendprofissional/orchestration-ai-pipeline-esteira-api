@@ -114,8 +114,24 @@ namespace Esteira.Application.Interfaces.Integracoes
             string grupoCaminho, long projetoId, long pipelineId, CancellationToken cancellationToken = default);
 
         // Cancela a pipeline por id (usado quando o prazo do preview esgota). Devolve o status informado.
-        // Sem código próprio para 404 (pipeline já sumiu): cai em gitlab.indisponivel, como os outros endpoints de pipeline.
+        // 404/409/422 (já terminal, apagada ou expirada): gitlab.nao-cancelavel (definitivo); 401/403: gitlab.sem-permissao; o resto: gitlab.indisponivel.
         Task<Result<PipelineGitLabDto>> CancelarPipelineAsync(
             string grupoCaminho, long projetoId, long pipelineId, CancellationToken cancellationToken = default);
+
+        // ---- Fluxo (E4, ADR-0010): o bot escolhe o SHA e cria/apaga a tag `fluxo/<id>` ----
+
+        // SHA da pipeline MAIS RECENTE da referência (a `main`), de qualquer origem e status, só se ela está `success`.
+        // Mais recente falhada/cancelada/em andamento ou nenhuma pipeline -> gitlab.sem-pipeline-verde (NotFound), que a
+        // abertura da Entrega traduz em entrega.main-vermelha. Verde antigo atrás de um vermelho não serve.
+        Task<Result<string>> ObterUltimoShaVerdeAsync(
+            string grupoCaminho, long projetoId, string referencia, CancellationToken cancellationToken = default);
+
+        // Cria a tag no SHA. Idempotente: tag que já aponta para o mesmo SHA é sucesso; em outro SHA -> gitlab.tag-ja-existe (Conflict).
+        Task<Result> CriarTagAsync(
+            string grupoCaminho, long projetoId, string nome, string sha, CancellationToken cancellationToken = default);
+
+        // Apaga a tag. Idempotente: tag que não existe (404) é sucesso.
+        Task<Result> ApagarTagAsync(
+            string grupoCaminho, long projetoId, string nome, CancellationToken cancellationToken = default);
     }
 }

@@ -22,6 +22,9 @@ namespace Esteira.Application.Interfaces.Fatias
         // Só vale dentro de uma transação aberta; solta no commit/rollback. Chamar antes de reler as Ações da Fatia.
         Task TravarFatiaAsync(long aplicacaoId, string fatiaCodigo, CancellationToken cancellationToken = default);
 
+        // A Ação `reexecutar` Confirmada cuja pipeline (a nova) é esta, no Projeto: o webhook solta a trava quando ela termina ruim.
+        Task<AcaoBotEntity?> ObterReexecucaoConfirmadaPorPipelineAsync(long projetoId, long pipelineId, CancellationToken cancellationToken = default);
+
         Task AdicionarAsync(AcaoBotEntity acao, CancellationToken cancellationToken = default);
     }
 }

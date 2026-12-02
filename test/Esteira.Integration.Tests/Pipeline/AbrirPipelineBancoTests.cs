@@ -39,6 +39,8 @@ namespace Esteira.Integration.Tests.Pipeline
             public Task BeginTransactionAsync() => inner.BeginTransactionAsync();
             public Task CommitAsync() => inner.CommitAsync();
             public Task RollbackAsync() => inner.RollbackAsync();
+            public void DescartarRastreamento() => inner.DescartarRastreamento();
+            public void Descartar(params object[] entidades) => inner.Descartar(entidades);
             public Task<int> SaveChangesAsync()
             {
                 barreira.SignalAndWait(TimeSpan.FromSeconds(30));
@@ -81,6 +83,8 @@ namespace Esteira.Integration.Tests.Pipeline
             public Task BeginTransactionAsync() => inner.BeginTransactionAsync();
             public Task CommitAsync() => inner.CommitAsync();
             public Task RollbackAsync() => inner.RollbackAsync();
+            public void DescartarRastreamento() => inner.DescartarRastreamento();
+            public void Descartar(params object[] entidades) => inner.Descartar(entidades);
             public async Task<int> SaveChangesAsync()
             {
                 barreira.SignalAndWait(TimeSpan.FromSeconds(30));

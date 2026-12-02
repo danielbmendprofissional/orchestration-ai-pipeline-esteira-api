@@ -54,6 +54,18 @@ namespace Esteira.Data.Common.Persistence
             _transaction = null;
         }
 
+        public void DescartarRastreamento() => _context.ChangeTracker.Clear();
+
+        // Solta só as entidades dadas e a mensagem de outbox pendente (a publicação delas); o resto do rastreio fica como está.
+        public void Descartar(params object[] entidades)
+        {
+            foreach (var entidade in entidades)
+                _context.Entry(entidade).State = EntityState.Detached;
+
+            foreach (var entrada in _context.ChangeTracker.Entries<MassTransit.EntityFrameworkCoreIntegration.OutboxMessage>().Where(e => e.State == EntityState.Added).ToList())
+                entrada.State = EntityState.Detached;
+        }
+
         public async Task RollbackAsync()
         {
             if (_transaction is null)

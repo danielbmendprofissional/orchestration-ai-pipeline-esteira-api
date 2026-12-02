@@ -24,7 +24,17 @@ namespace Esteira.Domain.Entregas
         public IReadOnlyList<FluxoEntity> Fluxos => _fluxos;
 
         // Calculado das Etapas dos Fluxos, nunca gravado (E1b).
-        public EstadoDaEntrega Estado => EstadoDaEntrega.Calcular(_fluxos.SelectMany(f => f.Etapas));
+        public EstadoDaEntrega Estado => EstadoDaEntrega.Calcular(_fluxos);
+
+        // E4: todos os Fluxos Superados encerra a Entrega (as Fatias voltam a Prontas para Entrega). Devolve se encerrou agora.
+        public bool EncerrarSeSuperada()
+        {
+            if (Situacao != SituacaoEntrega.Aberta || Estado.Estado != EstadoEntrega.Superada)
+                return false;
+
+            Situacao = SituacaoEntrega.Encerrada;
+            return true;
+        }
 
         public static Result<EntregaEntity> Abrir(AplicacaoEntity aplicacao, PessoaEntity pessoa, IReadOnlyList<FluxoDaEntrega> fluxos, DateTime abertaEm)
         {

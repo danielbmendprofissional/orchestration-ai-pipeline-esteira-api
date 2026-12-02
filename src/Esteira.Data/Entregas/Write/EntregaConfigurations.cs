@@ -14,6 +14,9 @@ namespace Esteira.Data.Entregas.Write
         {
             b.ConfigurarBase("Entrega");
             b.Property(x => x.Situacao).HasConversion(new EnumKebabConverter<SituacaoEntrega>());
+            // E4: xmin como token de concorrência da Entrega (ADR-0009): quem supera Fluxos dela a toca (IEntregaRepositorio.Tocar) e a
+            // segunda transação conflita. Coluna de sistema: sem DDL.
+            b.Property<uint>("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
             b.HasIndex(x => new { x.AplicacaoId, x.Situacao });
             b.HasOne<AplicacaoEntity>().WithMany().HasForeignKey(x => x.AplicacaoId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<PessoaEntity>().WithMany().HasForeignKey(x => x.AbertaPorPessoaId).OnDelete(DeleteBehavior.Restrict);
@@ -30,6 +33,9 @@ namespace Esteira.Data.Entregas.Write
             b.Property(x => x.TipoMudanca).HasConversion(new EnumKebabConverter<TipoMudanca>());
             b.Property(x => x.Sha).HasMaxLength(40);
             b.Property(x => x.Versao);
+            // E4: Superado; nunca volta. SuperadoPorFluxoId sem FK de propósito (o Fluxo que superou pode ser apagado com a Entrega dele).
+            b.Property(x => x.SuperadoEm);
+            b.Property(x => x.SuperadoPorFluxoId);
             // Concorrência otimista (ADR-0009): a coluna de sistema xmin do PostgreSQL, sem coluna própria.
             b.Property<uint>("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
             b.HasIndex(x => new { x.EntregaId, x.ProjetoId }).IsUnique();
@@ -57,6 +63,7 @@ namespace Esteira.Data.Entregas.Write
             b.Property(x => x.DecididaPorNome).HasMaxLength(200);
             b.Property(x => x.MotivoDaDecisao).HasMaxLength(2000);
             b.Property(x => x.Autoaprovacao).HasDefaultValue(false);
+            b.Property(x => x.TentativasDeDisparo).HasDefaultValue(0);
             // Concorrência otimista: esteira-abrir e webhook podem gravar a mesma Etapa juntos.
             b.Property<uint>("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
             b.HasIndex(x => new { x.FluxoId, x.Etapa }).IsUnique();
@@ -84,6 +91,37 @@ namespace Esteira.Data.Entregas.Write
             b.ToTable(t => t.HasCheckConstraint("CK_OcupacaoAmbiente_SoHmlEProducao", "\"Ambiente\" IN ('hml', 'producao')"));
             b.HasOne<ProjetoEntity>().WithMany().HasForeignKey(x => x.ProjetoId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<FluxoEntity>().WithMany().HasForeignKey(x => x.FluxoId).OnDelete(DeleteBehavior.Restrict);
+        }
+    }
+}
+
+namespace Esteira.Data.Entregas.Write
+{
+    // E4 (spec 06-orquestracao-do-fluxo.md, "Dados"): fila FIFO por Projeto×Ambiente; um Fluxo entra uma vez por Ambiente.
+    internal sealed class FilaAmbienteConfiguration : IEntityTypeConfiguration<FilaAmbienteEntity>
+    {
+        public void Configure(EntityTypeBuilder<FilaAmbienteEntity> b)
+        {
+            b.ConfigurarBase("FilaAmbiente");
+            b.Property(x => x.Ambiente).HasConversion(new EnumKebabConverter<AmbienteDeploy>());
+            b.HasIndex(x => new { x.FluxoId, x.Ambiente }).IsUnique();
+            b.HasIndex(x => new { x.ProjetoId, x.Ambiente, x.EntrouEm, x.Id });
+            b.ToTable(t => t.HasCheckConstraint("CK_FilaAmbiente_SoHmlEProducao", "\"Ambiente\" IN ('hml', 'producao')"));
+            b.HasOne<ProjetoEntity>().WithMany().HasForeignKey(x => x.ProjetoId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<FluxoEntity>().WithMany().HasForeignKey(x => x.FluxoId).OnDelete(DeleteBehavior.Cascade);
+        }
+    }
+
+    // E4: uma linha por Etapa×Destino.
+    internal sealed class DeployConfiguration : IEntityTypeConfiguration<DeployEntity>
+    {
+        public void Configure(EntityTypeBuilder<DeployEntity> b)
+        {
+            b.ConfigurarBase("Deploy");
+            b.Property(x => x.Destino).IsRequired().HasMaxLength(200);
+            b.Property(x => x.Estado).HasConversion(new EnumKebabConverter<EstadoDeploy>());
+            b.HasIndex(x => new { x.EtapaFluxoId, x.Destino }).IsUnique();
+            b.HasOne<EtapaFluxoEntity>().WithMany().HasForeignKey(x => x.EtapaFluxoId).OnDelete(DeleteBehavior.Cascade);
         }
     }
 }

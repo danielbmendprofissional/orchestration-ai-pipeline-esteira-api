@@ -4,6 +4,7 @@ using Esteira.Application.Interfaces.Integracoes;
 using Esteira.Application.Interfaces.UnitOfWork;
 using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Common.Resultados;
+using Esteira.Domain.Entregas;
 using Esteira.Domain.Fatias;
 using Microsoft.Extensions.Logging;
 
@@ -49,15 +50,20 @@ namespace Esteira.Application.Fatias.Decisoes
         ConclusaoDaAcaoBot conclusao,
         IUnitOfWork uow,
         TimeProvider relogio,
-        ILogger<ExecutorDeAcaoBot> log)
+        ILogger<ExecutorDeAcaoBot> log,
+        IEntregaRepositorio? entregas = null)
     {
         private const string CodigoIndisponivel = "gitlab.indisponivel";
+        private const string CodigoNaoCancelavel = "gitlab.nao-cancelavel";
         private const string CodigoMrNaoEstaAberta = "gitlab.mr-nao-esta-aberta";
         private const string CodigoMrNaoEstaFechada = "gitlab.mr-nao-esta-fechada";
         private const string CodigoCiNaoVerde = "gitlab.ci-nao-verde";
         private const string CodigoMergeRecusado = "gitlab.merge-recusado";
         // Defensivo: a Ação aponta para uma Aplicação/Projeto que não existe (invariante de dados quebrada).
         private const string CodigoProjetoNaoEncontrado = "acao-bot.projeto-nao-encontrado";
+        private const string CodigoSemTriggerToken = "acao-bot.sem-trigger-token";
+        private const string CodigoFluxoSemSha = "acao-bot.fluxo-sem-sha";
+        private const string CodigoMrDaFatiaNaoEncontrada = "acao-bot.mr-nao-encontrada";
         private const string StatusVerde = "success";
         private const string DescricaoDoToken = "esteira-acao-";
         private static readonly TimeSpan JanelaDeLimpeza = TimeSpan.FromHours(1);
@@ -114,6 +120,11 @@ namespace Esteira.Application.Fatias.Decisoes
                 TipoAcaoBot.Aprovar => await ExecutarAprovarAsync(acao, cancellationToken),
                 TipoAcaoBot.Reprovar => await ExecutarReprovarAsync(acao, cancellationToken),
                 TipoAcaoBot.Reabrir => await ExecutarReabrirAsync(acao, cancellationToken),
+                TipoAcaoBot.DispararFluxo => await ExecutarDispararFluxoAsync(acao, cancellationToken),
+                TipoAcaoBot.Promover => await ExecutarDispararFluxoAsync(acao, cancellationToken),
+                TipoAcaoBot.Reexecutar => await ExecutarDispararFluxoAsync(acao, cancellationToken),
+                TipoAcaoBot.ComentarAtalho => await ExecutarComentarAtalhoAsync(acao, cancellationToken),
+                TipoAcaoBot.CancelarPipeline => await ExecutarCancelarPipelineAsync(acao, cancellationToken),
                 _ => ResultadoDaExecucao.NaoImplementada
             };
         }
@@ -170,6 +181,212 @@ namespace Esteira.Application.Fatias.Decisoes
             }
         }
 
+        // disparar-fluxo (E4.2, critérios 3 e 4): cria a tag `fluxo/<id>` no SHA do Fluxo (idempotente) e dispara a pipeline da tag por
+        // trigger token (criado na hora e apagado em todo caminho). A Ação confirma com o PipelineId; reentrega com PipelineId confirma
+        // sem disparar de novo. Falha definitiva (a Conclusão leva a Etapa a `falhou`) ou transitória (retry do consumer).
+        // E4.3: o mesmo caminho serve ao `promover` (hml e produção: pipeline `promocao` da tag que já existe, ARTEFATO_SHA = SHA do Fluxo)
+        // e ao `disparar-fluxo` em produção (Atalho: o Artefato nasce ali, com ATALHO_POR e ATALHO_MOTIVO).
+        private async Task<ResultadoDaExecucao> ExecutarDispararFluxoAsync(AcaoBotEntity acao, CancellationToken ct)
+        {
+            if (acao.Ambiente is not { } ambiente || (acao.Tipo == TipoAcaoBot.DispararFluxo && ambiente == AmbienteDeploy.Hml))
+                return ResultadoDaExecucao.NaoImplementada;
+            var doGitLab = await contexto.ResolverAsync(acao, ct);
+            if (doGitLab is null)
+                return await conclusao.FalharAsync(acao, CodigoProjetoNaoEncontrado, ct);
+
+            // E4 review r11: o qa (disparar-fluxo e reexecutar do qa; promover e a produção ficam de fora) é protegido contra o Atalho que pulou a Etapa.
+            var doQa = ambiente == AmbienteDeploy.Qa && acao.Tipo is TipoAcaoBot.DispararFluxo or TipoAcaoBot.Reexecutar;
+
+            // Retomada (crash depois de criar a pipeline): não cria outra. O cancelamento da pipeline órfã não é atômico com o registro dela;
+            // refaz a checagem antes de confirmar.
+            if (acao.PipelineId is { } jaCriada)
+            {
+                if (doQa && acao.FluxoId is { } fluxoRetomado && entregas is not null && await entregas.QaPuladoNoBancoAsync(fluxoRetomado, ct))
+                    await conclusao.PedirCancelamentoDaPipelineAsync(acao, jaCriada, ct);
+                return await conclusao.ConfirmarAsync(acao, ct);
+            }
+
+            var alvo = acao.FluxoId is { } fluxoId && entregas is not null
+                ? await entregas.ObterFluxoParaDisparoAsync(fluxoId, ct)
+                : null;
+            if (alvo?.Fluxo.Sha is not { } sha)
+                return await conclusao.FalharAsync(acao, CodigoFluxoSemSha, ct);
+
+            // Superado antes do disparo (o cancelar-pipeline pode ter sido pedido sem PipelineId): não recria tag nem pipeline de Fluxo morto.
+            // E4 review r9: Atalho pulou o qa antes da pipeline sair (nada foi criado ainda): não dispara um qa que ninguém espera.
+            if (doQa && alvo.Fluxo.Etapa(EtapaDoFluxo.Qa).Estado == EstadoEtapa.Pulada)
+                return await conclusao.ConfirmarAsync(acao, ct);
+
+            if (alvo.Fluxo.Superado)
+                return await conclusao.ConfirmarAsync(acao, ct);
+
+            // E4.5: o `reexecutar` repete o que a Etapa pedia: qa dispara o fluxo; hml e prd promovem (prd depois do Atalho dispara o fluxo em production).
+            // E4.8: a escolha da imagem vem gravada na Ação (reaproveitar-imagem = `promocao`; reconstruir-imagem = `fluxo`); Ação antiga sem escolha cai na regra por Ambiente.
+            var promocao = acao.Tipo == TipoAcaoBot.Promover || (acao.Tipo == TipoAcaoBot.Reexecutar && acao.Comentario switch
+            {
+                AcaoBotEntity.ReaproveitarImagem => true,
+                AcaoBotEntity.ReconstruirImagem => false,
+                _ => EhPromocao(alvo.Fluxo, ambiente)
+            });
+
+            var tag = $"fluxo/{alvo.Fluxo.PublicId}";
+            // A tag nasce no `fluxo` do qa; a promoção a encontra pronta.
+            if (!promocao)
+            {
+                var criouTag = await gitlab.CriarTagAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, tag, sha, ct);
+                if (!criouTag.IsSuccess)
+                    return await TratarErroAsync(acao, criouTag.Errors[0], ct);
+            }
+
+            var token = await gitlab.CriarTriggerTokenAsync(
+                doGitLab.Grupo, doGitLab.ProjetoGitLabId, $"{DescricaoDoToken}{acao.ChaveIdempotencia}", ct);
+            if (!token.IsSuccess)
+                return EhTransitorio(token.Errors[0])
+                    ? ResultadoDaExecucao.Transitoria(token.Errors[0].Code)
+                    : await conclusao.FalharAsync(acao, CodigoSemTriggerToken, ct);
+
+            try
+            {
+                var env = ambiente switch { AmbienteDeploy.Qa => "qa", AmbienteDeploy.Hml => "hml", _ => "production" };
+                var variaveis = new Dictionary<string, string>
+                {
+                    ["PIPELINE_PROCESS"] = promocao ? "promocao" : "fluxo",
+                    ["PIPELINE_ENV"] = env,
+                    ["ENTREGA_ID"] = alvo.EntregaPublicId.ToString(),
+                    ["FLUXO_ID"] = alvo.Fluxo.PublicId.ToString(),
+                };
+                variaveis[promocao ? "ARTEFATO_SHA" : "FLUXO_SHA"] = sha;
+
+                if (!promocao && ambiente == AmbienteDeploy.Producao)
+                {
+                    // Atalho: quem ordenou e o motivo ficam na Etapa pulada (hml ou qa; a primeira que tiver).
+                    var pulada = new[] { alvo.Fluxo.Etapa(EtapaDoFluxo.Hml), alvo.Fluxo.Etapa(EtapaDoFluxo.Qa) }
+                        .FirstOrDefault(e => e.Estado == EstadoEtapa.Pulada && e.PuladaPor is not null);
+                    if (pulada is not null)
+                    {
+                        variaveis["ATALHO_POR"] = pulada.PuladaPor!;
+                        variaveis["ATALHO_MOTIVO"] = pulada.PuladaMotivo ?? string.Empty;
+                    }
+                }
+                // Recheca logo antes de criar a pipeline (o Superado pode ter chegado durante a tag e o token, gravado por outra transação: relê do banco); o finally apaga o token.
+                // E4 review r9: o Atalho pode ter pulado o qa depois da leitura do Fluxo: relê a Etapa no banco antes de criar a pipeline do qa.
+                if (doQa && entregas is not null && await entregas.QaPuladoNoBancoAsync(alvo.Fluxo.Id, ct))
+                    return await conclusao.ConfirmarAsync(acao, ct);
+
+                if (alvo.Fluxo.Superado || (entregas is not null && await entregas.FluxoSuperadoNoBancoAsync(alvo.Fluxo.Id, ct)))
+                    return await conclusao.ConfirmarAsync(acao, ct);
+
+                var pipeline = await gitlab.CriarPipelinePorTriggerAsync(
+                    doGitLab.Grupo, doGitLab.ProjetoGitLabId, token.Value.Token, tag, variaveis, ct);
+                if (!pipeline.IsSuccess)
+                    return await TratarErroAsync(acao, pipeline.Errors[0], ct);
+
+                acao.RegistrarPipeline(pipeline.Value);
+                await uow.SaveChangesAsync();
+
+                // E4 review r10: o Atalho pode ter pulado o qa entre a releitura e o registro do PipelineId (ele não via pipeline para cancelar): relê e cancela a nova.
+                if (doQa && entregas is not null && await entregas.QaPuladoNoBancoAsync(alvo.Fluxo.Id, ct))
+                    await conclusao.PedirCancelamentoDaPipelineAsync(acao, pipeline.Value, ct);
+            }
+            finally
+            {
+                await ApagarTriggerTokenAsync(doGitLab, token.Value.Id, acao);
+            }
+
+            return await conclusao.ConfirmarAsync(acao, ct);
+        }
+
+        private static bool EhPromocao(FluxoEntity fluxo, AmbienteDeploy ambiente) => ambiente switch
+        {
+            AmbienteDeploy.Hml => true,
+            AmbienteDeploy.Producao => !(fluxo.Etapa(EtapaDoFluxo.Qa).Estado == EstadoEtapa.Pulada && fluxo.Etapa(EtapaDoFluxo.Hml).Estado == EstadoEtapa.Pulada),
+            _ => false
+        };
+
+        // comentar-atalho (E4.5, critério 18): a MR da Fatia é achada pelo título `<Fatia> — ...` (a Esteira não grava o iid; a mergeada vence, depois
+        // a mais nova) e recebe o comentário do Atalho, uma vez só (marcador de idempotência). Sem MR: falha definitiva; GitLab fora: retry do consumer.
+        private async Task<ResultadoDaExecucao> ExecutarComentarAtalhoAsync(AcaoBotEntity acao, CancellationToken ct)
+        {
+            var doGitLab = await contexto.ResolverAsync(acao, ct);
+            if (doGitLab is null)
+                return await conclusao.FalharAsync(acao, CodigoProjetoNaoEncontrado, ct);
+
+            var mrs = await gitlab.ListarMergeRequestsAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, ct);
+            if (!mrs.IsSuccess)
+                return await TratarErroAsync(acao, mrs.Errors[0], ct);
+
+            var mr = mrs.Value.Where(m => DaFatia(m.Titulo, acao.FatiaCodigo))
+                .OrderByDescending(m => string.Equals(m.Estado, "merged", StringComparison.OrdinalIgnoreCase)).ThenByDescending(m => m.Iid)
+                .FirstOrDefault();
+            if (mr is null)
+                return await conclusao.FalharAsync(acao, CodigoMrDaFatiaNaoEncontrada, ct);
+
+            var erro = await ComentarSeAusenteAsync(acao, doGitLab, mr.Iid, ct);
+            return erro is null ? await conclusao.ConfirmarAsync(acao, ct) : await TratarErroAsync(acao, erro, ct);
+        }
+
+        private static bool DaFatia(string? titulo, string codigo)
+        {
+            var t = LeitorDeTitulo.Ler(titulo, [codigo]);
+            return t is not null && t.NumeroTask is null && string.Equals(t.Codigo, codigo, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // cancelar-pipeline (E4.4, critério 11; E4.7, critério 25): cancela a pipeline da Ação e a que a Etapa guarda (se for outra), sempre as
+        // duas; só o Fluxo Superado apaga também a tag `fluxo/<id>`. Os passos são idempotentes, então a reentrega repete sem efeito.
+        // `gitlab.nao-cancelavel` (já terminal/apagada) é só Warning; erro transitório propaga ao retry do consumer depois de tentar as duas;
+        // erro definitivo (ex.: sem permissão) falha a Ação depois de tentar as duas, só se não restou transitório. Tag e confirmação só sem falha restante.
+        private async Task<ResultadoDaExecucao> ExecutarCancelarPipelineAsync(AcaoBotEntity acao, CancellationToken ct)
+        {
+            var doGitLab = await contexto.ResolverAsync(acao, ct);
+            if (doGitLab is null)
+                return await conclusao.FalharAsync(acao, CodigoProjetoNaoEncontrado, ct);
+
+            var alvo = acao.FluxoId is { } fluxoId && entregas is not null
+                ? await entregas.ObterFluxoParaDisparoAsync(fluxoId, ct)
+                : null;
+            if (alvo is null)
+                return await conclusao.FalharAsync(acao, CodigoProjetoNaoEncontrado, ct);
+
+            // A pipeline da Ação (a que o pedido citou) e a que a Etapa guarda agora (o esteira-abrir pode ter registrado outra) são tratadas
+            // simetricamente: tenta as duas sempre; erro definitivo (já terminal, não cancelável, 4xx) vira Warning; erro transitório
+            // (5xx, timeout, 429) só propaga ao retry do consumer depois de tentar a outra, sem apagar a tag nem confirmar.
+            var daEtapa = acao.Ambiente is { } amb
+                ? alvo.Fluxo.Etapa(amb switch { AmbienteDeploy.Qa => EtapaDoFluxo.Qa, AmbienteDeploy.Hml => EtapaDoFluxo.Hml, _ => EtapaDoFluxo.Prd }).PipelineGitLabId
+                : null;
+            Erro? transitorio = null;
+            Erro? definitivo = null;
+            foreach (var pipelineId in new[] { acao.PipelineId, daEtapa }.OfType<long>().Distinct())
+            {
+                var cancelada = await gitlab.CancelarPipelineAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, pipelineId, ct);
+                if (cancelada.IsSuccess)
+                    continue;
+
+                var erro = cancelada.Errors[0];
+                if (erro.Code == CodigoNaoCancelavel)
+                    log.LogWarning("Ação {Acao}: a pipeline {Pipeline} já terminal ({Codigo}); nada a cancelar.", acao.PublicId, pipelineId, erro.Code);
+                else if (EhTransitorio(erro))
+                    transitorio ??= erro;
+                else
+                    definitivo ??= erro;
+            }
+            // Depois de tentar as duas: o transitório vence (o retry tenta as duas de novo e nenhuma pipeline fica rodando); o definitivo
+            // (ex.: sem permissão) só falha a Ação quando não restou nenhum transitório.
+            if (transitorio is not null)
+                return await TratarErroAsync(acao, transitorio, ct);
+            if (definitivo is not null)
+                return await TratarErroAsync(acao, definitivo, ct);
+
+            // Só o Fluxo Superado perde a tag. O Atalho cancela a pipeline do qa de um Fluxo vivo: a tag é o que a produção publica.
+            if (alvo.Fluxo.Superado)
+            {
+                var apagou = await gitlab.ApagarTagAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, $"fluxo/{alvo.Fluxo.PublicId}", ct);
+                if (!apagou.IsSuccess)
+                    return await TratarErroAsync(acao, apagou.Errors[0], ct);
+            }
+
+            return await conclusao.ConfirmarAsync(acao, ct);
+        }
+
         private async Task<ResultadoDaExecucao> ExecutarAprovarAsync(AcaoBotEntity acao, CancellationToken ct)
         {
             var doGitLab = await contexto.ResolverAsync(acao, ct);
@@ -205,7 +422,7 @@ namespace Esteira.Application.Fatias.Decisoes
             }
 
             // Comentário depois do merge e melhor-esforço: se falhar, não desfaz o merge nem falha a Ação (só log).
-            var erroDoComentario = await ComentarSeAusenteAsync(acao, doGitLab, ct);
+            var erroDoComentario = await ComentarSeAusenteAsync(acao, doGitLab, acao.MrIid, ct);
             if (erroDoComentario is not null)
                 log.LogWarning("Ação {Acao}: comentário não postado depois do merge ({Codigo}); o merge já vale.",
                     acao.PublicId, erroDoComentario.Code);
@@ -231,7 +448,7 @@ namespace Esteira.Application.Fatias.Decisoes
                 return await conclusao.FalharAsync(acao, CodigoMrNaoEstaAberta, ct);
 
             // Critério 3: o comentário vem antes de fechar e é parte da Ação — se falhar, não fecha.
-            var erroDoComentario = await ComentarSeAusenteAsync(acao, doGitLab, ct);
+            var erroDoComentario = await ComentarSeAusenteAsync(acao, doGitLab, acao.MrIid, ct);
             if (erroDoComentario is not null)
                 return await TratarErroAsync(acao, erroDoComentario, ct);
 
@@ -279,7 +496,7 @@ namespace Esteira.Application.Fatias.Decisoes
 
             if (comentarDepoisDeReabrir)
             {
-                var erroDoComentario = await ComentarSeAusenteAsync(acao, doGitLab, ct);
+                var erroDoComentario = await ComentarSeAusenteAsync(acao, doGitLab, acao.MrIid, ct);
                 if (erroDoComentario is not null)
                     log.LogWarning("Ação {Acao}: comentário não postado depois de reabrir ({Codigo}); a reabertura já vale.",
                         acao.PublicId, erroDoComentario.Code);
@@ -290,11 +507,11 @@ namespace Esteira.Application.Fatias.Decisoes
 
         // Procura o marcador da Ação nas notas; só comenta quando ele não existe. Devolve o erro (sem o texto do
         // comentário) quando a leitura ou a escrita falha, ou null quando o comentário está garantido (postado ou já presente).
-        private async Task<Erro?> ComentarSeAusenteAsync(AcaoBotEntity acao, ContextoGitLab doGitLab, CancellationToken ct)
+        private async Task<Erro?> ComentarSeAusenteAsync(AcaoBotEntity acao, ContextoGitLab doGitLab, long mrIid, CancellationToken ct)
         {
             var marcador = $"<!-- esteira-acao:{acao.ChaveIdempotencia} -->";
 
-            var notas = await gitlab.ListarNotasMergeRequestAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, acao.MrIid, ct);
+            var notas = await gitlab.ListarNotasMergeRequestAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, mrIid, ct);
             if (!notas.IsSuccess)
             {
                 // Sem ler as notas não dá para garantir que o comentário não seria duplicado.
@@ -308,7 +525,7 @@ namespace Esteira.Application.Fatias.Decisoes
             var pessoa = await pessoas.ObterPorIdAsync(acao.PedidaPorPessoaId, ct);
             var corpo = CorpoDoComentario(acao, marcador, pessoa?.Nome);
 
-            var comentario = await gitlab.ComentarMergeRequestAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, acao.MrIid, corpo, ct);
+            var comentario = await gitlab.ComentarMergeRequestAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, mrIid, corpo, ct);
             if (!comentario.IsSuccess)
             {
                 log.LogWarning("Ação {Acao}: falha ao comentar na MR ({Codigo}).", acao.PublicId, comentario.Errors[0].Code);
@@ -328,6 +545,7 @@ namespace Esteira.Application.Fatias.Decisoes
             {
                 TipoAcaoBot.Reprovar => marcador + "\n" + CitacaoDoHumano.Citar(nome, acao.Comentario ?? string.Empty),
                 TipoAcaoBot.Reabrir => marcador + "\n> Reaberta por " + SemQuebras(nome) + ".",
+                TipoAcaoBot.ComentarAtalho => marcador + "\n" + CitacaoDoHumano.CitarTexto(acao.Comentario ?? string.Empty),
                 _ => marcador + "\n> Aprovado por " + SemQuebras(nome) + "."
             };
         }

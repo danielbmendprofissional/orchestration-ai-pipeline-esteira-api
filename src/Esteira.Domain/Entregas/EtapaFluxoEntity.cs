@@ -39,6 +39,8 @@ namespace Esteira.Domain.Entregas
         public DateTime? DecididaEm { get; private set; }
         public string? MotivoDaDecisao { get; private set; }
         public bool Autoaprovacao { get; private set; }
+        // E4: sobe a cada Reexecutar; compõe a chave de idempotência da Ação do bot.
+        public int TentativasDeDisparo { get; private set; }
         // Só na prd: o Publicador confirmou, o bot ainda não executou.
         public DateTime? ConfirmadaEm { get; private set; }
         // Data do último evento aplicado: evento mais velho que isto é descartado.
@@ -145,6 +147,35 @@ namespace Esteira.Domain.Entregas
             return Result.Sucesso();
         }
 
+        public const string CodigoFalhaDeDisparo = "acao-bot.falhou";
+
+        // E4: o bot não conseguiu disparar a pipeline da Etapa (tag em outro SHA, sem trigger token, GitLab fora).
+        // nao-iniciado ou falhou -> falhou com acao-bot.falhou (idempotente na reentrega). A ocupação do Ambiente é mantida por quem chama.
+        public Result FalharNoDisparo(DateTime em)
+        {
+            // A prd, depois do Confirmar, segue em aguardando-aprovacao (com ConfirmadaEm) até o esteira-abrir: se o disparo falha aí,
+            // ela também vai a falhou (senão o Fluxo fica preso e a ocupação nunca sai).
+            var prdConfirmada = Etapa == EtapaDoFluxo.Prd && Estado == EstadoEtapa.AguardandoAprovacao && ConfirmadaEm is not null;
+            if (Estado is not (EstadoEtapa.NaoIniciado or EstadoEtapa.Falhou) && !prdConfirmada)
+                return TransicaoInvalida();
+
+            Estado = EstadoEtapa.Falhou;
+            CodigoFalha = CodigoFalhaDeDisparo;
+            Marcar(em);
+            return Result.Sucesso();
+        }
+
+        // E4: Reexecutar só vale com a Etapa falhou. Sobe a contagem e não muda o Estado (quem leva a executando é o esteira-abrir).
+        public Result Reexecutar(DateTime em)
+        {
+            if (Estado != EstadoEtapa.Falhou)
+                return Result.Falha(new Erro("etapa.reexecucao-invalida", "Só uma Etapa que falhou pode ser reexecutada.", TipoErro.Conflict));
+
+            TentativasDeDisparo++;
+            AtualizadaEm = em;
+            return Result.Sucesso();
+        }
+
         // nao-iniciado -> aguardando-aprovacao, só na prd (chamado pelo Fluxo quando qa e hml estão decididos).
         internal Result AguardarAprovacao(DateTime em)
         {
@@ -214,6 +245,10 @@ namespace Esteira.Domain.Entregas
             Marcar(eventoEm);
             return Result.Sucesso();
         }
+
+        // E4: o Fluxo foi Superado; só avança AtualizadaEm (sempre muda o valor) para a gravação conferir o token da Etapa.
+        internal void RegistrarSuperacao(DateTime em)
+            => AtualizadaEm = em > AtualizadaEm ? em : AtualizadaEm.AddTicks(1);
 
         private void Marcar(DateTime em)
         {

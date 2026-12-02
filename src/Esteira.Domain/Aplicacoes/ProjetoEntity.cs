@@ -14,6 +14,11 @@ namespace Esteira.Domain.Aplicacoes
         public Stack Stack { get; private set; }
         public bool Ativo { get; private set; }
 
+        // E4 (ADR-0025): os repositórios da própria Esteira rodam com ESTEIRA_FALLBACK=true e ficam fora do esquema de Entrega/Fluxo.
+        // Reconhecidos pelo último segmento do caminho; a Esteira não enxerga a variável de CI do repositório.
+        public bool DaPropriaEsteira
+            => Caminho.Split('/')[^1] is "esteira-api" or "esteira-frontend";
+
         // Dados vêm do GitLab (não é digitação do usuário): valor inválido é erro de programação.
         public static ProjetoEntity Criar(long aplicacaoId, long projetoGitLabId, string caminho, string nome, Stack stack)
         {
