@@ -196,7 +196,9 @@ namespace Esteira.Application.Entregas.Orquestracao
                 var ambienteAtual = etapa.Etapa switch { EtapaDoFluxo.Qa => AmbienteDeploy.Qa, EtapaDoFluxo.Hml => AmbienteDeploy.Hml, _ => AmbienteDeploy.Producao };
                 var emCurso = await acoes.ObterPorChaveAsync(
                     AcaoBotEntity.MontarChaveDeFluxo(contexto.AplicacaoId, fluxo.Id, TipoAcaoBot.Reexecutar, ambienteAtual, etapa.TentativasDeDisparo), cancellationToken);
-                if (emCurso is { Estado: EstadoAcaoBot.Pedida or EstadoAcaoBot.Executando })
+                // Confirmada também conta enquanto a nova pipeline ainda não chegou à Etapa (o esteira-abrir leva a Etapa a `executando` com o id dela).
+                if (emCurso is { Estado: EstadoAcaoBot.Pedida or EstadoAcaoBot.Executando }
+                    || emCurso is { Estado: EstadoAcaoBot.Confirmada, PipelineId: { } nova } && nova != etapa.PipelineGitLabId)
                     return Result.Falha(OrquestracaoErros.ReexecucaoInvalida);
             }
 

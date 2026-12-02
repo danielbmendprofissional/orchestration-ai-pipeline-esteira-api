@@ -187,6 +187,31 @@ namespace Esteira.Application.Tests.Entregas
 
             etapa.TentativasDeDisparo.Should().Be(2);
         }
+        [Theory, DisplayName("E4 review r5: Ação Confirmada com a pipeline nova ainda não reportada na Etapa (esteira-abrir não chegou) segue em curso; depois que a nova pipeline falha, libera")]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task ConfirmadaSemEsteiraAbrir_SegueEmCurso(bool novaPipelineJaFalhou)
+        {
+            Falhou(EtapaDoFluxo.Hml);
+            var etapa = _fluxo.Etapa(EtapaDoFluxo.Hml);
+            await Orquestrador().ReexecutarAsync(Contexto, _fluxo, etapa, Ct);
+            var primeira = _pedidas.Single();
+            primeira.Iniciar(T0.AddHours(2)).IsSuccess.Should().BeTrue();
+            primeira.RegistrarPipeline(777);
+            primeira.Confirmar(T0.AddHours(2)).IsSuccess.Should().BeTrue();
+            _acoes.ObterPorChaveAsync(primeira.ChaveIdempotencia, Arg.Any<CancellationToken>()).Returns(primeira);
+            if (novaPipelineJaFalhou)
+            {
+                etapa.IniciarExecucao(777, T0.AddHours(3)).IsSuccess.Should().BeTrue();
+                etapa.AplicarStatusDaPipeline("failed", T0.AddHours(4)).IsSuccess.Should().BeTrue();
+            }
+
+            var r = await Orquestrador().ReexecutarAsync(Contexto, _fluxo, etapa, Ct);
+
+            r.IsSuccess.Should().Be(novaPipelineJaFalhou);
+            _pedidas.Should().HaveCount(novaPipelineJaFalhou ? 2 : 1);
+        }
+
 
         [Fact, DisplayName("15: Etapa que não falhou recebe 409 etapa.reexecucao-invalida e nada é gravado")]
         public async Task EtapaQueNaoFalhou()
