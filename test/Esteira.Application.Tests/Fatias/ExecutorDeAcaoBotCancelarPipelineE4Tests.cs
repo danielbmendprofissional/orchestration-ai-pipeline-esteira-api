@@ -116,6 +116,7 @@ namespace Esteira.Application.Tests.Fatias
         [Fact, DisplayName("11: cancelar-pipeline cancela a pipeline guardada, apaga a tag fluxo/<id> e confirma")]
         public async Task CancelaEApagaATag()
         {
+            _fluxo.Superar(FluxoId + 1, Agora.AddMinutes(-6)).IsSuccess.Should().BeTrue();  // a tag só cai para Fluxo Superado
             var acao = Acao(TipoAcaoBot.CancelarPipeline, AmbienteDeploy.Qa);
             acao.RegistrarPipeline(8123);
             _gitlab.CancelarPipelineAsync(Grupo, ProjetoGitLabId, 8123, Arg.Any<CancellationToken>())
@@ -149,6 +150,7 @@ namespace Esteira.Application.Tests.Fatias
         [Fact, DisplayName("11: cancelar-pipeline sem pipeline guardada só apaga a tag")]
         public async Task SemPipeline_SoApagaATag()
         {
+            _fluxo.Superar(FluxoId + 1, Agora.AddMinutes(-6)).IsSuccess.Should().BeTrue();  // a tag só cai para Fluxo Superado
             var acao = Acao(TipoAcaoBot.CancelarPipeline, AmbienteDeploy.Qa);
             _gitlab.ApagarTagAsync(Grupo, ProjetoGitLabId, Tag, Arg.Any<CancellationToken>()).Returns(Result.Sucesso());
 
@@ -157,6 +159,22 @@ namespace Esteira.Application.Tests.Fatias
             r.Situacao.Should().Be(SituacaoDaExecucao.Concluida);
             await _gitlab.DidNotReceiveWithAnyArgs().CancelarPipelineAsync(default!, default, default, default);
             await _gitlab.Received(1).ApagarTagAsync(Grupo, ProjetoGitLabId, Tag, Arg.Any<CancellationToken>());
+        }
+
+        [Fact, DisplayName("25: cancelar-pipeline de Fluxo que NÃO foi Superado (Atalho) cancela a pipeline do qa e preserva a tag fluxo/<id>, que a produção usa")]
+        public async Task Atalho_CancelaSemApagarATag()
+        {
+            _fluxo.Etapa(EtapaDoFluxo.Qa).IniciarExecucao(8123, Agora.AddMinutes(-5));
+            var acao = Acao(TipoAcaoBot.CancelarPipeline, AmbienteDeploy.Qa);
+            _gitlab.CancelarPipelineAsync(Grupo, ProjetoGitLabId, 8123, Arg.Any<CancellationToken>())
+                .Returns(Result<PipelineGitLabDto>.Sucesso(new PipelineGitLabDto(8123, "canceled")));
+
+            var r = await Executor().ExecutarAsync(acao.PublicId, Ct);
+
+            r.Situacao.Should().Be(SituacaoDaExecucao.Concluida);
+            await _gitlab.Received(1).CancelarPipelineAsync(Grupo, ProjetoGitLabId, 8123, Arg.Any<CancellationToken>());
+            await _gitlab.DidNotReceiveWithAnyArgs().ApagarTagAsync(default!, default, default!, default);
+            acao.Estado.Should().Be(EstadoAcaoBot.Confirmada);
         }
 
         [Fact, DisplayName("11: GitLab indisponível ao cancelar é transitório (o retry do consumer repete) e a Ação segue executando")]

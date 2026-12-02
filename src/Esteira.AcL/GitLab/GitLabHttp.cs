@@ -391,7 +391,7 @@ namespace Esteira.AcL.GitLab
         public async Task<Result<string>> ObterUltimoShaVerdeAsync(
             string grupoCaminho, long projetoId, string referencia, CancellationToken cancellationToken = default)
         {
-            var url = $"api/v4/projects/{projetoId}/pipelines?ref={Uri.EscapeDataString(referencia)}&status=success&source=push&order_by=id&sort=desc&per_page=1";
+            var url = $"api/v4/projects/{projetoId}/pipelines?ref={Uri.EscapeDataString(referencia)}&order_by=id&sort=desc&per_page=1";
             var resposta = await ExecutarAsync(grupoCaminho, HttpMethod.Get, url, null, cancellationToken);
             if (resposta.Erro is not null)
                 return Result<string>.Falha(resposta.Erro);
@@ -402,6 +402,7 @@ namespace Esteira.AcL.GitLab
 
             var lido = await LerJsonAsync(mensagem, raiz =>
                 raiz.ValueKind == JsonValueKind.Array && raiz.GetArrayLength() > 0
+                    && raiz[0].TryGetProperty("status", out var status) && status.GetString() == "success"
                     ? raiz[0].GetProperty("sha").GetString()
                     : null, cancellationToken);
             if (!lido.IsSuccess)

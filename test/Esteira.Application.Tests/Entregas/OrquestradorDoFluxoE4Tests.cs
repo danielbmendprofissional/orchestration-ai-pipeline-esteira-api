@@ -330,6 +330,36 @@ namespace Esteira.Application.Tests.Entregas
             _ocupacoes.Linhas.Should().ContainSingle(o => o.Ambiente == AmbienteDeploy.Producao && o.FluxoId == fluxo.Id);
         }
 
+        [Fact, DisplayName("25: Atalho com a pipeline do qa rodando grava cancelar-pipeline (qa) com o PipelineId dela; o Fluxo não é Superado e nada mais é pedido")]
+        public async Task AtalhoComQaRodando_CancelaAPipeline()
+        {
+            var fluxo = NovoFluxo();
+            fluxo.Etapa(EtapaDoFluxo.Qa).IniciarExecucao(4711, T0.AddMinutes(1)).IsSuccess.Should().BeTrue();
+            fluxo.Etapa(EtapaDoFluxo.Qa).Pular("Chefe", "incidente em produção", T0.AddMinutes(2)).IsSuccess.Should().BeTrue();
+
+            var r = await Orquestrador().AoPularQaEmExecucaoAsync(Contexto, fluxo, Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            var acao = UmaAcao();
+            (acao.Tipo, acao.Ambiente, acao.FluxoId, acao.PipelineId).Should().Be((TipoAcaoBot.CancelarPipeline, AmbienteDeploy.Qa, (long?)fluxo.Id, (long?)4711));
+            fluxo.Superado.Should().BeFalse();
+            await _publicador.Received(1).Publish(Arg.Is<AcaoBotPedida>(m => m.AcaoId == acao.PublicId && m.Tipo == "cancelar-pipeline"), Arg.Any<CancellationToken>());
+        }
+
+        [Fact, DisplayName("25: Atalho com o qa sem pipeline (nunca rodou) ou com Features:E4 desligada não grava cancelamento")]
+        public async Task AtalhoSemPipelineOuComFlagDesligada_NaoCancela()
+        {
+            var semPipeline = NovoFluxo();
+            semPipeline.Etapa(EtapaDoFluxo.Qa).Pular("Chefe", "incidente em produção", T0).IsSuccess.Should().BeTrue();
+            var comPipeline = NovoFluxo();
+            comPipeline.Etapa(EtapaDoFluxo.Qa).IniciarExecucao(4711, T0.AddMinutes(1)).IsSuccess.Should().BeTrue();
+
+            (await Orquestrador().AoPularQaEmExecucaoAsync(Contexto, semPipeline, Ct)).IsSuccess.Should().BeTrue();
+            (await Orquestrador(ligada: false).AoPularQaEmExecucaoAsync(Contexto, comPipeline, Ct)).IsSuccess.Should().BeTrue();
+
+            _pedidas.Should().BeEmpty();
+        }
+
         [Fact, DisplayName("9: liberar o hml promove o primeiro da fila (FIFO): reserva para ele, sai da fila e a Ação promover é gravada; o segundo segue esperando")]
         public async Task LiberarPromoveOPrimeiroDaFila()
         {

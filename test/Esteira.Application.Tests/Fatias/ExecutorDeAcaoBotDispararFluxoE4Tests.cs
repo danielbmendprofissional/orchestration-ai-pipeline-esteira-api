@@ -131,6 +131,27 @@ namespace Esteira.Application.Tests.Fatias
             _fluxo.Etapa(EtapaDoFluxo.Qa).Estado.Should().Be(EstadoEtapa.NaoIniciado, "quem leva a Etapa a executando é o esteira-abrir");
         }
 
+        [Fact, DisplayName("25: Atalho (disparar-fluxo em production) publica o SHA gravado no Fluxo na abertura, nunca recalculado pelo último verde da main")]
+        public async Task Atalho_UsaOShaGravadoNaAbertura()
+        {
+            _fluxo.Etapa(EtapaDoFluxo.Qa).Pular("Diretoria", "incidente", Agora.AddMinutes(-3)).IsSuccess.Should().BeTrue();
+            _fluxo.Etapa(EtapaDoFluxo.Hml).Pular("Diretoria", "incidente", Agora.AddMinutes(-3)).IsSuccess.Should().BeTrue();
+            var atalho = Definir(AcaoBotEntity.CriarDeFluxo(AppId, ProjetoId, FluxoId, TipoAcaoBot.DispararFluxo, AmbienteDeploy.Producao, 0, PessoaId, Agora.AddMinutes(-2)).Value, 2);
+            _acoes.ObterPorPublicIdAsync(atalho.PublicId, Arg.Any<CancellationToken>()).Returns(atalho);
+            // A main andou depois da abertura: um recálculo pegaria este SHA.
+            _gitlab.ObterUltimoShaVerdeAsync(Grupo, ProjetoGitLabId, "main", Arg.Any<CancellationToken>())
+                .Returns(Result<string>.Sucesso("ffffffffffffffffffffffffffffffffffffffff"));
+
+            var r = await Executor().ExecutarAsync(atalho.PublicId, Ct);
+
+            r.Situacao.Should().Be(SituacaoDaExecucao.Concluida);
+            await _gitlab.DidNotReceiveWithAnyArgs().ObterUltimoShaVerdeAsync(default!, default, default!, default);
+            await _gitlab.Received(1).CriarTagAsync(Grupo, ProjetoGitLabId, Tag, Sha, Arg.Any<CancellationToken>());
+            _variaveis!["FLUXO_SHA"].Should().Be(Sha);
+            _variaveis["PIPELINE_ENV"].Should().Be("production");
+            _variaveis["ATALHO_POR"].Should().Be("Diretoria");
+        }
+
         [Fact, DisplayName("E4 review: disparar-fluxo de Fluxo já Superado confirma a Ação sem criar tag nem pipeline")]
         public async Task FluxoSuperado_NaoDispara()
         {

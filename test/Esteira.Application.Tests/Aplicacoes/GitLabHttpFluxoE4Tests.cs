@@ -43,7 +43,7 @@ namespace Esteira.Application.Tests.Aplicacoes
             return (new GitLabHttp(http, Options.Create(opcoes), new FakeLogger<GitLabHttp>()), handler);
         }
 
-        [Fact, DisplayName("ObterUltimoShaVerde: pega a pipeline success mais recente da ref e devolve o SHA dela")]
+        [Fact, DisplayName("ObterUltimoShaVerde: pega a pipeline mais recente da ref, de qualquer origem e status, e devolve o SHA dela se success")]
         public async Task UltimoShaVerde_Devolve()
         {
             var (gitlab, handler) = Criar(_ => Json(HttpStatusCode.OK, $$"""[{"id":9,"sha":"{{Sha}}","status":"success"}]"""));
@@ -55,8 +55,26 @@ namespace Esteira.Application.Tests.Aplicacoes
             var pedido = handler.Pedidos.Should().ContainSingle().Subject;
             pedido.Method.Should().Be(HttpMethod.Get);
             pedido.RequestUri!.AbsolutePath.Should().Be("/api/v4/projects/10/pipelines");
-            pedido.RequestUri.Query.Should().Contain("ref=main").And.Contain("status=success").And.Contain("order_by=id").And.Contain("sort=desc").And.Contain("source=push");
+            pedido.RequestUri.Query.Should().Contain("ref=main").And.Contain("order_by=id").And.Contain("sort=desc");
+            pedido.RequestUri.Query.Should().NotContain("status=").And.NotContain("source=");
             pedido.Headers.GetValues("PRIVATE-TOKEN").Should().ContainSingle().Which.Should().Be(Token);
+        }
+
+        [Theory, DisplayName("ObterUltimoShaVerde: pipeline mais recente da main que não está success (falhou, cancelada, rodando) recusa, mesmo com verde mais antigo (E4.7, critério 2)")]
+        [InlineData("failed")]
+        [InlineData("canceled")]
+        [InlineData("running")]
+        [InlineData("pending")]
+        [InlineData("created")]
+        public async Task UltimoShaVerde_MaisRecenteNaoVerde_Recusa(string status)
+        {
+            // O GitLab devolve só a mais recente (per_page=1, sem filtro); o verde antigo nem entra na resposta.
+            var (gitlab, _) = Criar(_ => Json(HttpStatusCode.OK, $$"""[{"id":9,"sha":"{{Sha}}","status":"{{status}}"}]"""));
+
+            var r = await gitlab.ObterUltimoShaVerdeAsync("valuto", 10, "main", Ct);
+
+            r.IsSuccess.Should().BeFalse();
+            r.Errors[0].Code.Should().Be("gitlab.sem-pipeline-verde");
         }
 
         [Fact, DisplayName("ObterUltimoShaVerde sem nenhuma pipeline verde: erro gitlab.sem-pipeline-verde")]

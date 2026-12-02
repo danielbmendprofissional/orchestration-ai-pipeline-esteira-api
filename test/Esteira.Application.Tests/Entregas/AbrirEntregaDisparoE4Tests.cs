@@ -47,6 +47,7 @@ namespace Esteira.Application.Tests.Entregas
         private readonly IUnitOfWork _uow = Substitute.For<IUnitOfWork>();
         private readonly IPublishEndpoint _publicador = Substitute.For<IPublishEndpoint>();
         private readonly IOpcoesDaOrquestracao _opcoes = Substitute.For<IOpcoesDaOrquestracao>();
+        private readonly IConsultasDaOrquestracao _consultas = Substitute.For<IConsultasDaOrquestracao>();
         private readonly Guid _aplicacaoPublicId = Guid.NewGuid();
         private readonly ProjetoEntity _api = NovoProjeto(10, "valuto/api");
         private readonly ProjetoEntity _front = NovoProjeto(11, "valuto/front");
@@ -111,7 +112,7 @@ namespace Esteira.Application.Tests.Entregas
 
         private AbrirEntregaHandler Handler()
             => new(_acesso, _autorizacao, _aplicacoes, _projetos, _pessoas, _entregas, _usuario, _auditoria, new RelogioFixo(),
-                _gitlab, _acoes, _uow, _publicador, _opcoes);
+                _gitlab, _acoes, _uow, _publicador, _opcoes, _consultas);
 
         private sealed class RelogioFixo : TimeProvider
         {
@@ -167,6 +168,61 @@ namespace Esteira.Application.Tests.Entregas
             await _entregas.DidNotReceiveWithAnyArgs().AdicionarAsync(default!, default);
             await _acoes.DidNotReceiveWithAnyArgs().AdicionarAsync(default!, default);
             await _uow.DidNotReceive().SaveChangesAsync();
+        }
+
+        private void Parado(ProjetoEntity p, AmbienteDeploy ambiente, EstadoEtapa estado, Guid entrega, Guid fluxo)
+            => _consultas.ObterFluxoParadoAsync(Arg.Is<IReadOnlyCollection<long>>(ids => ids.Contains(p.Id)), Arg.Any<CancellationToken>())
+                .Returns(new FluxoParado(entrega, fluxo, p.Id, ambiente, estado));
+
+        [Theory, DisplayName("23: Projeto tocado com Fluxo parado (falhou/bloqueada no hml ou na produção) recusa com 409 entrega.projeto-com-fluxo-parado e não grava nada")]
+        [InlineData(AmbienteDeploy.Hml, EstadoEtapa.Falhou)]
+        [InlineData(AmbienteDeploy.Hml, EstadoEtapa.Bloqueada)]
+        [InlineData(AmbienteDeploy.Producao, EstadoEtapa.Falhou)]
+        [InlineData(AmbienteDeploy.Producao, EstadoEtapa.Bloqueada)]
+        public async Task ProjetoComFluxoParado(AmbienteDeploy ambiente, EstadoEtapa estado)
+        {
+            var entregaParada = Guid.NewGuid();
+            var fluxoParado = Guid.NewGuid();
+            Parado(_front, ambiente, estado, entregaParada, fluxoParado);
+
+            var r = await Handler().Handle(Comando(_api, _front), Ct);
+
+            r.IsSuccess.Should().BeFalse();
+            var erro = r.Errors.Single();
+            erro.Code.Should().Be("entrega.projeto-com-fluxo-parado");
+            erro.Type.Should().Be(TipoErro.Conflict);
+            erro.Message.Should().Contain(fluxoParado.ToString()).And.Contain(entregaParada.ToString())
+                .And.Contain(ambiente == AmbienteDeploy.Hml ? "hml" : "produção")
+                .And.Contain("Reexecutar").And.Contain("Atalho");
+            await _entregas.DidNotReceiveWithAnyArgs().AdicionarAsync(default!, default);
+            await _acoes.DidNotReceiveWithAnyArgs().AdicionarAsync(default!, default);
+            await _uow.DidNotReceive().SaveChangesAsync();
+            await _gitlab.DidNotReceiveWithAnyArgs().ObterUltimoShaVerdeAsync(default!, default, default!, default);
+        }
+
+        [Fact, DisplayName("23: sem Fluxo parado nos Projetos tocados a abertura segue; a consulta recebe só os Projetos do esquema (sem o da própria Esteira)")]
+        public async Task SemFluxoParado_Abre()
+        {
+            var propria = NovoProjeto(12, "valuto/esteira/esteira-api");
+            Registrar(propria);
+
+            var r = await Handler().Handle(Comando(_api, propria), Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            await _consultas.Received(1).ObterFluxoParadoAsync(
+                Arg.Is<IReadOnlyCollection<long>>(ids => ids.Count == 1 && ids.Contains(_api.Id)), Arg.Any<CancellationToken>());
+        }
+
+        [Fact, DisplayName("23: com Features:E4 desligada a abertura não consulta Fluxo parado (comportamento da E3)")]
+        public async Task FluxoParado_FlagDesligada()
+        {
+            _opcoes.E4Ligada.Returns(false);
+            Parado(_api, AmbienteDeploy.Hml, EstadoEtapa.Falhou, Guid.NewGuid(), Guid.NewGuid());
+
+            var r = await Handler().Handle(Comando(_api), Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            await _consultas.DidNotReceiveWithAnyArgs().ObterFluxoParadoAsync(default!, default);
         }
 
         [Fact, DisplayName("2: GitLab fora ao ler a main devolve o erro dele (não vira main-vermelha) e não grava nada")]

@@ -28,6 +28,10 @@ namespace Esteira.Application.Entregas.Orquestracao
         // O hml do Fluxo ficou reprovada/pulada (reprovar, Atalho): solta o que ele ocupa ou espera no hml e promove a fila.
         Task<Result> AoSairDoHmlAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default);
 
+        // E4.7 (critério 25): o Atalho pulou o qa enquanto a pipeline dele ainda rodava (a Etapa estava `executando` com PipelineGitLabId):
+        // grava a Ação `cancelar-pipeline` (qa) para ela. O SHA do Fluxo não muda: o Atalho só publica o gravado na abertura.
+        Task<Result> AoPularQaEmExecucaoAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default);
+
         // E4.4 (critério 11): o `esteira-abrir` do qa registrou o Artefato do `novoFluxo`: os Fluxos mais velhos do Projeto com o qa não aprovado
         // ficam Superados (cancelar-pipeline + tag), soltam ocupação/fila, e a Entrega encerra quando todos os Fluxos dela estão Superados.
         Task<Result> AoSuperarAsync(ContextoDaOrquestracao contexto, FluxoEntity novoFluxo, CancellationToken cancellationToken = default);

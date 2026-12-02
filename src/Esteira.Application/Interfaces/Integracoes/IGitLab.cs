@@ -120,7 +120,9 @@ namespace Esteira.Application.Interfaces.Integracoes
 
         // ---- Fluxo (E4, ADR-0010): o bot escolhe o SHA e cria/apaga a tag `fluxo/<id>` ----
 
-        // SHA da pipeline `success` mais recente da referência (a `main`). Nenhuma pipeline verde -> gitlab.sem-pipeline-verde (NotFound).
+        // SHA da pipeline MAIS RECENTE da referência (a `main`), de qualquer origem e status, só se ela está `success`.
+        // Mais recente falhada/cancelada/em andamento ou nenhuma pipeline -> gitlab.sem-pipeline-verde (NotFound), que a
+        // abertura da Entrega traduz em entrega.main-vermelha. Verde antigo atrás de um vermelho não serve.
         Task<Result<string>> ObterUltimoShaVerdeAsync(
             string grupoCaminho, long projetoId, string referencia, CancellationToken cancellationToken = default);
 

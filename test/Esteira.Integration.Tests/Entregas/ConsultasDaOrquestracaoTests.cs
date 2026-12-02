@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using AwesomeAssertions;
 using Esteira.Data.Entregas;
+using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Entregas;
 using Esteira.Integration.Tests.Aplicacoes;
 using Esteira.Integration.Tests.Infraestrutura;
@@ -48,6 +49,42 @@ namespace Esteira.Integration.Tests.Entregas
             var consultas = new ConsultasDaOrquestracao(ctx);
             (await consultas.ObterAbertaPorDoFluxoAsync(c.Fluxo().Id, Ct)).Should().Be(c.Pessoa.Id);
             (await consultas.ObterAbertaPorDoFluxoAsync(long.MaxValue, Ct)).Should().BeNull();
+        }
+
+        [Fact, DisplayName("23: ObterFluxoParado acha Fluxo vivo com hml/prd falhou ou bloqueada do Projeto; qa falhou, Fluxo Superado e outro Projeto não contam")]
+        public async Task FluxoParado()
+        {
+            var c = await CenarioDeEntrega.CriarAsync(infra);
+            var projeto = c.Projetos[0].Id;
+            var fluxo = c.Fluxo();
+
+            await using (var ctx = ContextoDoCadastro.Novo(infra))
+            {
+                var consultas = new ConsultasDaOrquestracao(ctx);
+                (await consultas.ObterFluxoParadoAsync([projeto], Ct)).Should().BeNull();
+
+                // qa falhou não trava (a regra é do hml e da produção).
+                var vivo = (await new EntregaRepositorio(ctx).ObterFluxoPorPublicIdAsync(fluxo.PublicId, Ct))!;
+                vivo.Etapa(EtapaDoFluxo.Qa).IniciarExecucao(1, CenarioDeEntrega.T0).IsSuccess.Should().BeTrue();
+                vivo.Etapa(EtapaDoFluxo.Qa).AplicarStatusDaPipeline("failed", CenarioDeEntrega.T0.AddMinutes(1)).IsSuccess.Should().BeTrue();
+                await ctx.SaveChangesAsync(Ct);
+                (await consultas.ObterFluxoParadoAsync([projeto], Ct)).Should().BeNull();
+
+                // hml falhou trava.
+                vivo.Etapa(EtapaDoFluxo.Hml).IniciarExecucao(2, CenarioDeEntrega.T0.AddMinutes(2)).IsSuccess.Should().BeTrue();
+                vivo.Etapa(EtapaDoFluxo.Hml).AplicarStatusDaPipeline("failed", CenarioDeEntrega.T0.AddMinutes(3)).IsSuccess.Should().BeTrue();
+                await ctx.SaveChangesAsync(Ct);
+                var parado = await consultas.ObterFluxoParadoAsync([projeto], Ct);
+                parado.Should().NotBeNull();
+                (parado!.FluxoPublicId, parado.EntregaPublicId, parado.ProjetoId, parado.Ambiente, parado.Estado)
+                    .Should().Be((vivo.PublicId, c.Entrega.PublicId, projeto, AmbienteDeploy.Hml, EstadoEtapa.Falhou));
+                (await consultas.ObterFluxoParadoAsync([projeto + 1000], Ct)).Should().BeNull();
+
+                // Superado deixa de contar.
+                vivo.Superar(vivo.Id + 1, CenarioDeEntrega.T0.AddMinutes(4)).IsSuccess.Should().BeTrue();
+                await ctx.SaveChangesAsync(Ct);
+                (await consultas.ObterFluxoParadoAsync([projeto], Ct)).Should().BeNull();
+            }
         }
 
         [Fact, DisplayName("17: o Deploy por Destino grava e é achado por Etapa+Destino")]

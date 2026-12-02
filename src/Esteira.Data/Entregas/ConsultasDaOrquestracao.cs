@@ -23,6 +23,26 @@ namespace Esteira.Data.Entregas
                 .OrderBy(o => o.Id)
                 .ToListAsync(cancellationToken);
 
+        public async Task<FluxoParado?> ObterFluxoParadoAsync(IReadOnlyCollection<long> projetoIds, CancellationToken cancellationToken = default)
+        {
+            var ids = projetoIds.ToArray();
+            var linha = await (
+                from etapa in contexto.Set<EtapaFluxoEntity>().AsNoTracking()
+                join fluxo in contexto.Set<FluxoEntity>().AsNoTracking() on etapa.FluxoId equals fluxo.Id
+                join entrega in contexto.Set<EntregaEntity>().AsNoTracking() on fluxo.EntregaId equals entrega.Id
+                where ids.Contains(fluxo.ProjetoId) && fluxo.SuperadoEm == null && entrega.Situacao == SituacaoEntrega.Aberta
+                    && (etapa.Etapa == EtapaDoFluxo.Hml || etapa.Etapa == EtapaDoFluxo.Prd)
+                    && (etapa.Estado == EstadoEtapa.Falhou || etapa.Estado == EstadoEtapa.Bloqueada)
+                orderby etapa.Id
+                select new { EntregaPublicId = entrega.PublicId, FluxoPublicId = fluxo.PublicId, fluxo.ProjetoId, etapa.Etapa, etapa.Estado })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            return linha is null
+                ? null
+                : new FluxoParado(linha.EntregaPublicId, linha.FluxoPublicId, linha.ProjetoId,
+                    linha.Etapa == EtapaDoFluxo.Hml ? AmbienteDeploy.Hml : AmbienteDeploy.Producao, linha.Estado);
+        }
+
         public async Task<long?> ObterAbertaPorDoFluxoAsync(long fluxoId, CancellationToken cancellationToken = default)
             => await contexto.Set<FluxoEntity>().AsNoTracking()
                 .Where(f => f.Id == fluxoId)

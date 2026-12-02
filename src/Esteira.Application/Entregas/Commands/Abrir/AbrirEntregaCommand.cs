@@ -40,7 +40,8 @@ namespace Esteira.Application.Entregas.Commands.Abrir
         IAcaoBotRepositorio? acoes = null,
         IUnitOfWork? uow = null,
         IPublishEndpoint? publicador = null,
-        IOpcoesDaOrquestracao? orquestracao = null) : IRequestHandler<AbrirEntregaCommand, Result<Guid>>
+        IOpcoesDaOrquestracao? orquestracao = null,
+        IConsultasDaOrquestracao? consultas = null) : IRequestHandler<AbrirEntregaCommand, Result<Guid>>
     {
         private static readonly Erro SemPermissao = new(
             "entrega.sem-permissao", "Só Membro da Aplicação ou MOR abre uma Entrega.", TipoErro.Forbidden);
@@ -53,6 +54,12 @@ namespace Esteira.Application.Entregas.Commands.Abrir
 
         private static readonly Erro ProjetoInvalido = new(
             "entrega.projeto-invalido", "O Projeto não pertence à Aplicação ou está inativo.", TipoErro.Validation);
+
+        private static Result<Guid> FluxoParadoErro(FluxoParado parado) => Result<Guid>.Falha(new Erro(
+            "entrega.projeto-com-fluxo-parado",
+            $"O Fluxo {parado.FluxoPublicId} da Entrega {parado.EntregaPublicId} está parado ({EnumKebab.Texto(parado.Estado)}) no "
+                + $"{(parado.Ambiente == AmbienteDeploy.Hml ? "hml" : "produção")}; Reexecutar a Etapa ou o Atalho destravam. Só depois uma Entrega nova pode tocar o Projeto.",
+            TipoErro.Conflict));
 
         public async Task<Result<Guid>> Handle(AbrirEntregaCommand request, CancellationToken cancellationToken)
         {
@@ -93,6 +100,14 @@ namespace Esteira.Application.Entregas.Commands.Abrir
             var disparos = new List<(FluxoEntity Fluxo, ProjetoEntity Projeto)>();
             if (orquestracao is { E4Ligada: true } && gitlab is not null)
             {
+                // E4.7 (critério 23): Projeto com Fluxo parado no hml ou na produção não recebe Entrega nova (a abertura de hotfix não passa por aqui).
+                var tocados = entrega.Value.Fluxos
+                    .Select(f => fluxos.Single(x => x.Projeto.Id == f.ProjetoId).Projeto)
+                    .Where(p => !p.DaPropriaEsteira).Select(p => p.Id).Distinct().ToArray();
+                if (consultas is not null && tocados.Length > 0
+                    && await consultas.ObterFluxoParadoAsync(tocados, cancellationToken) is { } parado)
+                    return FluxoParadoErro(parado);
+
                 foreach (var fluxo in entrega.Value.Fluxos)
                 {
                     var projeto = fluxos.Single(f => f.Projeto.Id == fluxo.ProjetoId).Projeto;

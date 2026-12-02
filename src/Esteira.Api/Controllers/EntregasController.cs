@@ -63,15 +63,17 @@ namespace Esteira.Api.Controllers
             => await mediator.Send(new ConfirmarProducaoCommand(entregaId, fluxoId, corpo?.Motivo), cancellationToken);
 
         // E4.3: Substituir (hml). Fluxo da fila toma o hml e o ocupante vira Superado. Publicador ou MOR; 404 igual para sem papel e inexistente.
+        // E4.7 (critério 24): corpo `{motivo}` obrigatório (não vazio após trim), senão 400 fluxo.motivo-obrigatorio; vai na auditoria.
         [HttpPost("{entregaId:guid}/fluxos/{fluxoId:guid}/substituir")]
         [FeatureFlag("E4")]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status400BadRequest)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
-        public async Task<Result> Substituir(Guid entregaId, Guid fluxoId, CancellationToken cancellationToken)
-            => await mediator.Send(new SubstituirFluxoCommand(entregaId, fluxoId), cancellationToken);
+        public async Task<Result> Substituir(Guid entregaId, Guid fluxoId, [FromBody] MotivoRequest? corpo, CancellationToken cancellationToken)
+            => await mediator.Send(new SubstituirFluxoCommand(entregaId, fluxoId, corpo?.Motivo), cancellationToken);
 
         // E4.5: Reexecutar a Etapa que falhou (corpo vazio `{}`; não lido). qa/hml: Aprovador técnico; prd: Publicador; MOR em todas.
         // 404 igual para sem papel e inexistente; 403 só com papel sem a ação; 409 etapa.reexecucao-invalida fora de `falhou`.

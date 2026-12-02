@@ -142,6 +142,9 @@ namespace Esteira.Application.Entregas.Aprovacoes
                     {
                         var contexto = new ContextoDaOrquestracao(entrega.AplicacaoId, pessoa.Id);
                         var orquestrado = orquestra ? await orquestrador!.AoSairDoHmlAsync(contexto, fluxo, cancellationToken) : Result.Sucesso();
+                        // E4.7 (critério 25): a pipeline do qa ainda rodava (a Etapa estava `executando`): o Atalho a cancela; o SHA segue o da abertura.
+                        if (orquestrado.IsSuccess && orquestra && estadosAntes[0] == EstadoEtapa.Executando)
+                            orquestrado = await orquestrador!.AoPularQaEmExecucaoAsync(contexto, fluxo, cancellationToken);
                         if (orquestrado.IsSuccess && comentador is not null && mudou)
                             orquestrado = await comentador.PedirAsync(contexto, fluxo, ordenadoPor, motivo, pessoa.Nome, cancellationToken);
                         if (!orquestrado.IsSuccess)

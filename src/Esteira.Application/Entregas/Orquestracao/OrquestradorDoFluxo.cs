@@ -73,6 +73,18 @@ namespace Esteira.Application.Entregas.Orquestracao
                 : Result.Sucesso();
         }
 
+        public async Task<Result> AoPularQaEmExecucaoAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default)
+        {
+            if (await InertoAsync(fluxo, cancellationToken) || fluxo.Etapa(EtapaDoFluxo.Qa).PipelineGitLabId is null)
+                return Result.Sucesso();
+
+            var agora = relogio.GetUtcNow().UtcDateTime;
+            var pedido = await PedirCancelamentoAsync(contexto, contexto.AplicacaoId, fluxo, AmbienteDeploy.Qa, EtapaDoFluxo.Qa, agora, cancellationToken);
+            if (pedido.IsSuccess)
+                Auditar(contexto, fluxo, AmbienteDeploy.Qa, "cancelou a pipeline do qa (Atalho)");
+            return pedido;
+        }
+
         // Duas fases: primeiro todos os elegíveis viram Superados (e pedem `cancelar-pipeline`), depois soltam ocupação e fila. Assim a
         // liberação de um nunca promove outro que também está sendo Superado agora.
         public async Task<Result> AoSuperarAsync(ContextoDaOrquestracao contexto, FluxoEntity novoFluxo, CancellationToken cancellationToken = default)
@@ -182,7 +194,7 @@ namespace Esteira.Application.Entregas.Orquestracao
             return await ReservarEPedirAsync(contexto, fluxo, AmbienteDeploy.Hml, cancellationToken);
         }
 
-        // Ação `cancelar-pipeline` do Fluxo Superado: leva o PipelineGitLabId da Etapa (se houver); o executor também apaga a tag `fluxo/<id>`.
+        // Ação `cancelar-pipeline` do Fluxo Superado: leva o PipelineGitLabId da Etapa (se houver); o executor também apaga a tag `fluxo/<id>` quando o Fluxo é Superado (no Atalho a tag fica: a produção publica por ela).
         private async Task<Result> PedirCancelamentoAsync(
             ContextoDaOrquestracao contexto, long aplicacaoId, FluxoEntity fluxo, AmbienteDeploy ambiente, EtapaDoFluxo etapa, DateTime agora, CancellationToken ct)
         {

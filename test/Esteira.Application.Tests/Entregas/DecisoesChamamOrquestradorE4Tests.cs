@@ -71,6 +71,7 @@ namespace Esteira.Application.Tests.Entregas
                 .Returns(_ => { _ordem.Add("orquestrador"); return Task.FromResult(Result.Sucesso()); });
             _orquestrador.AoSairDoHmlAsync(Arg.Any<ContextoDaOrquestracao>(), Arg.Any<FluxoEntity>(), Arg.Any<CancellationToken>())
                 .Returns(_ => { _ordem.Add("orquestrador"); return Task.FromResult(Result.Sucesso()); });
+            _orquestrador.AoPularQaEmExecucaoAsync(Arg.Any<ContextoDaOrquestracao>(), Arg.Any<FluxoEntity>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(Result.Sucesso()));
             _orquestrador.SubstituirAsync(Arg.Any<ContextoDaOrquestracao>(), Arg.Any<FluxoEntity>(), Arg.Any<CancellationToken>())
                 .Returns(_ => { _ordem.Add("orquestrador"); return Task.FromResult(Result.Sucesso()); });
             _uow.BeginTransactionAsync().Returns(_ => { _ordem.Add("begin"); return Task.CompletedTask; });
@@ -214,10 +215,37 @@ namespace Esteira.Application.Tests.Entregas
             await _orquestrador.Received(1).AoSairDoHmlAsync(Contexto, _fluxo, Arg.Any<CancellationToken>());
         }
 
-        private SubstituirFluxoHandler Substituidor()
-            => new(_entregas, _autorizacao, _pessoas, _orquestrador, _uow, _auditoria, _usuario, new RelogioFixo(Agora));
+        private UsarAtalhoHandler Atalhador() => new(_entregas, _autorizacao, _acesso, _uow, _auditoria, _usuario, new RelogioFixo(Agora), _eventos, _lote,
+            orquestrador: _orquestrador, pessoas: _pessoas);
 
-        private SubstituirFluxoCommand Substituir() => new(_entrega.PublicId, _fluxo.PublicId);
+        private Task<Result<AtalhoDto>> UsarAtalho() => Atalhador().Handle(
+            new UsarAtalhoCommand(_entrega.PublicId, _fluxo.PublicId, "Diretoria", new string('m', 10), false, null), Ct);
+
+        [Fact, DisplayName("25: Atalho com o qa executando (pipeline rodando) pede ao orquestrador o cancelamento dela, dentro da transação")]
+        public async Task AtalhoComQaRodando_PedeCancelamento()
+        {
+            _fluxo.Etapa(EtapaDoFluxo.Qa).IniciarExecucao(4711, T0.AddMinutes(1));
+
+            var r = await UsarAtalho();
+
+            r.IsSuccess.Should().BeTrue();
+            await _orquestrador.Received(1).AoPularQaEmExecucaoAsync(Contexto, _fluxo, Arg.Any<CancellationToken>());
+        }
+
+        [Fact, DisplayName("25: Atalho com o qa já terminado (aguardando aprovação) ou sem pipeline não pede cancelamento")]
+        public async Task AtalhoComQaTerminadoOuSemPipeline_NaoPedeCancelamento()
+        {
+            Aguardando(EtapaDoFluxo.Qa);
+
+            (await UsarAtalho()).IsSuccess.Should().BeTrue();
+
+            await _orquestrador.DidNotReceiveWithAnyArgs().AoPularQaEmExecucaoAsync(default!, default!, default);
+        }
+
+        private SubstituirFluxoHandler Substituidor()
+            => new(_entregas, _autorizacao, _pessoas, _orquestrador, _uow, _auditoria, _usuario);
+
+        private SubstituirFluxoCommand Substituir(string? motivo = "Hotfix urgente do cliente") => new(_entrega.PublicId, _fluxo.PublicId, motivo);
 
         [Fact, DisplayName("14: Publicador substitui: orquestrador dentro da transação (begin, orquestrador, save, commit)")]
         public async Task SubstituirComoPublicador()
@@ -229,6 +257,35 @@ namespace Esteira.Application.Tests.Entregas
             r.IsSuccess.Should().BeTrue();
             _ordem.Should().Equal("begin", "orquestrador", "save", "commit");
             await _orquestrador.Received(1).SubstituirAsync(Contexto, _fluxo, Arg.Any<CancellationToken>());
+        }
+
+        [Theory, DisplayName("24: Substituir sem motivo (nulo, vazio ou só espaços) é 400 fluxo.motivo-obrigatorio; nada é chamado nem aberto")]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("   \t ")]
+        public async Task SubstituirSemMotivo(string? motivo)
+        {
+            Entrar(false, PapelAplicacao.Publicador);
+
+            var r = await Substituidor().Handle(Substituir(motivo), Ct);
+
+            r.IsSuccess.Should().BeFalse();
+            r.Errors[0].Code.Should().Be("fluxo.motivo-obrigatorio");
+            r.Errors[0].Type.Should().Be(TipoErro.Validation);
+            await _orquestrador.DidNotReceiveWithAnyArgs().SubstituirAsync(default!, default!, default);
+            _ordem.Should().BeEmpty();
+        }
+
+        [Fact, DisplayName("24: o motivo (sem espaços nas pontas) e o nome de quem substituiu vão na auditoria, na mesma transação")]
+        public async Task SubstituirAuditaMotivoENome()
+        {
+            Entrar(false, PapelAplicacao.Publicador);
+
+            var r = await Substituidor().Handle(Substituir("  Cliente parado em produção  "), Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            _auditoria.Received(1).Registrar("Fluxo", _fluxo.PublicId, Arg.Any<AcaoAuditoria>(), Arg.Any<object?>(), Arg.Any<object?>(),
+                Arg.Is<DadosDoRegistro>(d => d.Motivo == "Cliente parado em produção" && d.UsuarioNome == "Fulana" && d.AplicacaoId == 7));
         }
 
         [Fact, DisplayName("14: MOR substitui")]
@@ -257,7 +314,7 @@ namespace Esteira.Application.Tests.Entregas
             Entrar(false);
 
             var semPapel = await Substituidor().Handle(Substituir(), Ct);
-            var inexistente = await Substituidor().Handle(new SubstituirFluxoCommand(Guid.NewGuid(), _fluxo.PublicId), Ct);
+            var inexistente = await Substituidor().Handle(new SubstituirFluxoCommand(Guid.NewGuid(), _fluxo.PublicId, "Hotfix urgente do cliente"), Ct);
 
             semPapel.Errors[0].Type.Should().Be(TipoErro.NotFound);
             inexistente.Errors[0].Should().Be(semPapel.Errors[0]);

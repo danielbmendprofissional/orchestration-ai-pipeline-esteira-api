@@ -261,7 +261,7 @@ namespace Esteira.Integration.Tests.Entregas
         private Task<Desfecho> AprovarAsync(string sub, Alvo a, string etapa) => EnviarAsync(sub, new AprovarEtapaCommand(a.EntregaPublicId, a.FluxoPublicId, etapa, null));
         private Task<Desfecho> ReprovarAsync(string sub, Alvo a, string etapa) => EnviarAsync(sub, new ReprovarEtapaCommand(a.EntregaPublicId, a.FluxoPublicId, etapa, "Motivo da reprovação de teste"));
         private Task<Desfecho> ConfirmarAsync(string sub, Alvo a) => EnviarAsync(sub, new ConfirmarProducaoCommand(a.EntregaPublicId, a.FluxoPublicId, null));
-        private Task<Desfecho> SubstituirAsync(string sub, Alvo a) => EnviarAsync(sub, new SubstituirFluxoCommand(a.EntregaPublicId, a.FluxoPublicId));
+        private Task<Desfecho> SubstituirAsync(string sub, Alvo a) => EnviarAsync(sub, new SubstituirFluxoCommand(a.EntregaPublicId, a.FluxoPublicId, "Motivo da corrida"));
 
         private async Task<Desfecho> AbrirAsync(Cena c, Alvo a, string process, string env, long pipeline)
         {

@@ -304,7 +304,7 @@ namespace Esteira.Application.Fatias.Decisoes
             return t is not null && t.NumeroTask is null && string.Equals(t.Codigo, codigo, StringComparison.OrdinalIgnoreCase);
         }
 
-        // cancelar-pipeline (E4.4, critério 11): Fluxo Superado no qa. Cancela a pipeline guardada na Ação (se houver) e apaga a tag
+        // cancelar-pipeline (E4.4, critério 11; E4.7, critério 25): Superado cancela a pipeline guardada na Ação (se houver) e apaga a tag
         // `fluxo/<id>`; os dois passos são idempotentes, então a reentrega repete sem efeito. Falha transitória segue o retry do consumer.
         private async Task<ResultadoDaExecucao> ExecutarCancelarPipelineAsync(AcaoBotEntity acao, CancellationToken ct)
         {
@@ -329,9 +329,13 @@ namespace Esteira.Application.Fatias.Decisoes
                     return await TratarErroAsync(acao, cancelada.Errors[0], ct);
             }
 
-            var apagou = await gitlab.ApagarTagAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, $"fluxo/{alvo.Fluxo.PublicId}", ct);
-            if (!apagou.IsSuccess)
-                return await TratarErroAsync(acao, apagou.Errors[0], ct);
+            // Só o Fluxo Superado perde a tag. O Atalho cancela a pipeline do qa de um Fluxo vivo: a tag é o que a produção publica.
+            if (alvo.Fluxo.Superado)
+            {
+                var apagou = await gitlab.ApagarTagAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, $"fluxo/{alvo.Fluxo.PublicId}", ct);
+                if (!apagou.IsSuccess)
+                    return await TratarErroAsync(acao, apagou.Errors[0], ct);
+            }
 
             return await conclusao.ConfirmarAsync(acao, ct);
         }
