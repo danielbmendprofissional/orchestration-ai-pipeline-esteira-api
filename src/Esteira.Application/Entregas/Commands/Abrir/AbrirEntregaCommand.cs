@@ -49,16 +49,13 @@ namespace Esteira.Application.Entregas.Commands.Abrir
         private const string RefPrincipal = "main";
         private const string CodigoSemVerde = "gitlab.sem-pipeline-verde";
 
-        private static readonly Erro MainVermelha = new(
-            "entrega.main-vermelha", "A main do Projeto não tem pipeline verde; corrija a main antes de abrir a Entrega.", TipoErro.Conflict);
-
         private static readonly Erro ProjetoInvalido = new(
             "entrega.projeto-invalido", "O Projeto não pertence à Aplicação ou está inativo.", TipoErro.Validation);
 
         private static Result<Guid> FluxoParadoErro(FluxoParado parado) => Result<Guid>.Falha(new Erro(
             "entrega.projeto-com-fluxo-parado",
             $"O Fluxo {parado.FluxoPublicId} da Entrega {parado.EntregaPublicId} está parado ({EnumKebab.Texto(parado.Estado)}) no "
-                + $"{(parado.Ambiente == AmbienteDeploy.Hml ? "hml" : "produção")}; Reexecutar a Etapa ou o Atalho destravam. Só depois uma Entrega nova pode tocar o Projeto.",
+                + $"{(parado.Ambiente == AmbienteDeploy.Hml ? "hml" : "produção")}; Reexecutar a Etapa ({(parado.Ambiente == AmbienteDeploy.Hml ? "Aprovador técnico" : "Publicador")} ou MOR) ou o Atalho (Publicador ou MOR) destravam. Só depois uma Entrega nova pode tocar o Projeto.",
             TipoErro.Conflict));
 
         public async Task<Result<Guid>> Handle(AbrirEntregaCommand request, CancellationToken cancellationToken)
@@ -117,7 +114,7 @@ namespace Esteira.Application.Entregas.Commands.Abrir
                     var verde = await gitlab.ObterUltimoShaVerdeAsync(aplicacao.GrupoGitLabCaminho, projeto.ProjetoGitLabId, RefPrincipal, cancellationToken);
                     if (!verde.IsSuccess)
                         return verde.Errors[0].Code == CodigoSemVerde
-                            ? MainVermelha
+                            ? Result<Guid>.Falha(new Erro("entrega.main-vermelha", verde.Errors[0].Message, TipoErro.Conflict))
                             : Result<Guid>.Falha(verde.Errors.ToArray());
 
                     var registrado = fluxo.RegistrarSha(verde.Value);

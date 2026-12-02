@@ -142,5 +142,20 @@ namespace Esteira.Application.Tests.Fatias
             _variaveis["PIPELINE_ENV"].Should().Be(env);
             await _gitlab.Received(1).CriarTagAsync(Grupo, ProjetoGitLabId, $"fluxo/{_fluxo.PublicId}", Sha, Arg.Any<CancellationToken>());
         }
+
+        [Fact, DisplayName("E4 review r9: disparar-fluxo do qa com a Etapa qa pulada (Atalho) não cria tag nem pipeline; a Ação confirma")]
+        public async Task DispararNoQaComQaPulado_NaoDispara()
+        {
+            _fluxo.Etapa(EtapaDoFluxo.Qa).Pular("Chefe", "incidente", Agora.AddMinutes(-8)).IsSuccess.Should().BeTrue();
+            var acao = Definir(AcaoBotEntity.CriarDeFluxo(AppId, ProjetoId, FluxoId, TipoAcaoBot.DispararFluxo, AmbienteDeploy.Qa, 0, PessoaId, Agora.AddMinutes(-9)).Value, 3);
+            _acoes.ObterPorPublicIdAsync(acao.PublicId, Arg.Any<CancellationToken>()).Returns(acao);
+
+            var r = await Executor().ExecutarAsync(acao.PublicId, Ct);
+
+            r.Situacao.Should().Be(SituacaoDaExecucao.Concluida);
+            _variaveis.Should().BeNull();
+            await _gitlab.DidNotReceiveWithAnyArgs().CriarTagAsync(default!, default, default!, default!, default);
+            await _gitlab.DidNotReceiveWithAnyArgs().CriarPipelinePorTriggerAsync(default!, default, default!, default!, default!, default);
+        }
     }
 }

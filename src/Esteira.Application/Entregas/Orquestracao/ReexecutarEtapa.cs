@@ -34,7 +34,7 @@ namespace Esteira.Application.Entregas.Orquestracao
                 return Result.Falha(EntregaErros.NaoEncontrada);
             if (!permissao.Pode(PermissoesDoFluxo.OperacaoDeReexecutar(nome)))
                 return Result.Falha(AprovacaoErros.SemPermissao);
-            // E4.8: reconstruir a imagem é de Aprovador técnico ou MOR (o Publicador só reexecuta reaproveitando).
+            // E4.8: reconstruir a imagem exige poder reexecutar a Etapa (acima) E ser Aprovador técnico ou MOR: na prd, Publicador sozinho ou Aprovador técnico sozinho recebem 403.
             if (request.Reconstruir && !permissao.Pode(OperacaoAplicacao.Reexecutar))
                 return Result.Falha(AprovacaoErros.SemPermissao);
 

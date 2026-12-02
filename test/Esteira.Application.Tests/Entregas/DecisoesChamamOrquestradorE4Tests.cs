@@ -232,6 +232,15 @@ namespace Esteira.Application.Tests.Entregas
             await _orquestrador.Received(1).AoPularQaEmExecucaoAsync(Contexto, _fluxo, Arg.Any<CancellationToken>());
         }
 
+        [Fact, DisplayName("E4 review r9: Atalho com o qa nao-iniciado (esteira-abrir ainda não chegou) também pede ao orquestrador o cancelamento da pipeline já criada")]
+        public async Task AtalhoComQaNaoIniciado_PedeCancelamento()
+        {
+            var r = await UsarAtalho();
+
+            r.IsSuccess.Should().BeTrue();
+            await _orquestrador.Received(1).AoPularQaEmExecucaoAsync(Contexto, _fluxo, Arg.Any<CancellationToken>());
+        }
+
         [Fact, DisplayName("25: Atalho com o qa já terminado (aguardando aprovação) ou sem pipeline não pede cancelamento")]
         public async Task AtalhoComQaTerminadoOuSemPipeline_NaoPedeCancelamento()
         {
@@ -274,6 +283,20 @@ namespace Esteira.Application.Tests.Entregas
             r.Errors[0].Type.Should().Be(TipoErro.Validation);
             await _orquestrador.DidNotReceiveWithAnyArgs().SubstituirAsync(default!, default!, default);
             _ordem.Should().BeEmpty();
+        }
+
+        [Fact, DisplayName("E4 review r9: motivo do Substituir com mais de 1000 caracteres é 400 fluxo.motivo-obrigatorio (1000 passa), como no Atalho")]
+        public async Task SubstituirMotivoLongoDemais()
+        {
+            Entrar(false, PapelAplicacao.Publicador);
+
+            var longo = await Substituidor().Handle(Substituir(new string('a', 1001)), Ct);
+            var limite = await Substituidor().Handle(Substituir(new string('a', 1000)), Ct);
+
+            longo.IsSuccess.Should().BeFalse();
+            longo.Errors[0].Code.Should().Be("fluxo.motivo-obrigatorio");
+            longo.Errors[0].Type.Should().Be(TipoErro.Validation);
+            limite.IsSuccess.Should().BeTrue();
         }
 
         [Fact, DisplayName("24: o motivo (sem espaços nas pontas) e o nome de quem substituiu vão na auditoria, na mesma transação")]

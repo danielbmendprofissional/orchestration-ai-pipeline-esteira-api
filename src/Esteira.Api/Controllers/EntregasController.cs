@@ -79,7 +79,8 @@ namespace Esteira.Api.Controllers
         public sealed record ReexecutarRequest(bool? Reconstruir);
 
         // E4.5: Reexecutar a Etapa que falhou. qa/hml: Aprovador técnico; prd: Publicador; MOR em todas.
-        // E4.8: com Artefato registrado reaproveita a imagem, salvo `reconstruir: true` (403 sem Aprovador técnico nem MOR).
+        // E4.8: com evidência de build reaproveita a imagem, salvo `reconstruir: true`: exige poder reexecutar a Etapa E ser Aprovador técnico ou MOR
+        // (na prd: Publicador + Aprovador técnico, ou MOR; só um dos dois papéis recebe 403).
         // 404 igual para sem papel e inexistente; 403 só com papel sem a ação; 409 etapa.reexecucao-invalida fora de `falhou`.
         [HttpPost("{entregaId:guid}/fluxos/{fluxoId:guid}/etapas/{etapa:regex(^(qa|hml|prd)$)}/reexecutar")]
         [FeatureFlag("E4")]

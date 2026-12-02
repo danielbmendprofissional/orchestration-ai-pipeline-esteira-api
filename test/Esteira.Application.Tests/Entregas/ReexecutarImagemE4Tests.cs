@@ -52,6 +52,7 @@ namespace Esteira.Application.Tests.Entregas
         private readonly IAuditoria _auditoria = Substitute.For<IAuditoria>();
         private readonly IPublishEndpoint _publicador = Substitute.For<IPublishEndpoint>();
         private readonly IAutorizacaoAplicacao _autorizacao = Substitute.For<IAutorizacaoAplicacao>();
+        private readonly IConsultasDaOrquestracao _consultas = Substitute.For<IConsultasDaOrquestracao>();
         private readonly IPessoaRepositorio _pessoas = Substitute.For<IPessoaRepositorio>();
         private readonly IUsuarioAtual _usuario = Substitute.For<IUsuarioAtual>();
         private readonly IOrquestradorDoFluxo _falso = Substitute.For<IOrquestradorDoFluxo>();
@@ -81,8 +82,18 @@ namespace Esteira.Application.Tests.Entregas
             return entidade;
         }
 
+        private const long QaEtapaId = 301;
+
         private OrquestradorDoFluxo Orquestrador(bool reaproveitarNoQa = false)
-            => new(new OpcoesFalsas(reaproveitarNoQa), _ocupacoes, _fila, _acoes, _entregas, _projetos, _uow, _auditoria, _publicador, new RelogioFixo(T0.AddHours(2)));
+            => new(new OpcoesFalsas(reaproveitarNoQa), _ocupacoes, _fila, _acoes, _entregas, _projetos, _uow, _auditoria, _publicador, new RelogioFixo(T0.AddHours(2)), _consultas);
+
+        // Evidência de que a imagem existe: o qa do Fluxo chegou ao deploy (aguardando-aprovacao) ou tem Deploy concluído.
+        private void QaDeployado()
+        {
+            var qa = _fluxo.Etapa(EtapaDoFluxo.Qa);
+            qa.IniciarExecucao(1, T0.AddMinutes(1)).IsSuccess.Should().BeTrue();
+            qa.AplicarStatusDaPipeline("success", T0.AddMinutes(2)).IsSuccess.Should().BeTrue();
+        }
 
         private EtapaFluxoEntity Falhou(EtapaDoFluxo etapa)
         {
@@ -101,17 +112,23 @@ namespace Esteira.Application.Tests.Entregas
             => _auditoria.Received(1).Registrar("Fluxo", _fluxo.PublicId, AcaoAuditoria.Alterou, Arg.Any<object?>(), Arg.Any<object?>(),
                 Arg.Is<DadosDoRegistro>(d => d.Verbo != null && d.Verbo.Contains(trecho)));
 
-        [Theory, DisplayName("27: com Artefato registrado, hml e prd reaproveitam a imagem; qa só com a chave ligada (senão reconstrói); auditoria diz qual")]
+
+        [Theory, DisplayName("27: com evidência de build (qa deployado), hml e prd reaproveitam a imagem; qa só com a chave ligada e Deploy concluído anterior; reconstruir vence")]
         [InlineData(EtapaDoFluxo.Hml, false, false, true)]
         [InlineData(EtapaDoFluxo.Prd, false, false, true)]
-        [InlineData(EtapaDoFluxo.Qa, false, false, false)]
-        [InlineData(EtapaDoFluxo.Qa, true, false, true)]
-        [InlineData(EtapaDoFluxo.Hml, true, true, false)]   // reconstruir: true vence o reaproveitamento
+        [InlineData(EtapaDoFluxo.Qa, false, false, false)]   // chave desligada: o qa reconstrói
+        [InlineData(EtapaDoFluxo.Qa, true, false, true)]     // chave ligada e Deploy concluído anterior
+        [InlineData(EtapaDoFluxo.Hml, true, true, false)]
         [InlineData(EtapaDoFluxo.Qa, true, true, false)]
         [InlineData(EtapaDoFluxo.Prd, false, true, false)]
-        public async Task ComArtefato(EtapaDoFluxo etapa, bool reaproveitarNoQa, bool reconstruir, bool reaproveita)
+        public async Task ComEvidenciaDeBuild(EtapaDoFluxo etapa, bool reaproveitarNoQa, bool reconstruir, bool reaproveita)
         {
             _fluxo.RegistrarSha(Sha).IsSuccess.Should().BeTrue();
+            Id(_fluxo.Etapa(EtapaDoFluxo.Qa), QaEtapaId);
+            if (etapa == EtapaDoFluxo.Qa)
+                _consultas.TemDeployConcluidoAsync(QaEtapaId, Arg.Any<CancellationToken>()).Returns(true);
+            else
+                QaDeployado();
             var e = Falhou(etapa);
 
             var r = await Orquestrador(reaproveitarNoQa).ReexecutarAsync(Contexto, _fluxo, e, Ct, reconstruir);
@@ -121,11 +138,37 @@ namespace Esteira.Application.Tests.Entregas
             VerbosAuditados(reaproveita ? "reaproveitando a imagem" : "reconstruindo a imagem");
         }
 
-        [Theory, DisplayName("27: sem Artefato registrado o Reexecutar reconstrói a imagem (processo fluxo), mesmo no hml/prd e com a chave do qa ligada")]
+        [Fact, DisplayName("27: qa com a chave ligada mas build quebrado (Sha da abertura, sem deploy concluído): reconstrói (fluxo)")]
+        public async Task QaComChaveLigadaEBuildQuebrado()
+        {
+            _fluxo.RegistrarSha(Sha).IsSuccess.Should().BeTrue();
+            Id(_fluxo.Etapa(EtapaDoFluxo.Qa), QaEtapaId);
+            var e = Falhou(EtapaDoFluxo.Qa);
+
+            (await Orquestrador(reaproveitarNoQa: true).ReexecutarAsync(Contexto, _fluxo, e, Ct)).IsSuccess.Should().BeTrue();
+
+            _pedidas.Should().ContainSingle().Which.Comentario.Should().Be("reconstruir-imagem");
+            VerbosAuditados("reconstruindo a imagem");
+        }
+
+        [Fact, DisplayName("27: prd depois do Atalho (qa e hml puladas, build falhou) com Sha preenchido e sem evidência: reconstrói (fluxo)")]
+        public async Task PrdAposAtalhoSemBuild()
+        {
+            _fluxo.RegistrarSha(Sha).IsSuccess.Should().BeTrue();
+            _fluxo.Etapa(EtapaDoFluxo.Qa).Pular("Chefe", "incidente", T0.AddMinutes(1)).IsSuccess.Should().BeTrue();
+            _fluxo.Etapa(EtapaDoFluxo.Hml).Pular("Chefe", "incidente", T0.AddMinutes(1)).IsSuccess.Should().BeTrue();
+            var e = Falhou(EtapaDoFluxo.Prd);
+
+            (await Orquestrador().ReexecutarAsync(Contexto, _fluxo, e, Ct)).IsSuccess.Should().BeTrue();
+
+            _pedidas.Should().ContainSingle().Which.Comentario.Should().Be("reconstruir-imagem");
+        }
+
+        [Theory, DisplayName("27: sem Sha e sem evidência o Reexecutar reconstrói a imagem em qualquer Etapa, mesmo com a chave do qa ligada")]
         [InlineData(EtapaDoFluxo.Qa)]
         [InlineData(EtapaDoFluxo.Hml)]
         [InlineData(EtapaDoFluxo.Prd)]
-        public async Task SemArtefato(EtapaDoFluxo etapa)
+        public async Task SemEvidencia(EtapaDoFluxo etapa)
         {
             var e = Falhou(etapa);
 
@@ -140,6 +183,8 @@ namespace Esteira.Application.Tests.Entregas
         [InlineData(false, new[] { PapelAplicacao.Publicador }, false, true)]
         [InlineData(false, new[] { PapelAplicacao.Publicador, PapelAplicacao.AprovadorTecnico }, true, true)]
         [InlineData(true, new PapelAplicacao[0], true, true)]
+        [InlineData(false, new[] { PapelAplicacao.AprovadorTecnico }, true, false)]
+        // Decisão da review r9: na prd reconstruir exige poder reexecutar a Etapa (Publicador) E Aprovador técnico, ou MOR; Aprovador técnico puro não.
         public async Task ReconstruirExigeAprovadorTecnicoOuMor(bool mor, PapelAplicacao[] papeis, bool reconstruir, bool pode)
         {
             Entrar(mor, papeis);

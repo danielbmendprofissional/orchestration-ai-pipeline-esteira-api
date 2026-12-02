@@ -77,6 +77,28 @@ namespace Esteira.Application.Tests.Aplicacoes
             r.Errors[0].Code.Should().Be("gitlab.sem-pipeline-verde");
         }
 
+        [Theory, DisplayName("E4 review r9: a mensagem distingue pipeline da main ainda rodando (aguarde) de falhou/cancelada; o código segue gitlab.sem-pipeline-verde")]
+        [InlineData("running", "rodando")]
+        [InlineData("pending", "rodando")]
+        [InlineData("created", "rodando")]
+        [InlineData("waiting_for_resource", "rodando")]
+        [InlineData("preparing", "rodando")]
+        [InlineData("failed", "falhou")]
+        [InlineData("canceled", "falhou")]
+        public async Task UltimoShaVerde_MensagemDistingueRodandoDeFalhou(string status, string trecho)
+        {
+            var (gitlab, _) = Criar(_ => Json(HttpStatusCode.OK, $$"""[{"id":9,"sha":"{{Sha}}","status":"{{status}}"}]"""));
+
+            var r = await gitlab.ObterUltimoShaVerdeAsync("valuto", 10, "main", Ct);
+
+            r.Errors[0].Code.Should().Be("gitlab.sem-pipeline-verde");
+            r.Errors[0].Message.Should().Contain(trecho);
+            if (trecho == "rodando")
+                r.Errors[0].Message.Should().Contain("aguarde").And.NotContain("falhou");
+            else
+                r.Errors[0].Message.Should().NotContain("rodando");
+        }
+
         [Fact, DisplayName("ObterUltimoShaVerde sem nenhuma pipeline verde: erro gitlab.sem-pipeline-verde")]
         public async Task UltimoShaVerde_SemVerde()
         {

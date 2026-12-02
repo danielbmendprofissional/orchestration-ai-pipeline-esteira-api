@@ -63,9 +63,12 @@ namespace Esteira.Data.Entregas
 
             // E4.8: estado do qa de quem superou (pode ser de outra Entrega): decide até quando o flag do Superado segue ligado no qa.
             var superadores = entrega.Fluxos.Where(f => f.SuperadoPorFluxoId is not null).Select(f => f.SuperadoPorFluxoId!.Value).Distinct().ToList();
-            var qaDosSuperadores = (await contexto.Set<EtapaFluxoEntity>()
-                    .Where(e => superadores.Contains(e.FluxoId) && e.Etapa == EtapaDoFluxo.Qa).Select(e => new { e.FluxoId, e.Estado }).ToListAsync(ct))
-                .ToDictionary(e => e.FluxoId, e => e.Estado);
+            var qaEtapas = await contexto.Set<EtapaFluxoEntity>()
+                .Where(e => superadores.Contains(e.FluxoId) && e.Etapa == EtapaDoFluxo.Qa).Select(e => new { e.Id, e.FluxoId, e.Estado }).ToListAsync(ct);
+            var qaIds = qaEtapas.Select(e => e.Id).ToList();
+            var comDeploy = (await contexto.Set<DeployEntity>().Where(d => qaIds.Contains(d.EtapaFluxoId) && d.Estado == EstadoDeploy.Concluido)
+                .Select(d => d.EtapaFluxoId).Distinct().ToListAsync(ct)).ToHashSet();
+            var qaDosSuperadores = qaEtapas.ToDictionary(e => e.FluxoId, e => new QaDoSuperador(e.Estado, comDeploy.Contains(e.Id)));
 
             return new OrquestracaoDaLeitura(fila, ocupacoes, deploys, publicIds, qaDosSuperadores);
         }

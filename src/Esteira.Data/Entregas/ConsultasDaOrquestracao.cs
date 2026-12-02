@@ -43,6 +43,9 @@ namespace Esteira.Data.Entregas
                     linha.Etapa == EtapaDoFluxo.Hml ? AmbienteDeploy.Hml : AmbienteDeploy.Producao, linha.Estado);
         }
 
+        public async Task<bool> TemDeployConcluidoAsync(long etapaFluxoId, CancellationToken cancellationToken = default)
+            => await contexto.Set<DeployEntity>().AsNoTracking().AnyAsync(d => d.EtapaFluxoId == etapaFluxoId && d.Estado == EstadoDeploy.Concluido, cancellationToken);
+
         public async Task<long?> ObterAbertaPorDoFluxoAsync(long fluxoId, CancellationToken cancellationToken = default)
             => await contexto.Set<FluxoEntity>().AsNoTracking()
                 .Where(f => f.Id == fluxoId)

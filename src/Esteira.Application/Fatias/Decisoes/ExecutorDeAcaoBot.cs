@@ -204,6 +204,10 @@ namespace Esteira.Application.Fatias.Decisoes
                 return await conclusao.FalharAsync(acao, CodigoFluxoSemSha, ct);
 
             // Superado antes do disparo (o cancelar-pipeline pode ter sido pedido sem PipelineId): não recria tag nem pipeline de Fluxo morto.
+            // E4 review r9: Atalho pulou o qa antes da pipeline sair (nada foi criado ainda): não dispara um qa que ninguém espera.
+            if (acao.Tipo == TipoAcaoBot.DispararFluxo && ambiente == AmbienteDeploy.Qa && alvo.Fluxo.Etapa(EtapaDoFluxo.Qa).Estado == EstadoEtapa.Pulada)
+                return await conclusao.ConfirmarAsync(acao, ct);
+
             if (alvo.Fluxo.Superado)
                 return await conclusao.ConfirmarAsync(acao, ct);
 

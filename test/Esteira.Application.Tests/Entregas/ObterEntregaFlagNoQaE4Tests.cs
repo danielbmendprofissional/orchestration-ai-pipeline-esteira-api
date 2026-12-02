@@ -50,10 +50,13 @@ namespace Esteira.Application.Tests.Entregas
             return entidade;
         }
 
-        private async Task<FluxoDaEntregaDto> Ler(EstadoEtapa? qaDoSuperador, bool e4 = true)
+        private const long QaEtapaId = 301;
+
+        private async Task<FluxoDaEntregaDto> Ler(QaDoSuperador? qaDoSuperador, bool deployNoSuperado = false, bool e4 = true)
         {
-            var qa = qaDoSuperador is { } s ? new Dictionary<long, EstadoEtapa> { [SuperadorId] = s } : new Dictionary<long, EstadoEtapa>();
-            var o = new OrquestracaoDaLeitura([], [], [], new Dictionary<long, Guid> { [SuperadorId] = Guid.NewGuid() }, qa);
+            var qa = qaDoSuperador is { } s ? new Dictionary<long, QaDoSuperador> { [SuperadorId] = s } : new Dictionary<long, QaDoSuperador>();
+            IReadOnlyList<DeployDaLeitura> deploys = deployNoSuperado ? [new DeployDaLeitura(QaEtapaId, "d1", 0, EstadoDeploy.Concluido)] : [];
+            var o = new OrquestracaoDaLeitura([], [], deploys, new Dictionary<long, Guid> { [SuperadorId] = Guid.NewGuid() }, qa);
             _query.ObterAsync(_entrega.PublicId, Arg.Any<CancellationToken>()).Returns(new EntregaParaLeitura(
                 _entrega, Guid.NewGuid(), "App", "Quem Abriu", [new ProjetoDoFluxo(ProjetoId, Guid.NewGuid(), "api", "g/api")], o));
             var handler = new ObterEntregaHandler(_query, _autorizacao, _gitlab, orquestracao: new OpcoesFalsas(e4));
@@ -64,44 +67,64 @@ namespace Esteira.Application.Tests.Entregas
             return r.Value.Fluxos.Single();
         }
 
-        private void Superar()
+        // O Superado só teve o flag ligado no qa se o deploy dele lá aconteceu (Etapa qa aguardando-aprovacao ou Deploy concluído):
+        // o Sha é gravado já na abertura e não prova isso.
+        private void Superar(bool qaDeployado)
         {
+            Id(_fluxo.Etapa(EtapaDoFluxo.Qa), QaEtapaId);
             _fluxo.RegistrarSha(Sha).IsSuccess.Should().BeTrue();
+            if (qaDeployado)
+            {
+                _fluxo.Etapa(EtapaDoFluxo.Qa).IniciarExecucao(1, T0.AddMinutes(1)).IsSuccess.Should().BeTrue();
+                _fluxo.Etapa(EtapaDoFluxo.Qa).AplicarStatusDaPipeline("success", T0.AddMinutes(2)).IsSuccess.Should().BeTrue();
+            }
             _fluxo.Superar(SuperadorId, T0.AddMinutes(9)).IsSuccess.Should().BeTrue();
         }
 
-        [Theory, DisplayName("26: Fluxo Superado com Sha e Fatia com flag: flagLigadoNoQaAteOProximoDeploy true enquanto o qa do superador não fez o deploy")]
+        [Theory, DisplayName("26: Superado que recebeu o deploy no qa e superador ainda sem deploy (nao-iniciado, executando, falhou, bloqueada, pulada): true")]
         [InlineData(EstadoEtapa.NaoIniciado)]
         [InlineData(EstadoEtapa.Executando)]
         [InlineData(EstadoEtapa.Falhou)]
+        [InlineData(EstadoEtapa.Bloqueada)]
+        [InlineData(EstadoEtapa.Pulada)]
         public async Task LigadoAteODeploy(EstadoEtapa qaDoSuperador)
         {
-            Superar();
+            Superar(qaDeployado: true);
 
-            var f = await Ler(qaDoSuperador);
+            var f = await Ler(new QaDoSuperador(qaDoSuperador, false));
 
             f.Fatias.Single(x => x.Codigo == "B2").FlagLigadoNoQaAteOProximoDeploy.Should().BeTrue();
             f.Fatias.Single(x => x.Codigo == "B3").FlagLigadoNoQaAteOProximoDeploy.Should().BeFalse();  // Fatia sem flag
         }
 
-        [Theory, DisplayName("26: depois do deploy do superador no qa o flag está desligado (false)")]
-        [InlineData(EstadoEtapa.AguardandoAprovacao)]
-        [InlineData(EstadoEtapa.Concluido)]
-        public async Task DesligadoDepoisDoDeploy(EstadoEtapa qaDoSuperador)
+        [Theory, DisplayName("26: superador com deploy no qa (aguardando-aprovacao, concluido ou Deploy concluído mesmo com a Etapa falhou): false")]
+        [InlineData(EstadoEtapa.AguardandoAprovacao, false)]
+        [InlineData(EstadoEtapa.Concluido, false)]
+        [InlineData(EstadoEtapa.Falhou, true)]
+        public async Task DesligadoDepoisDoDeploy(EstadoEtapa qaDoSuperador, bool deployConcluido)
         {
-            Superar();
+            Superar(qaDeployado: true);
 
-            var f = await Ler(qaDoSuperador);
+            var f = await Ler(new QaDoSuperador(qaDoSuperador, deployConcluido));
 
             f.Fatias.Should().OnlyContain(x => !x.FlagLigadoNoQaAteOProximoDeploy);
         }
 
-        [Fact, DisplayName("26: Fluxo Superado sem Sha (o qa nunca recebeu o Artefato): flag nunca ficou ligado")]
-        public async Task SemSha()
+        [Fact, DisplayName("26: Superado com Sha mas sem deploy no qa (build quebrou): o flag nunca ficou ligado")]
+        public async Task SupersadoSemDeploy()
         {
-            _fluxo.Superar(SuperadorId, T0.AddMinutes(9));
+            Superar(qaDeployado: false);
 
-            (await Ler(EstadoEtapa.Executando)).Fatias.Should().OnlyContain(x => !x.FlagLigadoNoQaAteOProximoDeploy);
+            (await Ler(new QaDoSuperador(EstadoEtapa.Executando, false))).Fatias.Should().OnlyContain(x => !x.FlagLigadoNoQaAteOProximoDeploy);
+        }
+
+        [Fact, DisplayName("26: Superado com Deploy concluído no qa (Etapa falhou depois) conta como ligado")]
+        public async Task SuperadoComDeployConcluido()
+        {
+            Superar(qaDeployado: false);
+
+            (await Ler(new QaDoSuperador(EstadoEtapa.Executando, false), deployNoSuperado: true)).Fatias.Single(x => x.Codigo == "B2")
+                .FlagLigadoNoQaAteOProximoDeploy.Should().BeTrue();
         }
 
         [Fact, DisplayName("26: Fluxo vivo (não Superado) e Features:E4 desligada: false")]
@@ -110,8 +133,8 @@ namespace Esteira.Application.Tests.Entregas
             _fluxo.RegistrarSha(Sha);
             (await Ler(null)).Fatias.Should().OnlyContain(x => !x.FlagLigadoNoQaAteOProximoDeploy);
 
-            _fluxo.Superar(SuperadorId, T0.AddMinutes(9));
-            (await Ler(EstadoEtapa.Executando, e4: false)).Fatias.Should().OnlyContain(x => !x.FlagLigadoNoQaAteOProximoDeploy);
+            Superar(qaDeployado: true);
+            (await Ler(new QaDoSuperador(EstadoEtapa.Executando, false), e4: false)).Fatias.Should().OnlyContain(x => !x.FlagLigadoNoQaAteOProximoDeploy);
         }
     }
 }

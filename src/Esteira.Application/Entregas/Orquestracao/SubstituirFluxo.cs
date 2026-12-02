@@ -22,8 +22,10 @@ namespace Esteira.Application.Entregas.Orquestracao
         IEntregaRepositorio entregas, IAutorizacaoAplicacao autorizacao, IPessoaRepositorio pessoas, IOrquestradorDoFluxo orquestrador,
         IUnitOfWork uow, IAuditoria auditoria, IUsuarioAtual usuario) : IRequestHandler<SubstituirFluxoCommand, Result>
     {
+        private const int MotivoMaximo = 1000;
+
         private static readonly Erro MotivoObrigatorio = new(
-            "fluxo.motivo-obrigatorio", "Informe o motivo para substituir.", TipoErro.Validation);
+            "fluxo.motivo-obrigatorio", "Informe o motivo para substituir (1 a 1000 caracteres).", TipoErro.Validation);
 
         public async Task<Result> Handle(SubstituirFluxoCommand request, CancellationToken cancellationToken)
         {
@@ -44,7 +46,7 @@ namespace Esteira.Application.Entregas.Orquestracao
 
             // Texto de pessoa (motivo) nunca vai ao log. Depois da autorização, para não revelar nada a quem não pode.
             var motivo = request.Motivo?.Trim();
-            if (string.IsNullOrEmpty(motivo))
+            if (string.IsNullOrEmpty(motivo) || motivo.Length > MotivoMaximo)
                 return Result.Falha(MotivoObrigatorio);
 
             await uow.BeginTransactionAsync();

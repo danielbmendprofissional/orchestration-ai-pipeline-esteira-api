@@ -51,7 +51,13 @@ namespace Esteira.AcL.GitLab
             "gitlab.mr-nao-encontrada", "A merge request não foi encontrada no GitLab.", TipoErro.NotFound);
 
         private static readonly Erro SemPipelineVerde = new(
-            "gitlab.sem-pipeline-verde", "A branch não tem nenhuma pipeline verde no GitLab.", TipoErro.NotFound);
+            "gitlab.sem-pipeline-verde", "A main não tem nenhuma pipeline verde no GitLab; corrija a main antes de abrir a Entrega.", TipoErro.NotFound);
+
+        private static readonly Erro PipelineDaMainRodando = new(
+            "gitlab.sem-pipeline-verde", "A pipeline mais recente da main ainda está rodando; aguarde ela terminar e abra a Entrega de novo.", TipoErro.NotFound);
+
+        private static readonly Erro PipelineDaMainFalhou = new(
+            "gitlab.sem-pipeline-verde", "A pipeline mais recente da main falhou (ou foi cancelada); corrija a main antes de abrir a Entrega.", TipoErro.NotFound);
 
         private static readonly Erro TagJaExiste = new(
             "gitlab.tag-ja-existe", "A tag já existe no GitLab apontando para outro SHA.", TipoErro.Conflict);
@@ -400,17 +406,24 @@ namespace Esteira.AcL.GitLab
             if (!mensagem.IsSuccessStatusCode)
                 return Result<string>.Falha(ErroDeEscritaDoProjeto(mensagem.StatusCode));
 
+            // "sha|status" da mais recente (nulo: nenhuma pipeline).
             var lido = await LerJsonAsync(mensagem, raiz =>
                 raiz.ValueKind == JsonValueKind.Array && raiz.GetArrayLength() > 0
-                    && raiz[0].TryGetProperty("status", out var status) && status.GetString() == "success"
-                    ? raiz[0].GetProperty("sha").GetString()
+                    ? $"{(raiz[0].TryGetProperty("sha", out var s) ? s.GetString() : null)}|{(raiz[0].TryGetProperty("status", out var st) ? st.GetString() : null)}"
                     : null, cancellationToken);
             if (!lido.IsSuccess)
                 return Result<string>.Falha(lido.Errors.ToArray());
 
-            return string.IsNullOrWhiteSpace(lido.Value)
-                ? Result<string>.Falha(SemPipelineVerde)
-                : Result<string>.Sucesso(lido.Value);
+            if (lido.Value is null)
+                return Result<string>.Falha(SemPipelineVerde);
+            var partes = lido.Value.Split('|');
+            if (partes[1] == "success" && !string.IsNullOrWhiteSpace(partes[0]))
+                return Result<string>.Sucesso(partes[0]);
+
+            // Mesmo código para a abertura da Entrega (entrega.main-vermelha); a mensagem diz se é só esperar.
+            return Result<string>.Falha(partes[1] is "running" or "pending" or "created" or "waiting_for_resource" or "preparing" or "scheduled"
+                ? PipelineDaMainRodando
+                : PipelineDaMainFalhou);
         }
 
         public async Task<Result> CriarTagAsync(

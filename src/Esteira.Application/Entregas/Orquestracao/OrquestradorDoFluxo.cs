@@ -75,11 +75,23 @@ namespace Esteira.Application.Entregas.Orquestracao
 
         public async Task<Result> AoPularQaEmExecucaoAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default)
         {
-            if (await InertoAsync(fluxo, cancellationToken) || fluxo.Etapa(EtapaDoFluxo.Qa).PipelineGitLabId is null)
+            if (await InertoAsync(fluxo, cancellationToken))
+                return Result.Sucesso();
+
+            // A pipeline do qa pode já existir sem a Etapa saber (esteira-abrir ainda não chegou): então vem da Ação disparar-fluxo do qa.
+            var qa = fluxo.Etapa(EtapaDoFluxo.Qa);
+            var pipelineId = qa.PipelineGitLabId;
+            if (pipelineId is null)
+            {
+                var disparo = await acoes.ObterPorChaveAsync(
+                    AcaoBotEntity.MontarChaveDeFluxo(contexto.AplicacaoId, fluxo.Id, TipoAcaoBot.DispararFluxo, AmbienteDeploy.Qa, 0), cancellationToken);
+                pipelineId = disparo?.PipelineId;
+            }
+            if (pipelineId is null)
                 return Result.Sucesso();
 
             var agora = relogio.GetUtcNow().UtcDateTime;
-            var pedido = await PedirCancelamentoAsync(contexto, contexto.AplicacaoId, fluxo, AmbienteDeploy.Qa, EtapaDoFluxo.Qa, agora, cancellationToken);
+            var pedido = await PedirCancelamentoAsync(contexto, contexto.AplicacaoId, fluxo, AmbienteDeploy.Qa, EtapaDoFluxo.Qa, agora, cancellationToken, pipelineId);
             if (pedido.IsSuccess)
                 Auditar(contexto, fluxo, AmbienteDeploy.Qa, "cancelou a pipeline do qa (Atalho)");
             return pedido;
@@ -196,12 +208,12 @@ namespace Esteira.Application.Entregas.Orquestracao
 
         // Ação `cancelar-pipeline` do Fluxo Superado: leva o PipelineGitLabId da Etapa (se houver); o executor também apaga a tag `fluxo/<id>` quando o Fluxo é Superado (no Atalho a tag fica: a produção publica por ela).
         private async Task<Result> PedirCancelamentoAsync(
-            ContextoDaOrquestracao contexto, long aplicacaoId, FluxoEntity fluxo, AmbienteDeploy ambiente, EtapaDoFluxo etapa, DateTime agora, CancellationToken ct)
+            ContextoDaOrquestracao contexto, long aplicacaoId, FluxoEntity fluxo, AmbienteDeploy ambiente, EtapaDoFluxo etapa, DateTime agora, CancellationToken ct, long? pipelineDaAcao = null)
         {
             var acao = AcaoBotEntity.CriarDeFluxo(aplicacaoId, fluxo.ProjetoId, fluxo.Id, TipoAcaoBot.CancelarPipeline, ambiente, 0, contexto.PessoaId, agora);
             if (!acao.IsSuccess)
                 return Result.Falha([.. acao.Errors]);
-            if (fluxo.Etapa(etapa).PipelineGitLabId is { } pipelineId)
+            if ((pipelineDaAcao ?? fluxo.Etapa(etapa).PipelineGitLabId) is { } pipelineId)
                 acao.Value.RegistrarPipeline(pipelineId);
 
             await acoes.AdicionarAsync(acao.Value, ct);
@@ -244,8 +256,11 @@ namespace Esteira.Application.Entregas.Orquestracao
                 EtapaDoFluxo.Hml => AmbienteDeploy.Hml,
                 _ => AmbienteDeploy.Producao
             };
-            // E4.8: Artefato registrado (Sha) e sem pedido de reconstrução reaproveita a imagem; no qa só com a chave ligada (template-ci#2).
-            var reaproveita = !reconstruir && fluxo.Sha is not null && (ambiente != AmbienteDeploy.Qa || opcoes.ReaproveitarArtefatoNoQa);
+            // E4.8: reaproveita a imagem (processo `promocao`) só com evidência de que ela existe: o qa do Fluxo chegou ao deploy
+            // (aguardando-aprovacao/concluido) ou tem Deploy concluído. O Sha não prova (nasce na abertura, antes de qualquer build).
+            // No qa só com a chave ligada (template-ci#2). `reconstruir` força o processo `fluxo`.
+            var reaproveita = !reconstruir && (ambiente != AmbienteDeploy.Qa || opcoes.ReaproveitarArtefatoNoQa)
+                && await TemImagemAsync(fluxo, cancellationToken);
             var acao = AcaoBotEntity.CriarDeFluxo(
                 contexto.AplicacaoId, fluxo.ProjetoId, fluxo.Id, TipoAcaoBot.Reexecutar, ambiente, etapa.TentativasDeDisparo, contexto.PessoaId, agora,
                 reaproveita ? AcaoBotEntity.ReaproveitarImagem : AcaoBotEntity.ReconstruirImagem);
@@ -258,6 +273,13 @@ namespace Esteira.Application.Entregas.Orquestracao
             Auditar(contexto, fluxo, ambiente,
                 $"reexecutou (tentativa {etapa.TentativasDeDisparo}), {(reaproveita ? "reaproveitando a imagem" : "reconstruindo a imagem")}");
             return Result.Sucesso();
+        }
+
+        private async Task<bool> TemImagemAsync(FluxoEntity fluxo, CancellationToken ct)
+        {
+            var qa = fluxo.Etapa(EtapaDoFluxo.Qa);
+            return qa.Estado is EstadoEtapa.AguardandoAprovacao or EstadoEtapa.Concluido
+                || (consultas is not null && await consultas.TemDeployConcluidoAsync(qa.Id, ct));
         }
 
         private async Task<Result> ReservarOuEnfileirarAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, AmbienteDeploy ambiente, CancellationToken ct)

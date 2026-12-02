@@ -346,6 +346,34 @@ namespace Esteira.Application.Tests.Entregas
             await _publicador.Received(1).Publish(Arg.Is<AcaoBotPedida>(m => m.AcaoId == acao.PublicId && m.Tipo == "cancelar-pipeline"), Arg.Any<CancellationToken>());
         }
 
+        [Fact, DisplayName("E4 review r9: Atalho com o qa nao-iniciado e a Ação disparar-fluxo do qa já com PipelineId (esteira-abrir não chegou) cancela essa pipeline")]
+        public async Task AtalhoComQaNaoIniciadoEAcaoComPipeline_Cancela()
+        {
+            var fluxo = NovoFluxo();
+            fluxo.Etapa(EtapaDoFluxo.Qa).Pular("Chefe", "incidente", T0.AddMinutes(2)).IsSuccess.Should().BeTrue();
+            var disparo = AcaoBotEntity.CriarDeFluxo(AppId, fluxo.ProjetoId, fluxo.Id, TipoAcaoBot.DispararFluxo, AmbienteDeploy.Qa, 0, 1, T0).Value;
+            disparo.RegistrarPipeline(5150);
+            _acoes.ObterPorChaveAsync(disparo.ChaveIdempotencia, Arg.Any<CancellationToken>()).Returns(disparo);
+
+            (await Orquestrador().AoPularQaEmExecucaoAsync(Contexto, fluxo, Ct)).IsSuccess.Should().BeTrue();
+
+            var acao = UmaAcao();
+            (acao.Tipo, acao.Ambiente, acao.PipelineId).Should().Be((TipoAcaoBot.CancelarPipeline, AmbienteDeploy.Qa, (long?)5150));
+        }
+
+        [Fact, DisplayName("E4 review r9: Atalho com o qa nao-iniciado e a Ação disparar-fluxo ainda sem pipeline não grava cancelamento (o executor não dispara com o qa pulado)")]
+        public async Task AtalhoComQaNaoIniciadoEAcaoSemPipeline_NaoCancela()
+        {
+            var fluxo = NovoFluxo();
+            fluxo.Etapa(EtapaDoFluxo.Qa).Pular("Chefe", "incidente", T0.AddMinutes(2)).IsSuccess.Should().BeTrue();
+            var disparo = AcaoBotEntity.CriarDeFluxo(AppId, fluxo.ProjetoId, fluxo.Id, TipoAcaoBot.DispararFluxo, AmbienteDeploy.Qa, 0, 1, T0).Value;
+            _acoes.ObterPorChaveAsync(disparo.ChaveIdempotencia, Arg.Any<CancellationToken>()).Returns(disparo);
+
+            (await Orquestrador().AoPularQaEmExecucaoAsync(Contexto, fluxo, Ct)).IsSuccess.Should().BeTrue();
+
+            _pedidas.Should().BeEmpty();
+        }
+
         [Fact, DisplayName("25: Atalho com o qa sem pipeline (nunca rodou) ou com Features:E4 desligada não grava cancelamento")]
         public async Task AtalhoSemPipelineOuComFlagDesligada_NaoCancela()
         {

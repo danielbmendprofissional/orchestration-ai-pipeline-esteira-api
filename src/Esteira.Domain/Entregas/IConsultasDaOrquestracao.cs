@@ -20,5 +20,8 @@ namespace Esteira.Domain.Entregas
         // E4.7 (critério 23): Fluxo vivo (Entrega Aberta, não Superado) de algum dos Projetos com a Etapa `hml` ou `prd` em `falhou` ou `bloqueada`.
         // Nulo: nenhum parado. Sem tracking.
         Task<FluxoParado?> ObterFluxoParadoAsync(IReadOnlyCollection<long> projetoIds, CancellationToken cancellationToken = default);
+
+        // E4.8: a Etapa já tem algum Deploy `concluido` (evidência de que a imagem foi construída e chegou a um Destino). Sem tracking.
+        Task<bool> TemDeployConcluidoAsync(long etapaFluxoId, CancellationToken cancellationToken = default);
     }
 }

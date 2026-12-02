@@ -155,6 +155,18 @@ namespace Esteira.Application.Tests.Entregas
         public void ComandoEhTransacional()
             => typeof(ITransactionRequest).IsAssignableFrom(typeof(AbrirEntregaCommand)).Should().BeTrue();
 
+        [Fact, DisplayName("E4 review r9: a mensagem do GitLab (rodando vs falhou) segue na recusa entrega.main-vermelha")]
+        public async Task MainVermelhaLevaAMensagemDoGitLab()
+        {
+            _gitlab.ObterUltimoShaVerdeAsync(Grupo, _front.ProjetoGitLabId, "main", Arg.Any<CancellationToken>())
+                .Returns(Result<string>.Falha(new Erro("gitlab.sem-pipeline-verde", "A pipeline mais recente da main ainda está rodando; aguarde.", TipoErro.NotFound)));
+
+            var r = await Handler().Handle(Comando(_api, _front), Ct);
+
+            r.Errors.Single().Code.Should().Be("entrega.main-vermelha");
+            r.Errors.Single().Message.Should().Contain("rodando");
+        }
+
         [Fact, DisplayName("2: main sem pipeline verde recusa com 409 entrega.main-vermelha e não grava Entrega, Fluxo nem Ação")]
         public async Task MainVermelha()
         {
@@ -173,6 +185,18 @@ namespace Esteira.Application.Tests.Entregas
         private void Parado(ProjetoEntity p, AmbienteDeploy ambiente, EstadoEtapa estado, Guid entrega, Guid fluxo)
             => _consultas.ObterFluxoParadoAsync(Arg.Is<IReadOnlyCollection<long>>(ids => ids.Contains(p.Id)), Arg.Any<CancellationToken>())
                 .Returns(new FluxoParado(entrega, fluxo, p.Id, ambiente, estado));
+
+        [Theory, DisplayName("E4 review r9: a recusa por Fluxo parado diz quem destrava por Ambiente (hml: Aprovador técnico; produção: Publicador; MOR em ambos)")]
+        [InlineData(AmbienteDeploy.Hml, "Aprovador técnico")]
+        [InlineData(AmbienteDeploy.Producao, "Publicador")]
+        public async Task FluxoParadoDizQuemDestrava(AmbienteDeploy ambiente, string papel)
+        {
+            Parado(_front, ambiente, EstadoEtapa.Falhou, Guid.NewGuid(), Guid.NewGuid());
+
+            var r = await Handler().Handle(Comando(_api, _front), Ct);
+
+            r.Errors.Single().Message.Should().Contain(papel).And.Contain("MOR");
+        }
 
         [Theory, DisplayName("23: Projeto tocado com Fluxo parado (falhou/bloqueada no hml ou na produção) recusa com 409 entrega.projeto-com-fluxo-parado e não grava nada")]
         [InlineData(AmbienteDeploy.Hml, EstadoEtapa.Falhou)]

@@ -40,7 +40,10 @@ namespace Esteira.Application.Entregas.Queries.Obter
 
     public sealed record OrquestracaoDaLeitura(
         IReadOnlyList<FilaDaLeitura> Fila, IReadOnlyList<OcupacaoDaLeitura> Ocupacoes, IReadOnlyList<DeployDaLeitura> Deploys,
-        IReadOnlyDictionary<long, Guid> PublicIdsDosFluxos, IReadOnlyDictionary<long, EstadoEtapa>? QaDosSuperadores = null);
+        IReadOnlyDictionary<long, Guid> PublicIdsDosFluxos, IReadOnlyDictionary<long, QaDoSuperador>? QaDosSuperadores = null);
+
+    // E4.8: o qa de quem superou outro Fluxo (pode ser de outra Entrega): estado e se algum Deploy dele já concluiu.
+    public sealed record QaDoSuperador(EstadoEtapa Estado, bool TemDeployConcluido);
 
     public interface IEntregaQuery
     {
@@ -154,17 +157,24 @@ namespace Esteira.Application.Entregas.Queries.Obter
                     .Select(d => new DeployDto(d.Destino, EnumKebab.Texto(d.Estado))).ToList();
 
         // E4.8 (critério 26): o `esteira-abrir` do qa devolve feature_flags como estado completo do Ambiente, então o flag da Fatia de um Fluxo Superado
-        // (que recebeu o Artefato no qa: Sha registrado) segue ligado até o deploy do Fluxo que o superou. Esse deploy já saiu quando o qa do
-        // superador passou de nao-iniciado/executando/falhou (aguardando-aprovacao em diante). Sem o estado do superador na leitura, segue ligado.
+        // que recebeu o deploy no qa (Etapa qa aguardando-aprovacao/concluido ou algum Deploy concluído; o Sha sozinho não prova, ele nasce na abertura)
+        // segue ligado até o deploy do Fluxo que o superou chegar (mesma evidência no qa dele; `pulada` e `falhou` sem Deploy concluído não desligam).
+        // Sem o estado do superador na leitura, segue ligado.
         private static bool FlagLigadoNoQa(OrquestracaoDaLeitura? o, FluxoEntity fluxo)
         {
-            if (o is null || !fluxo.Superado || fluxo.Sha is null || fluxo.SuperadoPorFluxoId is not { } superador)
+            if (o is null || !fluxo.Superado || fluxo.SuperadoPorFluxoId is not { } superador)
                 return false;
 
-            if (o.QaDosSuperadores is null || !o.QaDosSuperadores.TryGetValue(superador, out var qa))
+            var qa = fluxo.Etapa(EtapaDoFluxo.Qa);
+            var recebeuDeploy = qa.Estado is EstadoEtapa.AguardandoAprovacao or EstadoEtapa.Concluido
+                || o.Deploys.Any(d => d.EtapaFluxoId == qa.Id && d.Estado == EstadoDeploy.Concluido);
+            if (!recebeuDeploy)
+                return false;
+
+            if (o.QaDosSuperadores is null || !o.QaDosSuperadores.TryGetValue(superador, out var dele))
                 return true;
 
-            return qa is EstadoEtapa.NaoIniciado or EstadoEtapa.Executando or EstadoEtapa.Falhou or EstadoEtapa.Bloqueada;
+            return !(dele.Estado is EstadoEtapa.AguardandoAprovacao or EstadoEtapa.Concluido || dele.TemDeployConcluido);
         }
 
         // O Fluxo que ocupa o Ambiente pelo qual este espera (nulo fora da fila ou se a vaga é dele).
