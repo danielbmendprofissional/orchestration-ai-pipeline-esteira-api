@@ -174,13 +174,14 @@ namespace Esteira.Application.Tests.Eventos
             (await Tratador().TratarAsync("Pipeline Hook", Corpo("success"), Ct)).IsSuccess.Should().BeTrue();
 
             await _uow.Received(1).RollbackAsync();
+            _uow.Received(1).DescartarRastreamento();
             await _uow.DidNotReceive().CommitAsync();
         }
 
 
-        // Simula o Reload do EF: depois do rollback a Etapa volta ao que está no banco (executando).
+        // Simula o ChangeTracker.Clear + releitura do EF: depois do rollback a Etapa volta ao que está no banco (executando).
         private void ReloadVoltaParaExecutando(EtapaFluxoEntity etapa)
-            => _entregas.When(r => r.RecarregarAsync(etapa, Arg.Any<CancellationToken>())).Do(_ =>
+            => _uow.When(u => u.DescartarRastreamento()).Do(_ =>
                 {
                     typeof(EtapaFluxoEntity).GetProperty(nameof(EtapaFluxoEntity.Estado))!.SetValue(etapa, EstadoEtapa.Executando);
                     typeof(EtapaFluxoEntity).GetProperty(nameof(EtapaFluxoEntity.UltimoEventoEm))!.SetValue(etapa, T0.AddMinutes(1));
@@ -205,6 +206,7 @@ namespace Esteira.Application.Tests.Eventos
 
             etapa.Estado.Should().Be(EstadoEtapa.Concluido);
             await _uow.Received(1).RollbackAsync();
+            _uow.Received(1).DescartarRastreamento();
             await _uow.DidNotReceive().CommitAsync();
             await _uow.Received(1).SaveChangesAsync();
             await _eventos.Received(1).PublicarAsync(Arg.Any<EntregaAtualizada>(), Arg.Any<CancellationToken>());

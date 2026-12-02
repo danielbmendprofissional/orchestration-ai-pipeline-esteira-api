@@ -218,7 +218,11 @@ namespace Esteira.Application.Eventos
                                 {
                                     log.LogWarning("Pipeline {Pipeline}: não liberou a produção ({Codigo}).", pipelineId, liberada.Errors.FirstOrDefault()?.Code);
                                     await unitOfWork.RollbackAsync();
-                                    await entregas.RecarregarAsync(etapa, ct);
+                                    unitOfWork.DescartarRastreamento();
+                                    achada = await entregas.ObterEtapaPorPipelineAsync(projeto.ProjetoId, pipelineId, ct);
+                                    if (achada is null)
+                                        return;
+                                    etapa = achada.Etapa;
                                     continue;
                                 }
                             }
@@ -226,7 +230,11 @@ namespace Esteira.Application.Eventos
                             {
                                 log.LogWarning("Pipeline {Pipeline}: corrida ao liberar a produção ({Tipo}); nada foi gravado.", pipelineId, ex.GetType().Name);
                                 await unitOfWork.RollbackAsync();
-                                await entregas.RecarregarAsync(etapa, ct);
+                                unitOfWork.DescartarRastreamento();
+                                achada = await entregas.ObterEtapaPorPipelineAsync(projeto.ProjetoId, pipelineId, ct);
+                                if (achada is null)
+                                    return;
+                                etapa = achada.Etapa;
                                 continue;
                             }
                             catch
@@ -245,10 +253,14 @@ namespace Esteira.Application.Eventos
                     }
                     catch (Exception ex) when (emTransacao && (ex is ConcorrenciaOtimistaException or ViolacaoDeUnicidadeException))
                     {
-                        // Perdeu a corrida ao gravar a liberação: desfaz, relê a Etapa e grava só o status (o resultado não se perde).
+                        // Perdeu a corrida ao gravar a liberação: desfaz, descarta o rastreamento (liberação/fila desfeitas), relê a Etapa e grava só o status (o resultado não se perde).
                         log.LogWarning("Pipeline {Pipeline}: corrida ao gravar a liberação da produção ({Tipo}); grava só o status da Etapa.", pipelineId, ex.GetType().Name);
                         await unitOfWork.RollbackAsync();
-                        await entregas.RecarregarAsync(etapa, ct);
+                        unitOfWork.DescartarRastreamento();
+                        achada = await entregas.ObterEtapaPorPipelineAsync(projeto.ProjetoId, pipelineId, ct);
+                        if (achada is null)
+                            return;
+                        etapa = achada.Etapa;
                         continue;
                     }
                     catch when (emTransacao)

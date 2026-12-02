@@ -54,6 +54,8 @@ namespace Esteira.Data.Common.Persistence
             _transaction = null;
         }
 
+        public void DescartarRastreamento() => _context.ChangeTracker.Clear();
+
         public async Task RollbackAsync()
         {
             if (_transaction is null)
