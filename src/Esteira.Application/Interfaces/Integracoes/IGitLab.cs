@@ -114,7 +114,7 @@ namespace Esteira.Application.Interfaces.Integracoes
             string grupoCaminho, long projetoId, long pipelineId, CancellationToken cancellationToken = default);
 
         // Cancela a pipeline por id (usado quando o prazo do preview esgota). Devolve o status informado.
-        // Sem código próprio para 404 (pipeline já sumiu): cai em gitlab.indisponivel, como os outros endpoints de pipeline.
+        // 404/409/422 (já terminal, apagada ou expirada): gitlab.nao-cancelavel (definitivo); 401/403: gitlab.sem-permissao; o resto: gitlab.indisponivel.
         Task<Result<PipelineGitLabDto>> CancelarPipelineAsync(
             string grupoCaminho, long projetoId, long pipelineId, CancellationToken cancellationToken = default);
 

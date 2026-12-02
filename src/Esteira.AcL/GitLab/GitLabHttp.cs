@@ -41,6 +41,9 @@ namespace Esteira.AcL.GitLab
         private static readonly Erro GrupoNaoEncontrado = new(
             "gitlab.grupo-nao-encontrado", "Grupo não encontrado no GitLab, ou o bot não tem acesso a ele.", TipoErro.Failure);
 
+        private static readonly Erro NaoCancelavel = new(
+            "gitlab.nao-cancelavel", "A pipeline já terminou, foi apagada ou expirou: não há o que cancelar.", TipoErro.Conflict);
+
         private static readonly Erro Indisponivel = new(
             "gitlab.indisponivel", "Não foi possível consultar o GitLab agora. Tente novamente.", TipoErro.Failure);
 
@@ -380,7 +383,16 @@ namespace Esteira.AcL.GitLab
 
             using var mensagem = resposta.Mensagem!;
             if (!mensagem.IsSuccessStatusCode)
+            {
+                // 404/409/422: a pipeline já terminou, foi apagada ou expirou; não há o que cancelar e repetir não muda nada (definitivo).
+                if (mensagem.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity)
+                {
+                    log.LogWarning("O GitLab respondeu {Status} ao cancelar a pipeline.", (int)mensagem.StatusCode);
+                    return Result<PipelineGitLabDto>.Falha(NaoCancelavel);
+                }
+
                 return Result<PipelineGitLabDto>.Falha(ErroDeEscritaDoProjeto(mensagem.StatusCode));
+            }
 
             return await LerJsonAsync(mensagem, MapearPipeline, cancellationToken);
         }

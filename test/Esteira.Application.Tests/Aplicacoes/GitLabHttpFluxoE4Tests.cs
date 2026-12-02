@@ -223,5 +223,26 @@ namespace Esteira.Application.Tests.Aplicacoes
 
             r.IsSuccess.Should().BeTrue();
         }
+
+        [Theory, DisplayName("E4 review r14: cancelar pipeline: 404/409/422 são definitivos (gitlab.nao-cancelavel, já terminal/apagada); 401/403 gitlab.sem-permissao; 5xx transitório gitlab.indisponivel")]
+        [InlineData(HttpStatusCode.NotFound, "gitlab.nao-cancelavel")]
+        [InlineData(HttpStatusCode.Conflict, "gitlab.nao-cancelavel")]
+        [InlineData(HttpStatusCode.UnprocessableEntity, "gitlab.nao-cancelavel")]
+        [InlineData(HttpStatusCode.Forbidden, "gitlab.sem-permissao")]
+        [InlineData(HttpStatusCode.Unauthorized, "gitlab.sem-permissao")]
+        [InlineData(HttpStatusCode.ServiceUnavailable, "gitlab.indisponivel")]
+        public async Task CancelarPipeline_MapeiaOStatus(HttpStatusCode status, string codigo)
+        {
+            var (gitlab, handler) = Criar(_ => Json(status, """{"message":"segredo-do-gitlab"}"""));
+
+            var r = await gitlab.CancelarPipelineAsync("valuto", 10, 77, Ct);
+
+            r.IsSuccess.Should().BeFalse();
+            r.Errors[0].Code.Should().Be(codigo);
+            r.Errors[0].Message.Should().NotContain("segredo-do-gitlab");
+            var pedido = handler.Pedidos.Should().ContainSingle().Subject;
+            pedido.Method.Should().Be(HttpMethod.Post);
+            pedido.RequestUri!.AbsolutePath.Should().Be("/api/v4/projects/10/pipelines/77/cancel");
+        }
     }
 }

@@ -48,10 +48,11 @@ namespace Esteira.Application.Fatias.Decisoes
             {
                 await uow.SaveChangesAsync();
             }
-            catch (ViolacaoDeUnicidadeException)
+            catch (Exception ex) when (ex is ViolacaoDeUnicidadeException or ConcorrenciaOtimistaException)
             {
                 // Outra execução pediu o mesmo cancelamento (mesma chave) entre a checagem e a gravação: já está pedido. O órfão nunca bloqueia a confirmação.
-                uow.DescartarRastreamento();
+                // Solta só o que ia ser inserido (a Ação de cancelamento e a mensagem de outbox dela): a Ação e o Fluxo que o executor segura ficam rastreados.
+                uow.DescartarNovos();
             }
         }
 

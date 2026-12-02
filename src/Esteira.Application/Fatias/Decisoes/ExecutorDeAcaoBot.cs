@@ -54,6 +54,7 @@ namespace Esteira.Application.Fatias.Decisoes
         IEntregaRepositorio? entregas = null)
     {
         private const string CodigoIndisponivel = "gitlab.indisponivel";
+        private const string CodigoNaoCancelavel = "gitlab.nao-cancelavel";
         private const string CodigoMrNaoEstaAberta = "gitlab.mr-nao-esta-aberta";
         private const string CodigoMrNaoEstaFechada = "gitlab.mr-nao-esta-fechada";
         private const string CodigoCiNaoVerde = "gitlab.ci-nao-verde";
@@ -330,8 +331,10 @@ namespace Esteira.Application.Fatias.Decisoes
             return t is not null && t.NumeroTask is null && string.Equals(t.Codigo, codigo, StringComparison.OrdinalIgnoreCase);
         }
 
-        // cancelar-pipeline (E4.4, critério 11; E4.7, critério 25): Superado cancela a pipeline guardada na Ação (se houver) e apaga a tag
-        // `fluxo/<id>`; os dois passos são idempotentes, então a reentrega repete sem efeito. Falha transitória segue o retry do consumer.
+        // cancelar-pipeline (E4.4, critério 11; E4.7, critério 25): cancela a pipeline da Ação e a que a Etapa guarda (se for outra), sempre as
+        // duas; só o Fluxo Superado apaga também a tag `fluxo/<id>`. Os passos são idempotentes, então a reentrega repete sem efeito.
+        // `gitlab.nao-cancelavel` (já terminal/apagada) é só Warning; erro transitório propaga ao retry do consumer depois de tentar as duas;
+        // erro definitivo (ex.: sem permissão) falha a Ação depois de tentar as duas. Tag e confirmação só sem falha restante.
         private async Task<ResultadoDaExecucao> ExecutarCancelarPipelineAsync(AcaoBotEntity acao, CancellationToken ct)
         {
             var doGitLab = await contexto.ResolverAsync(acao, ct);
@@ -351,17 +354,24 @@ namespace Esteira.Application.Fatias.Decisoes
                 ? alvo.Fluxo.Etapa(amb switch { AmbienteDeploy.Qa => EtapaDoFluxo.Qa, AmbienteDeploy.Hml => EtapaDoFluxo.Hml, _ => EtapaDoFluxo.Prd }).PipelineGitLabId
                 : null;
             Erro? transitorio = null;
+            Erro? definitivo = null;
             foreach (var pipelineId in new[] { acao.PipelineId, daEtapa }.OfType<long>().Distinct())
             {
                 var cancelada = await gitlab.CancelarPipelineAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, pipelineId, ct);
                 if (cancelada.IsSuccess)
                     continue;
 
-                if (EhTransitorio(cancelada.Errors[0]))
-                    transitorio ??= cancelada.Errors[0];
+                var erro = cancelada.Errors[0];
+                if (erro.Code == CodigoNaoCancelavel)
+                    log.LogWarning("Ação {Acao}: a pipeline {Pipeline} já terminal ({Codigo}); nada a cancelar.", acao.PublicId, pipelineId, erro.Code);
+                else if (EhTransitorio(erro))
+                    transitorio ??= erro;
                 else
-                    log.LogWarning("Ação {Acao}: a pipeline {Pipeline} não foi cancelada ({Codigo}); pode já ter terminado.", acao.PublicId, pipelineId, cancelada.Errors[0].Code);
+                    definitivo ??= erro;
             }
+            // Depois de tentar as duas: o definitivo (ex.: sem permissão) falha a Ação; o transitório só vai ao retry se não houve definitivo.
+            if (definitivo is not null)
+                return await TratarErroAsync(acao, definitivo, ct);
             if (transitorio is not null)
                 return await TratarErroAsync(acao, transitorio, ct);
 

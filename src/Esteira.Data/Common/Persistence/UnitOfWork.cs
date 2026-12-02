@@ -56,6 +56,12 @@ namespace Esteira.Data.Common.Persistence
 
         public void DescartarRastreamento() => _context.ChangeTracker.Clear();
 
+        public void DescartarNovos()
+        {
+            foreach (var entrada in _context.ChangeTracker.Entries().Where(e => e.State == EntityState.Added).ToList())
+                entrada.State = EntityState.Detached;
+        }
+
         public async Task RollbackAsync()
         {
             if (_transaction is null)

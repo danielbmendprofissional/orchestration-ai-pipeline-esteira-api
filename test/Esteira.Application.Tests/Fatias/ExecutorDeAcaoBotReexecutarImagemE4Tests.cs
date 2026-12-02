@@ -303,12 +303,39 @@ namespace Esteira.Application.Tests.Fatias
             _gitlab.CancelarPipelineAsync(Grupo, ProjetoGitLabId, 7001, Arg.Any<CancellationToken>())
                 .Returns(Result<PipelineGitLabDto>.Sucesso(new PipelineGitLabDto(7001, "canceled")));
             _gitlab.CancelarPipelineAsync(Grupo, ProjetoGitLabId, 4711, Arg.Any<CancellationToken>())
-                .Returns(Result<PipelineGitLabDto>.Falha(new Erro("gitlab.pipeline-terminal", "segredo-do-gitlab", TipoErro.Conflict)));
+                .Returns(Result<PipelineGitLabDto>.Falha(new Erro("gitlab.nao-cancelavel", "segredo-do-gitlab", TipoErro.Conflict)));
 
             (await Executor().ExecutarAsync(acao.PublicId, Ct)).Situacao.Should().Be(SituacaoDaExecucao.Concluida);
 
             var registro = _logExecutor.Collector.GetSnapshot().Should().ContainSingle(l => l.Level == Microsoft.Extensions.Logging.LogLevel.Warning).Subject;
-            registro.Message.Should().Contain("4711").And.Contain("gitlab.pipeline-terminal").And.NotContain("segredo-do-gitlab");
+            registro.Message.Should().Contain("4711").And.Contain("já terminal").And.NotContain("segredo-do-gitlab");
+        }
+
+        private static Result<PipelineGitLabDto> SemPermissao() => Result<PipelineGitLabDto>.Falha(new Erro("gitlab.sem-permissao", "segredo", TipoErro.Forbidden));
+
+        [Theory, DisplayName("E4 review r14: gitlab.sem-permissao em qualquer das duas pipelines FALHA a Ação, mas só depois de tentar a outra; a tag não cai")]
+        [InlineData(7001)]
+        [InlineData(4711)]
+        public async Task Cancelar_SemPermissao_FalhaAAcaoDepoisDeTentarAOutra(long quemFalha)
+        {
+            var acao = CancelarComDuasPipelines(id => id == quemFalha ? SemPermissao() : Ok(id));
+
+            var r = await Executor().ExecutarAsync(acao.PublicId, Ct);
+
+            r.Situacao.Should().Be(SituacaoDaExecucao.Falhou);
+            await _gitlab.Received(1).CancelarPipelineAsync(Grupo, ProjetoGitLabId, 7001, Arg.Any<CancellationToken>());
+            await _gitlab.Received(1).CancelarPipelineAsync(Grupo, ProjetoGitLabId, 4711, Arg.Any<CancellationToken>());
+            await _gitlab.DidNotReceiveWithAnyArgs().ApagarTagAsync(default!, default, default!, default);
+            acao.Estado.Should().Be(EstadoAcaoBot.Falhou);
+        }
+
+        [Fact, DisplayName("E4 review r14: sem-permissão numa e transitório na outra: o definitivo vence (Ação falha, sem retry)")]
+        public async Task Cancelar_SemPermissaoETransitoria_Falha()
+        {
+            var acao = CancelarComDuasPipelines(id => id == 7001 ? SemPermissao() : Fora());
+
+            (await Executor().ExecutarAsync(acao.PublicId, Ct)).Situacao.Should().Be(SituacaoDaExecucao.Falhou);
+            acao.Estado.Should().Be(EstadoAcaoBot.Falhou);
         }
 
         private AcaoBotEntity CancelarComDuasPipelines(Func<long, Result<PipelineGitLabDto>> gitlab)
@@ -378,7 +405,22 @@ namespace Esteira.Application.Tests.Fatias
 
             (await Executor().ExecutarAsync(acao.PublicId, Ct)).Situacao.Should().Be(SituacaoDaExecucao.Concluida);
 
-            _uow.Received().DescartarRastreamento();
+            _uow.Received().DescartarNovos();
+            _uow.DidNotReceive().DescartarRastreamento();
+            acao.Estado.Should().Be(EstadoAcaoBot.Confirmada);
+        }
+
+        [Fact, DisplayName("E4 review r14: cancelamento órfão que perde por ConcorrenciaOtimista também conta como já pedido (descarta só os novos e a Ação confirma)")]
+        public async Task Retomada_ConcorrenciaNoCancelamento_NaoBloqueiaAConfirmacao()
+        {
+            _entregas.QaPuladoNoBancoAsync(FluxoId, Arg.Any<CancellationToken>()).Returns(true);
+            var acao = Acao(TipoAcaoBot.DispararFluxo, AmbienteDeploy.Qa, 16);
+            acao.RegistrarPipeline(9001);
+            _uow.SaveChangesAsync().Returns(Task.FromResult(1), Task.FromException<int>(new ConcorrenciaOtimistaException(new Exception("xmin"))), Task.FromResult(1));
+
+            (await Executor().ExecutarAsync(acao.PublicId, Ct)).Situacao.Should().Be(SituacaoDaExecucao.Concluida);
+
+            _uow.Received().DescartarNovos();
             acao.Estado.Should().Be(EstadoAcaoBot.Confirmada);
         }
     }

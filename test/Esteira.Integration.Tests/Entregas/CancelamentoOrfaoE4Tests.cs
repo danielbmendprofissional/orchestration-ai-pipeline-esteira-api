@@ -2,6 +2,7 @@ using System.ComponentModel;
 using AwesomeAssertions;
 using Esteira.Application.Fatias.Decisoes;
 using Esteira.Application.Interfaces.UnitOfWork;
+using Esteira.Data.Common.Persistence;
 using Esteira.Data.Fatias;
 using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Fatias;
@@ -42,6 +43,56 @@ namespace Esteira.Integration.Tests.Entregas
             linhas.Select(a => a.PipelineId).Should().BeEquivalentTo([111L, 222L]);
             linhas.Select(a => a.ChaveIdempotencia).Distinct().Should().HaveCount(2);
             await publicador.Received(2).Publish(Arg.Any<Esteira.Application.Fatias.Decisoes.AcaoBotPedida>(), Arg.Any<CancellationToken>());
+        }
+
+        [Fact, DisplayName("E4 review r14: duas execuções pedem o mesmo cancelamento ao mesmo tempo (PostgreSQL real): uma grava, a outra trata como já pedido e a Ação que ela segura continua rastreada e utilizável")]
+        public async Task CorridaDaChave_UmaGrava_AOutraContinuaUtilizavel()
+        {
+            var c = await CenarioDeEntrega.CriarAsync(infra);
+            var origem = AcaoBotEntity.CriarDeFluxo(c.Aplicacao.Id, c.Projetos[0].Id, c.Fluxo().Id, TipoAcaoBot.DispararFluxo, AmbienteDeploy.Qa, 0, c.Pessoa.Id, CenarioDeEntrega.T0).Value;
+            await using (var semeadura = ContextoDoCadastro.Novo(infra))
+            {
+                await new AcaoBotRepositorio(semeadura).AdicionarAsync(origem, Ct);
+                await semeadura.SaveChangesAsync(Ct);
+            }
+
+            using var barreira = new Barrier(2);
+            async Task<(EsteiraContext Ctx, AcaoBotEntity Acao)> ExecutarAsync()
+            {
+                var ctx = ContextoDoCadastro.Novo(infra);
+                var repositorio = new AcaoBotRepositorio(ctx);
+                var minha = (await repositorio.ObterPorPublicIdAsync(origem.PublicId, Ct))!;
+                var publicador = Substitute.For<IPublishEndpoint>();
+                // Os dois já conferiram que a chave não existe; só então gravam (as duas gravações disputam o índice único).
+                publicador.Publish(Arg.Any<Esteira.Application.Fatias.Decisoes.AcaoBotPedida>(), Arg.Any<CancellationToken>())
+                    .Returns(_ => { barreira.SignalAndWait(TimeSpan.FromSeconds(30)); return Task.CompletedTask; });
+                var conclusao = new ConclusaoDaAcaoBot(repositorio, null!, null!, null!, null!, publicador,
+                    NullLogger<ConclusaoDaAcaoBot>.Instance, null, new Esteira.Data.Common.Persistence.UnitOfWork(ctx), TimeProvider.System);
+
+                await conclusao.PedirCancelamentoDaPipelineAsync(minha, 555, Ct);
+                return (ctx, minha);
+            }
+
+            var resultados = await Task.WhenAll(Task.Run(ExecutarAsync, Ct), Task.Run(ExecutarAsync, Ct));
+
+            try
+            {
+                foreach (var (ctx, acao) in resultados)
+                {
+                    ctx.Entry(acao).State.Should().Be(EntityState.Unchanged, "a Ação do executor não pode ser solta pelo descarte do cancelamento perdido");
+                    acao.RegistrarPipeline(9001);
+                    await ctx.SaveChangesAsync(Ct);   // a confirmação do executor ainda grava nela
+                }
+
+                await using var leitura = ContextoDoCadastro.NovoLeitura(infra);
+                (await leitura.Set<AcaoBotEntity>().CountAsync(a => a.FluxoId == c.Fluxo().Id && a.Tipo == TipoAcaoBot.CancelarPipeline, Ct)).Should().Be(1);
+                (await leitura.Set<AcaoBotEntity>().SingleAsync(a => a.Id == origem.Id, Ct)).PipelineId.Should().Be(9001);
+            }
+            finally
+            {
+                foreach (var (ctx, _) in resultados)
+                    await ctx.DisposeAsync();
+            }
         }
     }
 }
