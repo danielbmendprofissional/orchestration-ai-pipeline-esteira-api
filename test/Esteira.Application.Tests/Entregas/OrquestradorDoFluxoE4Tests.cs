@@ -374,6 +374,24 @@ namespace Esteira.Application.Tests.Entregas
             _pedidas.Should().BeEmpty();
         }
 
+        [Fact, DisplayName("E4 review r10: Atalho depois de Reexecutar o qa (tentativa 1) busca a pipeline na Ação reexecutar da tentativa, não na disparar-fluxo 0 nem na pipeline velha da Etapa")]
+        public async Task AtalhoAposReexecutarOQa_UsaATentativaDaEtapa()
+        {
+            var fluxo = NovoFluxo();
+            var qa = fluxo.Etapa(EtapaDoFluxo.Qa);
+            qa.IniciarExecucao(4711, T0.AddMinutes(1)).IsSuccess.Should().BeTrue();
+            qa.AplicarStatusDaPipeline("failed", T0.AddMinutes(2)).IsSuccess.Should().BeTrue();
+            qa.Reexecutar(T0.AddMinutes(3)).IsSuccess.Should().BeTrue();
+            qa.Pular("Chefe", "incidente", T0.AddMinutes(4)).IsSuccess.Should().BeTrue();
+            var reexecucao = AcaoBotEntity.CriarDeFluxo(AppId, fluxo.ProjetoId, fluxo.Id, TipoAcaoBot.Reexecutar, AmbienteDeploy.Qa, qa.TentativasDeDisparo, 1, T0).Value;
+            reexecucao.RegistrarPipeline(5150);
+            _acoes.ObterPorChaveAsync(reexecucao.ChaveIdempotencia, Arg.Any<CancellationToken>()).Returns(reexecucao);
+
+            (await Orquestrador().AoPularQaEmExecucaoAsync(Contexto, fluxo, Ct)).IsSuccess.Should().BeTrue();
+
+            UmaAcao().PipelineId.Should().Be(5150);
+        }
+
         [Fact, DisplayName("25: Atalho com o qa sem pipeline (nunca rodou) ou com Features:E4 desligada não grava cancelamento")]
         public async Task AtalhoSemPipelineOuComFlagDesligada_NaoCancela()
         {

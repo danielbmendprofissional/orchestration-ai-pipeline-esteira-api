@@ -24,8 +24,11 @@ namespace Esteira.Application.Entregas.Orquestracao
     {
         private const int MotivoMaximo = 1000;
 
+        private static readonly Erro MotivoLongo = new(
+            "fluxo.motivo-longo", "O motivo deve ter no máximo 1000 caracteres.", TipoErro.Validation);
+
         private static readonly Erro MotivoObrigatorio = new(
-            "fluxo.motivo-obrigatorio", "Informe o motivo para substituir (1 a 1000 caracteres).", TipoErro.Validation);
+            "fluxo.motivo-obrigatorio", "Informe o motivo para substituir.", TipoErro.Validation);
 
         public async Task<Result> Handle(SubstituirFluxoCommand request, CancellationToken cancellationToken)
         {
@@ -46,8 +49,10 @@ namespace Esteira.Application.Entregas.Orquestracao
 
             // Texto de pessoa (motivo) nunca vai ao log. Depois da autorização, para não revelar nada a quem não pode.
             var motivo = request.Motivo?.Trim();
-            if (string.IsNullOrEmpty(motivo) || motivo.Length > MotivoMaximo)
+            if (string.IsNullOrEmpty(motivo))
                 return Result.Falha(MotivoObrigatorio);
+            if (motivo.Length > MotivoMaximo)
+                return Result.Falha(MotivoLongo);
 
             await uow.BeginTransactionAsync();
             try

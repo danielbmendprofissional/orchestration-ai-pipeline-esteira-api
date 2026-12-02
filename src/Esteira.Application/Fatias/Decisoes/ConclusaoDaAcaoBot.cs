@@ -28,6 +28,25 @@ namespace Esteira.Application.Fatias.Decisoes
     {
         private const string RefPrincipal = "main";
 
+        // E4 review r10: a pipeline que o executor acabou de criar não deve rodar (o Atalho pulou o qa na janela): grava a Ação `cancelar-pipeline`
+        // dela (outbox, mesmo SaveChanges do UnitOfWork). Idempotente pela chave: já pedida, não repete.
+        public async Task PedirCancelamentoDaPipelineAsync(AcaoBotEntity origem, long pipelineId, CancellationToken ct = default)
+        {
+            if (origem.FluxoId is not { } fluxoId || origem.Ambiente is not { } ambiente || uow is null || relogio is null)
+                return;
+
+            var cancelar = AcaoBotEntity.CriarDeFluxo(origem.AplicacaoId, origem.ProjetoId, fluxoId, TipoAcaoBot.CancelarPipeline, ambiente, 0,
+                origem.PedidaPorPessoaId, relogio.GetUtcNow().UtcDateTime);
+            if (!cancelar.IsSuccess || await acoes.ObterPorChaveAsync(cancelar.Value.ChaveIdempotencia, ct) is not null)
+                return;
+
+            cancelar.Value.RegistrarPipeline(pipelineId);
+            await acoes.AdicionarAsync(cancelar.Value, ct);
+            await publicador.Publish(
+                new AcaoBotPedida(cancelar.Value.PublicId, EnumKebab.Texto(TipoAcaoBot.CancelarPipeline), string.Empty, cancelar.Value.ChaveIdempotencia), ct);
+            await uow.SaveChangesAsync();
+        }
+
         public async Task<ResultadoDaExecucao> ConfirmarAsync(Guid acaoPublicId, CancellationToken ct = default)
         {
             var acao = await acoes.ObterPorPublicIdAsync(acaoPublicId, ct);

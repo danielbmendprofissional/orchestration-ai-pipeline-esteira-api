@@ -78,15 +78,13 @@ namespace Esteira.Application.Entregas.Orquestracao
             if (await InertoAsync(fluxo, cancellationToken))
                 return Result.Sucesso();
 
-            // A pipeline do qa pode já existir sem a Etapa saber (esteira-abrir ainda não chegou): então vem da Ação disparar-fluxo do qa.
+            // A pipeline do qa pode já existir sem a Etapa saber (esteira-abrir ainda não chegou): vem da Ação do qa da tentativa atual
+            // (disparar-fluxo na 0, reexecutar depois), que vale mais que a pipeline velha que a Etapa ainda guarda; sem ela, a da Etapa.
             var qa = fluxo.Etapa(EtapaDoFluxo.Qa);
-            var pipelineId = qa.PipelineGitLabId;
-            if (pipelineId is null)
-            {
-                var disparo = await acoes.ObterPorChaveAsync(
-                    AcaoBotEntity.MontarChaveDeFluxo(contexto.AplicacaoId, fluxo.Id, TipoAcaoBot.DispararFluxo, AmbienteDeploy.Qa, 0), cancellationToken);
-                pipelineId = disparo?.PipelineId;
-            }
+            var tipo = qa.TentativasDeDisparo > 0 ? TipoAcaoBot.Reexecutar : TipoAcaoBot.DispararFluxo;
+            var daAcao = await acoes.ObterPorChaveAsync(
+                AcaoBotEntity.MontarChaveDeFluxo(contexto.AplicacaoId, fluxo.Id, tipo, AmbienteDeploy.Qa, qa.TentativasDeDisparo), cancellationToken);
+            var pipelineId = daAcao?.PipelineId ?? qa.PipelineGitLabId;
             if (pipelineId is null)
                 return Result.Sucesso();
 

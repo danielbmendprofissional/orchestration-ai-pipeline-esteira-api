@@ -274,6 +274,10 @@ namespace Esteira.Application.Fatias.Decisoes
 
                 acao.RegistrarPipeline(pipeline.Value);
                 await uow.SaveChangesAsync();
+
+                // E4 review r10: o Atalho pode ter pulado o qa entre a releitura e o registro do PipelineId (ele não via pipeline para cancelar): relê e cancela a nova.
+                if (acao.Tipo == TipoAcaoBot.DispararFluxo && ambiente == AmbienteDeploy.Qa && entregas is not null && await entregas.QaPuladoNoBancoAsync(alvo.Fluxo.Id, ct))
+                    await conclusao.PedirCancelamentoDaPipelineAsync(acao, pipeline.Value, ct);
             }
             finally
             {

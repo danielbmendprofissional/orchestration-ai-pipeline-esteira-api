@@ -171,5 +171,24 @@ namespace Esteira.Application.Tests.Fatias
             await _gitlab.DidNotReceiveWithAnyArgs().CriarPipelinePorTriggerAsync(default!, default, default!, default!, default!, default);
             await _gitlab.Received().ApagarTriggerTokenAsync(Grupo, ProjetoGitLabId, 55, Arg.Any<CancellationToken>());   // o token criado é apagado
         }
+
+        [Fact, DisplayName("E4 review r10 (corrida): o Atalho pula o qa entre a criação da pipeline e o registro do PipelineId: o executor relê e pede cancelar-pipeline dessa pipeline")]
+        public async Task DispararNoQa_AtalhoNaJanelaDoRegistro_CancelaAPipelineCriada()
+        {
+            var acao = Definir(AcaoBotEntity.CriarDeFluxo(AppId, ProjetoId, FluxoId, TipoAcaoBot.DispararFluxo, AmbienteDeploy.Qa, 0, PessoaId, Agora.AddMinutes(-9)).Value, 5);
+            _acoes.ObterPorPublicIdAsync(acao.PublicId, Arg.Any<CancellationToken>()).Returns(acao);
+            var pedidas = new List<AcaoBotEntity>();
+            await _acoes.AdicionarAsync(Arg.Do<AcaoBotEntity>(a => pedidas.Add(a)), Arg.Any<CancellationToken>());
+            // 1ª leitura (antes de criar a pipeline): ainda não pulado. 2ª (depois do registro): o Atalho já gravou.
+            _entregas.QaPuladoNoBancoAsync(FluxoId, Arg.Any<CancellationToken>()).Returns(false, true);
+
+            var r = await Executor().ExecutarAsync(acao.PublicId, Ct);
+
+            r.Situacao.Should().Be(SituacaoDaExecucao.Concluida);
+            acao.PipelineId.Should().Be(9001);
+            var cancelar = pedidas.Should().ContainSingle().Subject;
+            (cancelar.Tipo, cancelar.Ambiente, cancelar.FluxoId, cancelar.PipelineId).Should().Be((TipoAcaoBot.CancelarPipeline, AmbienteDeploy.Qa, (long?)FluxoId, (long?)9001));
+            await _publicador.Received(1).Publish(Arg.Is<AcaoBotPedida>(m => m.AcaoId == cancelar.PublicId && m.Tipo == "cancelar-pipeline"), Arg.Any<CancellationToken>());
+        }
     }
 }

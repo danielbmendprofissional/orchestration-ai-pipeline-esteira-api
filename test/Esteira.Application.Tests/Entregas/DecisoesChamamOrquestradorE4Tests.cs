@@ -285,7 +285,7 @@ namespace Esteira.Application.Tests.Entregas
             _ordem.Should().BeEmpty();
         }
 
-        [Fact, DisplayName("E4 review r9: motivo do Substituir com mais de 1000 caracteres é 400 fluxo.motivo-obrigatorio (1000 passa), como no Atalho")]
+        [Fact, DisplayName("E4 review r10: motivo do Substituir com mais de 1000 caracteres é 400 fluxo.motivo-longo (1000 passa)")]
         public async Task SubstituirMotivoLongoDemais()
         {
             Entrar(false, PapelAplicacao.Publicador);
@@ -294,7 +294,7 @@ namespace Esteira.Application.Tests.Entregas
             var limite = await Substituidor().Handle(Substituir(new string('a', 1000)), Ct);
 
             longo.IsSuccess.Should().BeFalse();
-            longo.Errors[0].Code.Should().Be("fluxo.motivo-obrigatorio");
+            longo.Errors[0].Code.Should().Be("fluxo.motivo-longo");
             longo.Errors[0].Type.Should().Be(TipoErro.Validation);
             limite.IsSuccess.Should().BeTrue();
         }

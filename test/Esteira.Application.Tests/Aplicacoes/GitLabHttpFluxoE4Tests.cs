@@ -99,6 +99,37 @@ namespace Esteira.Application.Tests.Aplicacoes
                 r.Errors[0].Message.Should().NotContain("rodando");
         }
 
+        [Theory, DisplayName("E4 review r10: manual é pipeline parada esperando ação humana (não falha); skipped é falha; a mensagem cita a referência pedida; o código segue o mesmo")]
+        [InlineData("manual", "aguardando ação manual")]
+        [InlineData("skipped", "falhou")]
+        [InlineData("running", "rodando")]
+        [InlineData("failed", "falhou")]
+        public async Task UltimoShaVerde_ManualSkippedEReferencia(string status, string trecho)
+        {
+            var (gitlab, _) = Criar(_ => Json(HttpStatusCode.OK, $$"""[{"id":9,"sha":"{{Sha}}","status":"{{status}}"}]"""));
+
+            var r = await gitlab.ObterUltimoShaVerdeAsync("valuto", 10, "develop", Ct);
+
+            r.Errors[0].Code.Should().Be("gitlab.sem-pipeline-verde");
+            r.Errors[0].Message.Should().Contain(trecho).And.Contain("develop").And.NotContain("main");
+            if (trecho != "falhou")
+                r.Errors[0].Message.Should().NotContain("falhou");
+        }
+
+        [Theory, DisplayName("E4 review r10: success sem sha, lista vazia ou sem status é sem pipeline verde (nunca sucesso com sha vazio)")]
+        [InlineData("""[{"id":9,"sha":"","status":"success"}]""")]
+        [InlineData("""[{"id":9,"status":"success"}]""")]
+        [InlineData("""[{"id":9,"sha":"abc"}]""")]
+        public async Task UltimoShaVerde_DadosIncompletos(string corpo)
+        {
+            var (gitlab, _) = Criar(_ => Json(HttpStatusCode.OK, corpo));
+
+            var r = await gitlab.ObterUltimoShaVerdeAsync("valuto", 10, "main", Ct);
+
+            r.IsSuccess.Should().BeFalse();
+            r.Errors[0].Code.Should().Be("gitlab.sem-pipeline-verde");
+        }
+
         [Fact, DisplayName("ObterUltimoShaVerde sem nenhuma pipeline verde: erro gitlab.sem-pipeline-verde")]
         public async Task UltimoShaVerde_SemVerde()
         {
