@@ -394,18 +394,18 @@ namespace Esteira.AcL.GitLab
                     return Result<PipelineGitLabDto>.Falha(NaoCancelavel);
                 }
 
-                // 404 só é "pipeline não encontrada" quando o corpo diz; 404 de projeto (ou sem corpo claro) é erro definitivo que falha a Ação.
+                // 404: só o corpo "Project Not Found" é erro de projeto (falha a Ação). Qualquer outro 404 ("Pipeline Not Found", "404 Not Found" genérico, corpo vazio ou HTML de proxy) é pipeline inexistente: nada a cancelar.
                 if (mensagem.StatusCode == HttpStatusCode.NotFound)
                 {
                     var corpo = await mensagem.Content.ReadAsStringAsync(cancellationToken);
-                    if (corpo.Contains("Pipeline Not Found", StringComparison.OrdinalIgnoreCase))
+                    if (corpo.Contains("Project Not Found", StringComparison.OrdinalIgnoreCase))
                     {
-                        log.LogDebug("O GitLab respondeu 404 (pipeline) ao cancelar a pipeline.");
-                        return Result<PipelineGitLabDto>.Falha(NaoCancelavel);
+                        log.LogWarning("O GitLab respondeu 404 (projeto) ao cancelar a pipeline {PipelineId} do projeto {ProjetoId}.", pipelineId, projetoId);
+                        return Result<PipelineGitLabDto>.Falha(ProjetoNaoEncontrado);
                     }
 
-                    log.LogWarning("O GitLab respondeu 404 (projeto) ao cancelar a pipeline.");
-                    return Result<PipelineGitLabDto>.Falha(ProjetoNaoEncontrado);
+                    log.LogDebug("O GitLab respondeu 404 ao cancelar a pipeline {PipelineId} do projeto {ProjetoId}.", pipelineId, projetoId);
+                    return Result<PipelineGitLabDto>.Falha(NaoCancelavel);
                 }
 
                 return Result<PipelineGitLabDto>.Falha(ErroDeEscritaDoProjeto(mensagem.StatusCode));
