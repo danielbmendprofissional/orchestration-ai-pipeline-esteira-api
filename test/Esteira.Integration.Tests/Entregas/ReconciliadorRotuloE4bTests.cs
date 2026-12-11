@@ -23,6 +23,7 @@ namespace Esteira.Integration.Tests.Entregas
 {
     // E4b.7 (achado da E4b.4, critério 8): a prd concluída que chega pelo ReconciliadorDaProducao (a ocupação ficou presa) também pede a Ação `rotular`.
     [Trait("Fatia", "E4b")]
+    [Collection("ReconciliadorDaProducao")] // a passada varre o banco inteiro: estas classes não rodam em paralelo entre si
     public sealed class ReconciliadorRotuloE4bTests : IAsyncLifetime
     {
         private static CancellationToken Ct => TestContext.Current.CancellationToken;

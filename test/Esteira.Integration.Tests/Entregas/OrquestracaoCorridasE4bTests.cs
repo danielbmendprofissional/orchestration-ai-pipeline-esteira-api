@@ -31,6 +31,7 @@ namespace Esteira.Integration.Tests.Entregas
     // SaveChanges com mudanças e só então gravam. Os handlers rodam por MediatR/DI sem HTTP: o 409 é o `TipoErro.Conflict` do Result (a Api o traduz);
     // exceção escapando do handler seria o 500 e reprova o teste. Webhook e reconciliador nunca devolvem erro: o perdedor é medido pelo estado final.
     [Trait("Fatia", "E4b")]
+    [Collection("ReconciliadorDaProducao")] // a passada varre o banco inteiro: estas classes não rodam em paralelo entre si
     public sealed class OrquestracaoCorridasE4bTests : IAsyncLifetime
     {
         private static CancellationToken Ct => TestContext.Current.CancellationToken;

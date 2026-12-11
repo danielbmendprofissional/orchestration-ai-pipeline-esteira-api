@@ -35,6 +35,7 @@ namespace Esteira.Integration.Tests.Http
             builder.ConfigureTestServices(services =>
             {
                 // Keycloak falso: o teste programa a troca de code (ProvedorOidcFalso).
+                services.SemReconciliacaoDeFundo();
                 services.RemoveAll<IProvedorOidc>();
                 services.AddSingleton<ProvedorOidcFalso>();
                 services.AddSingleton<IProvedorOidc>(sp => sp.GetRequiredService<ProvedorOidcFalso>());

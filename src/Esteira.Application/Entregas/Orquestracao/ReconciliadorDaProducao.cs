@@ -53,6 +53,15 @@ namespace Esteira.Application.Entregas.Orquestracao
             // O orquestrador descarrega gravações parciais (liberação, fila) antes de reservar o próximo: só valem numa transação.
             // Exceção (corrida, banco) sobe para ExecutarAsync, que desfaz a transação e segue com a próxima ocupação.
             await uow.BeginTransactionAsync();
+            // AoLiberarAsync solta quem ocupa a produção AGORA. Outra passada (ou o webhook) pode ter liberado esta ocupação e promovido o próximo
+            // da fila desde que a lista foi lida: soltar esse Fluxo, que está vivo, seria um erro. Só segue se a ocupação listada ainda é a vigente.
+            var vigentes = await consultas.ListarOcupacoesDaProducaoAsync(ct);
+            if (!vigentes.Any(o => o.ProjetoId == ocupacao.ProjetoId && o.FluxoId == ocupacao.FluxoId))
+            {
+                await DesfazerAsync();
+                return false;
+            }
+
             var contexto = new ContextoDaOrquestracao(projeto.AplicacaoId, pessoaId.Value, OrigemAuditoria.Bot);
             var liberada = await orquestrador.AoLiberarAsync(contexto, ocupacao.ProjetoId, AmbienteDeploy.Producao, ct);
             // E4b.7: a prd concluída que chega por aqui (webhook perdido) pede a Ação `rotular` como no webhook; idempotente pela chave

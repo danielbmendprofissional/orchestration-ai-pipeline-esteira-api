@@ -37,6 +37,7 @@ namespace Esteira.Integration.Tests.Pipeline
             {
                 services.Configure<JwtBearerOptions>(PipelineEsquema, o => o.BackchannelHttpHandler = Emissor.Handler);
 
+                services.SemReconciliacaoDeFundo();
                 services.RemoveAll<IProjetoDaPipelineQuery>();
                 services.AddScoped<IProjetoDaPipelineQuery>(sp =>
                     new ConsultaEspiaDoProjeto(Consultas, ActivatorUtilities.CreateInstance<Esteira.Data.Entregas.ProjetoDaPipelineQuery>(sp)));
