@@ -216,8 +216,11 @@ namespace Esteira.Application.Eventos
                             emTransacao = true;
                             try
                             {
-                                var liberada = await orquestrador.AoLiberarAsync(
-                                    new Esteira.Application.Entregas.Orquestracao.ContextoDaOrquestracao(projeto.AplicacaoId, pessoa, OrigemAuditoria.Pipeline), projeto.ProjetoId, AmbienteDeploy.Producao, ct);
+                                var contextoDaOrquestracao = new Esteira.Application.Entregas.Orquestracao.ContextoDaOrquestracao(projeto.AplicacaoId, pessoa, OrigemAuditoria.Pipeline);
+                                var liberada = await orquestrador.AoLiberarAsync(contextoDaOrquestracao, projeto.ProjetoId, AmbienteDeploy.Producao, ct);
+                                // E4b.4: a Ação `rotular` entra na mesma gravação (e some junto se a transação desfaz).
+                                if (liberada.IsSuccess && await orquestrador.AoConcluirProducaoAsync(contextoDaOrquestracao, etapa.FluxoId, ct) is { IsSuccess: false } semRotulo)
+                                    liberada = semRotulo;
                                 if (!liberada.IsSuccess)
                                 {
                                     log.LogWarning("Pipeline {Pipeline}: não liberou a produção ({Codigo}).", pipelineId, liberada.Errors.FirstOrDefault()?.Code);

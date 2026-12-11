@@ -55,6 +55,35 @@ namespace Esteira.Application.Entregas.Orquestracao
             return await PromoverProximoAsync(contexto, projetoId, ambiente, cancellationToken);
         }
 
+        // E4b.4: a prd concluiu; Fluxo com número e ainda sem rótulo pede a Ação `rotular` (tentativa = TentativasDeRotulo), idempotente pela chave.
+        // Roda na transação que libera a produção: se ela desfaz, a Ação some junto. Não muda Etapa, ocupação nem Entrega.
+        public async Task<Result> AoConcluirProducaoAsync(ContextoDaOrquestracao contexto, long fluxoId, CancellationToken cancellationToken = default)
+        {
+            if (!Ativo || !opcoes.E4bLigada)
+                return Result.Sucesso();
+
+            var alvo = await entregas.ObterFluxoParaDisparoAsync(fluxoId, cancellationToken);
+            var fluxo = alvo?.Fluxo;
+            if (fluxo is null || fluxo.Superado || fluxo.Versao is null || fluxo.RotuladoEm is not null
+                || await DaPropriaEsteiraAsync(fluxo.ProjetoId, cancellationToken))
+                return Result.Sucesso();
+
+            var chave = AcaoBotEntity.MontarChaveDeFluxo(contexto.AplicacaoId, fluxo.Id, TipoAcaoBot.Rotular, AmbienteDeploy.Producao, fluxo.TentativasDeRotulo);
+            if (await acoes.ObterPorChaveAsync(chave, cancellationToken) is not null)
+                return Result.Sucesso();
+
+            var acao = AcaoBotEntity.CriarDeFluxo(
+                contexto.AplicacaoId, fluxo.ProjetoId, fluxo.Id, TipoAcaoBot.Rotular, AmbienteDeploy.Producao, fluxo.TentativasDeRotulo,
+                contexto.PessoaId, relogio.GetUtcNow().UtcDateTime);
+            if (!acao.IsSuccess)
+                return Result.Falha([.. acao.Errors]);
+
+            await acoes.AdicionarAsync(acao.Value, cancellationToken);
+            await publicador.Publish(
+                new AcaoBotPedida(acao.Value.PublicId, EnumKebab.Texto(TipoAcaoBot.Rotular), string.Empty, acao.Value.ChaveIdempotencia), cancellationToken);
+            return Result.Sucesso();
+        }
+
         public async Task<Result> AoSairDoHmlAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default)
         {
             if (await InertoAsync(fluxo, cancellationToken) || !fluxo.DeveLiberarOcupacao(AmbienteDeploy.Hml, reservouProducao: false))

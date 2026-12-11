@@ -25,6 +25,11 @@ namespace Esteira.Application.Entregas.Orquestracao
         // Libera a ocupação do Projeto×Ambiente e promove o primeiro da fila (reserva + Ação). Fila vazia: só libera.
         Task<Result> AoLiberarAsync(ContextoDaOrquestracao contexto, long projetoId, AmbienteDeploy ambiente, CancellationToken cancellationToken = default);
 
+        // E4b.4 (critério 8): a Etapa prd do Fluxo ficou `concluido`: grava a Ação `rotular` (outbox) quando o Fluxo tem número e ainda não foi
+        // rotulado. Idempotente pela chave (tentativa de rótulo). Inerte sem Features:E4/E4b, no Projeto da própria Esteira e no Fluxo Superado.
+        // Chamado DENTRO da transação que libera a produção.
+        Task<Result> AoConcluirProducaoAsync(ContextoDaOrquestracao contexto, long fluxoId, CancellationToken cancellationToken = default);
+
         // O hml do Fluxo ficou reprovada/pulada (reprovar, Atalho): solta o que ele ocupa ou espera no hml e promove a fila.
         Task<Result> AoSairDoHmlAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default);
 

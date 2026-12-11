@@ -63,6 +63,7 @@ namespace Esteira.Application.Fatias.Decisoes
         private const string CodigoProjetoNaoEncontrado = "acao-bot.projeto-nao-encontrado";
         private const string CodigoSemTriggerToken = "acao-bot.sem-trigger-token";
         private const string CodigoFluxoSemSha = "acao-bot.fluxo-sem-sha";
+        private const string CodigoFluxoSemVersao = "acao-bot.fluxo-sem-versao";
         private const string CodigoMrDaFatiaNaoEncontrada = "acao-bot.mr-nao-encontrada";
         private const string StatusVerde = "success";
         private const string DescricaoDoToken = "esteira-acao-";
@@ -125,6 +126,7 @@ namespace Esteira.Application.Fatias.Decisoes
                 TipoAcaoBot.Reexecutar => await ExecutarDispararFluxoAsync(acao, cancellationToken),
                 TipoAcaoBot.ComentarAtalho => await ExecutarComentarAtalhoAsync(acao, cancellationToken),
                 TipoAcaoBot.CancelarPipeline => await ExecutarCancelarPipelineAsync(acao, cancellationToken),
+                TipoAcaoBot.Rotular => await ExecutarRotularAsync(acao, cancellationToken),
                 _ => ResultadoDaExecucao.NaoImplementada
             };
         }
@@ -287,6 +289,71 @@ namespace Esteira.Application.Fatias.Decisoes
                 // E4 review r10: o Atalho pode ter pulado o qa entre a releitura e o registro do PipelineId (ele não via pipeline para cancelar): relê e cancela a nova.
                 if (doQa && entregas is not null && await entregas.QaPuladoNoBancoAsync(alvo.Fluxo.Id, ct))
                     await conclusao.PedirCancelamentoDaPipelineAsync(acao, pipeline.Value, ct);
+            }
+            finally
+            {
+                await ApagarTriggerTokenAsync(doGitLab, token.Value.Id, acao);
+            }
+
+            return await conclusao.ConfirmarAsync(acao, ct);
+        }
+
+        // rotular (E4b.4, critério 9): pós-produção, não é Etapa. Garante a tag `fluxo/<id>` (mesmo SHA; outro SHA = gitlab.tag-ja-existe), cria o
+        // trigger token e dispara a pipeline `rotulo` sobre a tag. Confirmada = "pipeline criada". Retomada com PipelineId e Fluxo Superado/já rotulado
+        // confirmam sem disparar. Falha aqui nunca mexe na Etapa prd (a Conclusão só marca a Etapa para disparar/promover/reexecutar).
+        private async Task<ResultadoDaExecucao> ExecutarRotularAsync(AcaoBotEntity acao, CancellationToken ct)
+        {
+            var doGitLab = await contexto.ResolverAsync(acao, ct);
+            if (doGitLab is null)
+                return await conclusao.FalharAsync(acao, CodigoProjetoNaoEncontrado, ct);
+
+            if (acao.PipelineId is not null)
+                return await conclusao.ConfirmarAsync(acao, ct);
+
+            var alvo = acao.FluxoId is { } fluxoId && entregas is not null
+                ? await entregas.ObterFluxoParaDisparoAsync(fluxoId, ct)
+                : null;
+            if (alvo?.Fluxo.Sha is not { } sha)
+                return await conclusao.FalharAsync(acao, CodigoFluxoSemSha, ct);
+            if (alvo.Fluxo.Versao is not { } versao)
+                return await conclusao.FalharAsync(acao, CodigoFluxoSemVersao, ct);
+
+            if (alvo.Fluxo.Superado || alvo.Fluxo.RotuladoEm is not null)
+                return await conclusao.ConfirmarAsync(acao, ct);
+
+            var tag = $"fluxo/{alvo.Fluxo.PublicId}";
+            var criouTag = await gitlab.CriarTagAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, tag, sha, ct);
+            if (!criouTag.IsSuccess)
+                return await TratarErroAsync(acao, criouTag.Errors[0], ct);
+
+            var token = await gitlab.CriarTriggerTokenAsync(
+                doGitLab.Grupo, doGitLab.ProjetoGitLabId, $"{DescricaoDoToken}{acao.ChaveIdempotencia}", ct);
+            if (!token.IsSuccess)
+                return EhTransitorio(token.Errors[0])
+                    ? ResultadoDaExecucao.Transitoria(token.Errors[0].Code)
+                    : await conclusao.FalharAsync(acao, CodigoSemTriggerToken, ct);
+
+            try
+            {
+                // Recheca no banco logo antes de criar a pipeline (o Superado pode ter sido gravado por outra transação durante a tag e o token).
+                if (entregas is not null && await entregas.FluxoSuperadoNoBancoAsync(alvo.Fluxo.Id, ct))
+                    return await conclusao.ConfirmarAsync(acao, ct);
+
+                var variaveis = new Dictionary<string, string>
+                {
+                    ["PIPELINE_PROCESS"] = "rotulo",
+                    ["ARTEFATO_SHA"] = sha,
+                    ["PIPELINE_VERSION"] = versao,
+                    ["ENTREGA_ID"] = alvo.EntregaPublicId.ToString(),
+                    ["FLUXO_ID"] = alvo.Fluxo.PublicId.ToString(),
+                };
+                var pipeline = await gitlab.CriarPipelinePorTriggerAsync(
+                    doGitLab.Grupo, doGitLab.ProjetoGitLabId, token.Value.Token, tag, variaveis, ct);
+                if (!pipeline.IsSuccess)
+                    return await TratarErroAsync(acao, pipeline.Errors[0], ct);
+
+                acao.RegistrarPipeline(pipeline.Value);
+                await uow.SaveChangesAsync();
             }
             finally
             {
