@@ -168,6 +168,8 @@ namespace Esteira.Application.Tests.Entregas
 
         [Theory, DisplayName("6: tipo fora de minor/major: 400, depois da autorização")]
         [InlineData(null)]
+        [InlineData("minor,major")]
+        [InlineData("Major, Minor")]
         [InlineData("")]
         [InlineData("patch")]
         [InlineData("0")]

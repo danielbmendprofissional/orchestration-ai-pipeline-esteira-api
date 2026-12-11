@@ -253,18 +253,19 @@ namespace Esteira.Application.Tests.Entregas
             (await Ler(Orq())).Permissoes.PodeReaplicarRotulo.Should().BeFalse();
         }
 
-        [Fact, DisplayName("7: podeReaplicarRotulo falso enquanto a trava de segundo clique vale (Ação nova confirmada dentro do prazo, falha antiga)")]
+        [Fact, DisplayName("7: podeReaplicarRotulo falso enquanto a Ação da tentativa atual está em curso; com a pipeline criada e a falha gravada, verdadeiro")]
         public async Task TravaNaLeitura()
         {
             ComVersao();
             ConcluirProducao();
             _fluxo.RegistrarRotuloFalhou(T0.AddMinutes(10));
             var nova = Acao(EstadoAcaoBot.Executando);
-            nova.RegistrarPipeline(901);
-            nova.Confirmar(T0.AddMinutes(30));
 
             (await Ler(Orq(ultimaAcao: nova), agora: T0.AddMinutes(35))).Permissoes.PodeReaplicarRotulo.Should().BeFalse();
-            (await Ler(Orq(ultimaAcao: nova), agora: T0.AddMinutes(60))).Permissoes.PodeReaplicarRotulo.Should().BeTrue();
+
+            nova.RegistrarPipeline(901);
+            nova.Confirmar(T0.AddMinutes(30));
+            (await Ler(Orq(ultimaAcao: nova), agora: T0.AddMinutes(35))).Permissoes.PodeReaplicarRotulo.Should().BeTrue();
         }
     }
 }

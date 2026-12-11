@@ -387,7 +387,7 @@ namespace Esteira.Application.Entregas.Orquestracao
         // (ProjetoId, Versao) é a defesa final: a perdedora da corrida sobe ViolacaoDeUnicidade no commit de quem decide.
         private async Task<Result> AtribuirVersaoAsync(FluxoEntity fluxo, CancellationToken ct)
         {
-            if (!opcoes.E4bLigada || fluxo.Versao is not null)
+            if (!opcoes.E4bLigada || fluxo.Versao is not null || fluxo.Superado || await DaPropriaEsteiraAsync(fluxo.ProjetoId, ct))
                 return Result.Sucesso();
 
             VersaoPublicada? maior = null;

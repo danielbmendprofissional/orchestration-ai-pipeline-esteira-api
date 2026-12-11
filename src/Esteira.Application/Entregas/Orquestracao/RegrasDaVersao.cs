@@ -16,9 +16,9 @@ namespace Esteira.Application.Entregas.Orquestracao
         public static bool PodeAlterarTipo(EntregaEntity entrega, FluxoEntity fluxo, AcessoAplicacao acesso)
             => acesso.Pode(OperacaoAplicacao.AlterarTipoDaMudanca) && TipoEditavel(entrega, fluxo);
 
-        // `ultimaAcao`: a Ação `rotular` mais recente do Fluxo (a tentativa atual). Estado do rótulo `falhou`, número gravado e prd concluída,
-        // e nenhuma trava de segundo clique: a Ação da tentativa atual ainda pedida/executando, ou confirmada dentro do prazo enquanto a
-        // única falha registrada é anterior a ela (webhook atrasado da pipeline antiga).
+        // `ultimaAcao`: a Ação `rotular` mais recente do Fluxo (a tentativa atual). Estado do rótulo `falhou`, Fluxo vivo, número gravado e prd
+        // concluída, e nenhuma Ação da tentativa atual ainda pedida/executando (trava de segundo clique). `agora`/`prazo` ficam na assinatura
+        // por compatibilidade com quem chama.
         public static bool ReaplicacaoValida(FluxoEntity fluxo, AcaoBotEntity? ultimaAcao, DateTime agora, TimeSpan prazo)
         {
             if (fluxo.Superado || fluxo.Versao is null || fluxo.Etapa(EtapaDoFluxo.Prd).Estado != EstadoEtapa.Concluido)
@@ -26,20 +26,15 @@ namespace Esteira.Application.Entregas.Orquestracao
             if (EstadoDoRotulo.Calcular(fluxo, ultimaAcao, flagLigada: true) != EstadoRotulo.Falhou)
                 return false;
 
-            return !AcaoEmCurso(fluxo, ultimaAcao, agora, prazo);
+            return !AcaoEmCurso(ultimaAcao);
         }
 
         public static bool PodeReaplicarRotulo(FluxoEntity fluxo, AcaoBotEntity? ultimaAcao, DateTime agora, TimeSpan prazo, AcessoAplicacao acesso)
             => acesso.Pode(OperacaoAplicacao.ReaplicarRotulo) && ReaplicacaoValida(fluxo, ultimaAcao, agora, prazo);
 
-        private static bool AcaoEmCurso(FluxoEntity fluxo, AcaoBotEntity? ultima, DateTime agora, TimeSpan prazo)
-        {
-            if (ultima is null)
-                return false;
-
-            return ultima.Estado is EstadoAcaoBot.Pedida or EstadoAcaoBot.Executando
-                || ultima is { Estado: EstadoAcaoBot.Confirmada } && fluxo.RotuloFalhouEm is { } falhou && falhou <= ultima.AtualizadaEm
-                    && agora - ultima.AtualizadaEm < prazo;
-        }
+        // Só a Ação da tentativa atual ainda pedida/executando trava o segundo clique. Uma Ação confirmada (pipeline criada) não trava:
+        // sem resultado o estado é `aplicando`, e com falha o webhook já gravou `falhou` (falha de tentativa antiga é ignorada lá).
+        private static bool AcaoEmCurso(AcaoBotEntity? ultima)
+            => ultima is { Estado: EstadoAcaoBot.Pedida or EstadoAcaoBot.Executando };
     }
 }

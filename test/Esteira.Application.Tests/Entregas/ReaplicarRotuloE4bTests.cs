@@ -210,19 +210,15 @@ namespace Esteira.Application.Tests.Entregas
             await _acoes.Received(1).AdicionarAsync(Arg.Any<AcaoBotEntity>(), Arg.Any<CancellationToken>());
         }
 
-        [Fact, DisplayName("14: falha antiga chegando depois do disparo novo (Ação confirmada dentro do prazo): 409; passado o prazo, reaplica")]
-        public async Task FalhaAntigaTardia()
+        [Fact, DisplayName("14: falha rápida da tentativa atual (webhook com data anterior ao relógio da API): reaplica na hora, sem esperar o prazo")]
+        public async Task FalhaRapidaDaTentativaAtual()
         {
             _fluxo.RegistrarRotuloFalhou(T0.AddMinutes(10));
             (await Chamar()).IsSuccess.Should().BeTrue();
             var nova = _gravadas[$"{AppId}:{FluxoId}:rotular:producao:1"];
             nova.Iniciar(_relogio.Agora); nova.RegistrarPipeline(901); nova.Confirmar(_relogio.Agora);
-            _fluxo.RegistrarRotuloFalhou(_relogio.Agora.AddMinutes(-1)); // webhook atrasado da pipeline antiga
+            _fluxo.RegistrarRotuloFalhou(_relogio.Agora.AddMinutes(-1)); // o job falhou em segundos; relógio do GitLab atrás do da API
 
-            _relogio.Agora = _relogio.Agora.AddMinutes(5);
-            (await Chamar()).Errors[0].Code.Should().Be("rotulo.reaplicacao-invalida");
-
-            _relogio.Agora = _relogio.Agora.AddMinutes(20);
             (await Chamar()).IsSuccess.Should().BeTrue();
             _fluxo.TentativasDeRotulo.Should().Be(2);
         }
