@@ -855,6 +855,12 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                     b.Property<Guid>("PublicId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("RotuladoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("RotuloFalhouEm")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<string>("Sha")
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)");
@@ -864,6 +870,11 @@ namespace Esteira.Data.Common.Persistence.Migracoes
 
                     b.Property<long?>("SuperadoPorFluxoId")
                         .HasColumnType("bigint");
+
+                    b.Property<int>("TentativasDeRotulo")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0);
 
                     b.Property<string>("TipoMudanca")
                         .IsRequired()
@@ -880,13 +891,17 @@ namespace Esteira.Data.Common.Persistence.Migracoes
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ProjetoId");
-
                     b.HasIndex("PublicId")
                         .IsUnique();
 
                     b.HasIndex("EntregaId", "ProjetoId")
                         .IsUnique();
+
+                    b.HasIndex("ProjetoId");
+
+                    b.HasIndex("ProjetoId", "Versao")
+                        .IsUnique()
+                        .HasFilter("\"Versao\" IS NOT NULL");
 
                     b.ToTable("Fluxo", "esteira", t =>
                         {

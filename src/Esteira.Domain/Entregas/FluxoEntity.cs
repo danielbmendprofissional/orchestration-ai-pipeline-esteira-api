@@ -18,8 +18,12 @@ namespace Esteira.Domain.Entregas
         public TipoMudanca TipoMudanca { get; private set; }
         // Nulo até o Artefato chegar (o `esteira-abrir` do `fluxo` registra o primeiro).
         public string? Sha { get; private set; }
-        // Nasce na confirmação em produção (E4b); fica nula aqui.
+        // E4b: `X.Y.Z`, gravada uma vez na reserva da produção; nunca muda nem volta a nulo.
         public string? Versao { get; private set; }
+        // E4b: rótulo (imagem :X.Y.Z e tag git, job `rotulo`). RotuloFalhouEm volta a nulo ao Reaplicar; TentativasDeRotulo compõe a chave da Ação.
+        public DateTime? RotuladoEm { get; private set; }
+        public DateTime? RotuloFalhouEm { get; private set; }
+        public int TentativasDeRotulo { get; private set; }
         public IReadOnlyList<FluxoFatiaEntity> Fatias => _fatias;
         // Abertura, QA, HML e PRD (E1b): criadas com o Fluxo.
         public IReadOnlyList<EtapaFluxoEntity> Etapas => _etapas;
@@ -28,6 +32,59 @@ namespace Esteira.Domain.Entregas
         public DateTime? SuperadoEm { get; private set; }
         public long? SuperadoPorFluxoId { get; private set; }
         public bool Superado => SuperadoEm is not null;
+
+        // E4b: grava o número uma vez só (a reserva da produção). Superado nunca reserva: não recebe número.
+        public Result AtribuirVersao(VersaoPublicada versao)
+        {
+            Guard.AgainstNull(versao, nameof(versao));
+
+            if (Versao is not null)
+                return Result.Falha(new Erro("fluxo.versao-ja-atribuida", "O Fluxo já tem versão; ela não muda.", TipoErro.Conflict));
+            if (Superado)
+                return Result.Falha(new Erro("fluxo.superado", "Fluxo Superado não recebe versão.", TipoErro.Conflict));
+
+            Versao = versao.ToString();
+            return Result.Sucesso();
+        }
+
+        // E4b: minor <-> major enquanto a prd não foi confirmada e não há número. Mesmo tipo: sucesso sem mudança.
+        public Result AlterarTipoDaMudanca(TipoMudanca tipo)
+        {
+            Guard.AgainstInvalidEnum<TipoMudanca>(tipo, nameof(tipo));
+
+            if (Superado || Versao is not null || Etapa(EtapaDoFluxo.Prd).ConfirmadaEm is not null)
+                return Result.Falha(new Erro("fluxo.tipo-travado", "O tipo da mudança não pode mais ser alterado.", TipoErro.Conflict));
+
+            TipoMudanca = tipo;
+            return Result.Sucesso();
+        }
+
+        // E4b: webhook do `rotulo` em success. Idempotente (mantém a primeira data) e limpa a falha.
+        public Result RegistrarRotuloAplicado(DateTime em)
+        {
+            RotuladoEm ??= em;
+            RotuloFalhouEm = null;
+            return Result.Sucesso();
+        }
+
+        // E4b: webhook do `rotulo` em failed/canceled. Já rotulado ignora; falha repetida mantém a primeira data.
+        public Result RegistrarRotuloFalhou(DateTime em)
+        {
+            if (RotuladoEm is null)
+                RotuloFalhouEm ??= em;
+            return Result.Sucesso();
+        }
+
+        // E4b: Reaplicar só com o rótulo falho. Sobe a tentativa (compõe a chave da Ação nova) e zera a falha.
+        public Result PrepararReaplicacaoDoRotulo()
+        {
+            if (Versao is null || RotuladoEm is not null || RotuloFalhouEm is null)
+                return Result.Falha(new Erro("rotulo.reaplicacao-invalida", "Só um rótulo que falhou pode ser reaplicado.", TipoErro.Conflict));
+
+            TentativasDeRotulo++;
+            RotuloFalhouEm = null;
+            return Result.Sucesso();
+        }
 
         public EtapaFluxoEntity Etapa(EtapaDoFluxo etapa) => _etapas.Single(e => e.Etapa == etapa);
 
