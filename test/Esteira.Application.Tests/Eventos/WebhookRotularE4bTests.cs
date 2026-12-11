@@ -114,6 +114,18 @@ namespace Esteira.Application.Tests.Eventos
             });
         }
 
+        [Fact, DisplayName("8: prd concluída sem liberar a ocupação (produção é de outro Fluxo) ainda pede a Ação rotular")]
+        public async Task PrdConcluida_SemLiberar_PedeRotular()
+        {
+            _ocupacoes.ObterAsync(ProjetoId, AmbienteDeploy.Producao, Arg.Any<CancellationToken>())
+                .Returns(OcupacaoAmbienteEntity.Reservar(null, ProjetoId, AmbienteDeploy.Producao, 99, T0).Value);
+
+            (await Tratador().TratarAsync("Pipeline Hook", Corpo("success"), Ct)).IsSuccess.Should().BeTrue();
+
+            await _orquestrador.DidNotReceiveWithAnyArgs().AoLiberarAsync(default!, default, default, default);
+            await _orquestrador.Received(1).AoConcluirProducaoAsync(new ContextoDaOrquestracao(7, 3, OrigemAuditoria.Pipeline), 30, Arg.Any<CancellationToken>());
+        }
+
         [Fact, DisplayName("8: prd que falha não pede a Ação rotular")]
         public async Task PrdFalhou_NaoPedeRotular()
         {

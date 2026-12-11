@@ -141,6 +141,9 @@ namespace Esteira.Application.Eventos
                         return true;
 
                     var fluxo = achado.Fluxo;
+                    // Falha tardia de uma tentativa que o Reaplicar já substituiu não reabre o `falhou` da tentativa atual.
+                    if (falha && acao.ChaveIdempotencia != AcaoBotEntity.MontarChaveDeFluxo(acao.AplicacaoId, fluxo.Id, TipoAcaoBot.Rotular, AmbienteDeploy.Producao, fluxo.TentativasDeRotulo))
+                        return true;
                     var antes = (fluxo.RotuladoEm, fluxo.RotuloFalhouEm);
                     _ = sucesso ? fluxo.RegistrarRotuloAplicado(eventoEm) : fluxo.RegistrarRotuloFalhou(eventoEm);
                     if ((fluxo.RotuladoEm, fluxo.RotuloFalhouEm) == antes)
@@ -310,6 +313,25 @@ namespace Esteira.Application.Eventos
                                 await unitOfWork.RollbackAsync();
                                 throw;
                             }
+                        }
+                    }
+
+                    // E4b (critério 8): a Ação `rotular` não depende de a ocupação ter sido solta nesta rodada (outro ocupante, última rodada,
+                    // liberação recusada ou desfeita): prd concluída com número sempre pede o rótulo, na mesma gravação da Etapa.
+                    if (!emTransacao && orquestrador?.Ativo == true && consultas is not null && etapa.Etapa == EtapaDoFluxo.Prd && etapa.Estado == EstadoEtapa.Concluido
+                        && await consultas.ObterAbertaPorDoFluxoAsync(etapa.FluxoId, ct) is { } quemAbriu)
+                    {
+                        // Efeito pós-produção: nunca custa o status da Etapa.
+                        try
+                        {
+                            var pedido = await orquestrador.AoConcluirProducaoAsync(
+                                new Esteira.Application.Entregas.Orquestracao.ContextoDaOrquestracao(projeto.AplicacaoId, quemAbriu, OrigemAuditoria.Pipeline), etapa.FluxoId, ct);
+                            if (pedido is { IsSuccess: false })
+                                log.LogWarning("Pipeline {Pipeline}: não pediu a Ação rotular ({Codigo}).", pipelineId, pedido.Errors.FirstOrDefault()?.Code);
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            log.LogWarning(ex, "Pipeline {Pipeline}: falha ao pedir a Ação rotular; grava só o status da Etapa.", pipelineId);
                         }
                     }
 

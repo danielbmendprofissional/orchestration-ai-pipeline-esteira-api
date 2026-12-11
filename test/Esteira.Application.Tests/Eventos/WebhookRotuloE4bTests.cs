@@ -122,6 +122,21 @@ namespace Esteira.Application.Tests.Eventos
             await PrdOcupacaoEntregaIntactas();
         }
 
+        [Theory, DisplayName("12: falha tardia de uma tentativa antiga (já reaplicada) não grava nada (success tardio vale: o rótulo foi aplicado)")]
+        [InlineData("failed")]
+        [InlineData("canceled")]
+        public async Task TentativaAntiga_Ignorada(string status)
+        {
+            _fluxo.PrepararReaplicacaoDoRotulo(acaoFalhou: true).IsSuccess.Should().BeTrue();
+            _fluxo.TentativasDeRotulo.Should().Be(1);
+
+            await Tratar(status);
+
+            _fluxo.RotuloFalhouEm.Should().BeNull();
+            _fluxo.RotuladoEm.Should().BeNull();
+            await _uow.DidNotReceive().SaveChangesAsync();
+        }
+
         [Theory, DisplayName("12: failed/canceled da pipeline do rotulo grava RotuloFalhouEm, sem mexer na prd, na ocupação nem na Entrega")]
         [InlineData("failed")]
         [InlineData("canceled")]
