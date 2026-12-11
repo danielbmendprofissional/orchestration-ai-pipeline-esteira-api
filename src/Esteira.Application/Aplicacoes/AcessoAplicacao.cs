@@ -25,6 +25,7 @@ namespace Esteira.Application.Aplicacoes
             OperacaoAplicacao.Reexecutar => Papeis.Contains(PapelAplicacao.AprovadorTecnico),
             OperacaoAplicacao.ReexecutarProducao => Papeis.Contains(PapelAplicacao.Publicador),
             OperacaoAplicacao.AlterarTipoDaMudanca => Papeis.Contains(PapelAplicacao.Publicador),
+            OperacaoAplicacao.ReaplicarRotulo => Papeis.Contains(PapelAplicacao.Publicador),
             _ => false
         };
     }

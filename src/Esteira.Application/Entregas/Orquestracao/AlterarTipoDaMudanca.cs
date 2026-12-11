@@ -51,7 +51,7 @@ namespace Esteira.Application.Entregas.Orquestracao
                 || !Enum.IsDefined(tipo))
                 return Result.Falha(TipoInvalido);
 
-            if (entrega.Situacao != SituacaoEntrega.Aberta)
+            if (!RegrasDaVersao.EntregaAberta(entrega))
                 return Result.Falha(TipoTravado);
 
             var antes = fluxo.TipoMudanca;

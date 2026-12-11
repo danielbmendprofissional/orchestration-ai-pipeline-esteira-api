@@ -48,11 +48,13 @@ namespace Esteira.Domain.Entregas
         }
 
         // E4b: minor <-> major enquanto a prd não foi confirmada e não há número. Mesmo tipo: sucesso sem mudança.
+        public bool TipoTravado => Superado || Versao is not null || Etapa(EtapaDoFluxo.Prd).ConfirmadaEm is not null;
+
         public Result AlterarTipoDaMudanca(TipoMudanca tipo)
         {
             Guard.AgainstInvalidEnum<TipoMudanca>(tipo, nameof(tipo));
 
-            if (Superado || Versao is not null || Etapa(EtapaDoFluxo.Prd).ConfirmadaEm is not null)
+            if (TipoTravado)
                 return Result.Falha(new Erro("fluxo.tipo-travado", "O tipo da mudança não pode mais ser alterado.", TipoErro.Conflict));
 
             TipoMudanca = tipo;

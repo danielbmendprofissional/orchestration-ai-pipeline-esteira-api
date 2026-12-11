@@ -39,6 +39,8 @@ namespace Esteira.Application.Aplicacoes
         // Publicador ou MOR (E4): Reexecutar a Etapa prd que falhou.
         ReexecutarProducao,
         // Publicador ou MOR (E4b): corrigir o tipo da mudança (minor <-> major) antes de confirmar a produção.
-        AlterarTipoDaMudanca
+        AlterarTipoDaMudanca,
+        // Publicador ou MOR (E4b): reaplicar o rótulo de versão (imagem :X.Y.Z e tag git) que falhou.
+        ReaplicarRotulo
     }
 }

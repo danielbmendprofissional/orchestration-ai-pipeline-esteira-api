@@ -2,6 +2,7 @@ using Esteira.Application.Entregas.Queries.Obter;
 using Esteira.Data.Common.Persistence;
 using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Entregas;
+using Esteira.Domain.Fatias;
 using Microsoft.EntityFrameworkCore;
 
 namespace Esteira.Data.Entregas
@@ -31,7 +32,7 @@ namespace Esteira.Data.Entregas
             var ids = entrega.Fluxos.Select(f => f.ProjetoId).ToList();
             var projetos = await contexto.Set<ProjetoEntity>()
                 .Where(p => ids.Contains(p.Id))
-                .Select(p => new ProjetoDoFluxo(p.Id, p.PublicId, p.Nome, p.Caminho))
+                .Select(p => new ProjetoDoFluxo(p.Id, p.PublicId, p.Nome, p.Caminho, p.DaPropriaEsteira))
                 .ToListAsync(cancellationToken);
 
             var orquestracao = await LerOrquestracaoAsync(entrega, ids, cancellationToken);
@@ -70,7 +71,15 @@ namespace Esteira.Data.Entregas
                 .Select(d => d.EtapaFluxoId).Distinct().ToListAsync(ct)).ToHashSet();
             var qaDosSuperadores = qaEtapas.ToDictionary(e => e.FluxoId, e => new QaDoSuperador(e.Estado, comDeploy.Contains(e.Id)));
 
-            return new OrquestracaoDaLeitura(fila, ocupacoes, deploys, publicIds, qaDosSuperadores);
+            // E4b: todas as versões gravadas dos Projetos (a prevista usa a maior) e a Ação `rotular` mais recente de cada Fluxo da Entrega.
+            var versoes = (await contexto.Set<FluxoEntity>().Where(x => projetoIds.Contains(x.ProjetoId) && x.Versao != null)
+                .Select(x => new { x.ProjetoId, Versao = x.Versao! }).ToListAsync(ct))
+                .GroupBy(x => x.ProjetoId).ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(x => x.Versao).ToList());
+            var fluxoIds = entrega.Fluxos.Select(x => x.Id).ToList();
+            var rotulos = (await contexto.Set<AcaoBotEntity>().Where(a => a.Tipo == TipoAcaoBot.Rotular && a.FluxoId != null && fluxoIds.Contains(a.FluxoId.Value)).ToListAsync(ct))
+                .GroupBy(a => a.FluxoId!.Value).ToDictionary(g => g.Key, g => g.OrderByDescending(a => a.Id).First());
+
+            return new OrquestracaoDaLeitura(fila, ocupacoes, deploys, publicIds, qaDosSuperadores, versoes, rotulos);
         }
     }
 }

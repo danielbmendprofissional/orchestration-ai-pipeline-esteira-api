@@ -2,11 +2,13 @@ using System.Text;
 using Esteira.Application.Aplicacoes;
 using Esteira.Application.Common.Extensions;
 using Esteira.Application.Entregas.Aprovacoes;
+using Esteira.Application.Entregas.Orquestracao;
 using Esteira.Application.Interfaces.Aplicacoes;
 using Esteira.Application.Interfaces.Usuario;
 using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Common.Resultados;
 using Esteira.Domain.Entregas;
+using Esteira.Domain.Fatias;
 using MediatR;
 
 namespace Esteira.Application.Entregas.Queries.Obter
@@ -23,7 +25,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
         string? Base { get; }
     }
 
-    public sealed record ProjetoDoFluxo(long Id, Guid PublicId, string Nome, string Caminho);
+    public sealed record ProjetoDoFluxo(long Id, Guid PublicId, string Nome, string Caminho, bool DaPropriaEsteira = false);
 
     // A Entrega (com Fluxos, Fatias e Etapas) e os nomes que a resposta precisa; AplicacaoId vem de Entrega.AplicacaoId.
     public sealed record EntregaParaLeitura(
@@ -40,7 +42,8 @@ namespace Esteira.Application.Entregas.Queries.Obter
 
     public sealed record OrquestracaoDaLeitura(
         IReadOnlyList<FilaDaLeitura> Fila, IReadOnlyList<OcupacaoDaLeitura> Ocupacoes, IReadOnlyList<DeployDaLeitura> Deploys,
-        IReadOnlyDictionary<long, Guid> PublicIdsDosFluxos, IReadOnlyDictionary<long, QaDoSuperador>? QaDosSuperadores = null);
+        IReadOnlyDictionary<long, Guid> PublicIdsDosFluxos, IReadOnlyDictionary<long, QaDoSuperador>? QaDosSuperadores = null,
+        IReadOnlyDictionary<long, IReadOnlyList<string>>? VersoesDosProjetos = null, IReadOnlyDictionary<long, AcaoBotEntity>? UltimaAcaoDeRotulo = null);
 
     // E4.8: o qa de quem superou outro Fluxo (pode ser de outra Entrega): estado e se algum Deploy dele já concluiu.
     public sealed record QaDoSuperador(EstadoEtapa Estado, bool TemDeployConcluido);
@@ -68,9 +71,14 @@ namespace Esteira.Application.Entregas.Queries.Obter
     // E4.5: um Destino da Etapa (Deploy por Destino), na ordem de execução.
     public sealed record DeployDto(string Destino, string Estado);
 
+    // E4b: versão do Fluxo na leitura (só com Features:E4 e Features:E4b ligadas; senão o campo sai nulo).
+    public sealed record RotuloDaVersaoDto(string Estado, DateTime? AplicadoEm);
+
+    public sealed record VersaoDoFluxoDto(string? Numero, string? Prevista, bool PrevistaProvisoria, RotuloDaVersaoDto Rotulo);
+
     public sealed record FluxoDaEntregaDto(
         Guid Id, IdNomeDto Projeto, string TipoMudanca, string? Sha, IReadOnlyList<FatiaDaEntregaDto> Fatias, IReadOnlyList<EtapaDto> Etapas,
-        PermissoesDoFluxoDto Permissoes, string Estado, int? PosicaoNaFila, Guid? OcupadoPor, Guid? SuperadoPor);
+        PermissoesDoFluxoDto Permissoes, string Estado, int? PosicaoNaFila, Guid? OcupadoPor, Guid? SuperadoPor, VersaoDoFluxoDto? Versao = null);
 
     public sealed record EntregaDto(
         Guid Id, IdNomeDto Aplicacao, NomeDto AbertaPor, DateTime AbertaEm, string Estado, string? VezDe, IReadOnlyList<FluxoDaEntregaDto> Fluxos);
@@ -81,7 +89,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
     public sealed class ObterEntregaHandler(
         IEntregaQuery query, IAutorizacaoAplicacao autorizacao, IUrlDoGitLab gitlab,
         IPessoaRepositorio? pessoas = null, IUsuarioAtual? usuario = null, IOpcoesDeAprovacao? opcoes = null,
-        IOpcoesDaOrquestracao? orquestracao = null)
+        IOpcoesDaOrquestracao? orquestracao = null, TimeProvider? relogio = null)
         : IRequestHandler<ObterEntregaQuery, Result<EntregaDto>>
     {
         public async Task<Result<EntregaDto>> Handle(ObterEntregaQuery request, CancellationToken cancellationToken)
@@ -105,6 +113,10 @@ namespace Esteira.Application.Entregas.Queries.Obter
 
             // E4 desligada: leitura como a da E3 (sem fila, ocupação, Deploys nem botões novos).
             var e4 = orquestracao?.E4Ligada ?? false;
+            // E4b só vale com a E4 ligada: desligada, a leitura não traz versao nem as duas permissões novas.
+            var e4b = e4 && (orquestracao?.E4bLigada ?? false);
+            var agora = (relogio ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+            var prazo = TimeSpan.FromMinutes(orquestracao is { PrazoDaReexecucaoMinutos: > 0 } ? orquestracao.PrazoDaReexecucaoMinutos : 15);
             var o = e4 ? leitura.Orquestracao : null;
 
             var fluxos = entrega.Fluxos.Select(f =>
@@ -133,11 +145,12 @@ namespace Esteira.Application.Entregas.Queries.Obter
                         e4 ? e.TentativasDeDisparo : 0,
                         DeploysDaEtapa(o, e),
                         e4 && PermissoesDoFluxo.PodeReexecutar(f, e, acesso))).ToList(),
-                    PermissoesDoFluxo.Calcular(f, acesso, abriu, e3, e4, naFilaDoHml: naFila?.Ambiente == AmbienteDeploy.Hml),
+                    PermissoesDaVersao(PermissoesDoFluxo.Calcular(f, acesso, abriu, e3, e4, naFilaDoHml: naFila?.Ambiente == AmbienteDeploy.Hml), e4b, entrega, f, acesso, o, agora, prazo),
                     EnumKebab.Texto(estadoDoFluxo.Estado),
                     naFila?.Posicao,
                     OcupadoPor(o, naFila, f),
-                    PublicIdDoFluxo(o, f.SuperadoPorFluxoId));
+                    PublicIdDoFluxo(o, f.SuperadoPorFluxoId),
+                    e4b ? VersaoDoFluxo(f, projeto, o) : null);
             }).ToList();
 
             return Result<EntregaDto>.Sucesso(new EntregaDto(
@@ -148,6 +161,46 @@ namespace Esteira.Application.Entregas.Queries.Obter
                 EnumKebab.Texto(estado.Estado),
                 estado.VezDe is null ? null : EnumKebab.Texto(estado.VezDe.Value),
                 fluxos));
+        }
+
+        // E4b: as duas permissões novas saem do predicado único das rotas (RegrasDaVersao).
+        private static PermissoesDoFluxoDto PermissoesDaVersao(
+            PermissoesDoFluxoDto basica, bool e4b, EntregaEntity entrega, FluxoEntity fluxo, AcessoAplicacao acesso,
+            OrquestracaoDaLeitura? o, DateTime agora, TimeSpan prazo)
+            => !e4b
+                ? basica
+                : basica with
+                {
+                    PodeAlterarTipo = RegrasDaVersao.PodeAlterarTipo(entrega, fluxo, acesso),
+                    PodeReaplicarRotulo = RegrasDaVersao.PodeReaplicarRotulo(fluxo, UltimaAcaoDeRotulo(o, fluxo), agora, prazo, acesso)
+                };
+
+        private static AcaoBotEntity? UltimaAcaoDeRotulo(OrquestracaoDaLeitura? o, FluxoEntity fluxo)
+            => o?.UltimaAcaoDeRotulo is { } acoes && acoes.TryGetValue(fluxo.Id, out var acao) ? acao : null;
+
+        // E4b: `prevista` é o número que o Fluxo receberia agora (nulo com número, Superado, no Projeto da própria Esteira ou sem as versões do Projeto);
+        // provisória enquanto a produção está ocupada por outro Fluxo. O estado do rótulo é calculado, nunca gravado.
+        private static VersaoDoFluxoDto VersaoDoFluxo(FluxoEntity fluxo, ProjetoDoFluxo? projeto, OrquestracaoDaLeitura? o)
+        {
+            string? prevista = null;
+            var provisoria = false;
+            if (fluxo.Versao is null && !fluxo.Superado && projeto is { DaPropriaEsteira: false }
+                && o?.VersoesDosProjetos is { } versoes && versoes.TryGetValue(fluxo.ProjetoId, out var textos))
+            {
+                VersaoPublicada? maior = null;
+                foreach (var texto in textos)
+                {
+                    var lida = VersaoPublicada.Criar(texto);
+                    if (lida.IsSuccess && lida.Value.CompareTo(maior) > 0)
+                        maior = lida.Value;
+                }
+
+                prevista = VersaoPublicada.Proxima(fluxo.TipoMudanca, maior).ToString();
+                provisoria = o.Ocupacoes.Any(x => x.ProjetoId == fluxo.ProjetoId && x.Ambiente == AmbienteDeploy.Producao && x.FluxoId != fluxo.Id);
+            }
+
+            var estado = EstadoDoRotulo.Calcular(fluxo, UltimaAcaoDeRotulo(o, fluxo), flagLigada: true);
+            return new VersaoDoFluxoDto(fluxo.Versao, prevista, provisoria, new RotuloDaVersaoDto(EnumKebab.Texto(estado), fluxo.RotuladoEm));
         }
 
         private static IReadOnlyList<DeployDto> DeploysDaEtapa(OrquestracaoDaLeitura? o, EtapaFluxoEntity etapa)
