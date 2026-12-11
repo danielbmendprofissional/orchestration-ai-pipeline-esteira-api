@@ -41,6 +41,9 @@ namespace Esteira.Application.Tests.Entregas
             _orquestrador.Ativo.Returns(true);
             _orquestrador.AoLiberarAsync(default!, default, default, default)
                 .ReturnsForAnyArgs(_ => { _ordem.Add("liberar"); return Task.FromResult(Result.Sucesso()); });
+            // E4b.7: depois de liberar, a prd concluída também pede a Ação `rotular` (o mock só precisa devolver sucesso, como o orquestrador inerte).
+            _orquestrador.AoConcluirProducaoAsync(default!, default, default)
+                .ReturnsForAnyArgs(_ => Task.FromResult(Result.Sucesso()));
             _consultas.ListarOcupacoesDaProducaoAsync(Arg.Any<CancellationToken>())
                 .Returns(_ => Task.FromResult<IReadOnlyList<OcupacaoAmbienteEntity>>([.. _ocupacoes]));
             _consultas.ObterAbertaPorDoFluxoAsync(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns((long?)PessoaId);

@@ -45,7 +45,8 @@ namespace Esteira.Application.Eventos
         Esteira.Application.Entregas.Orquestracao.IOrquestradorDoFluxo? orquestrador = null,
         IDeployRepositorio? deploys = null,
         IConsultasDaOrquestracao? consultas = null,
-        IOcupacaoAmbienteRepositorio? ocupacoes = null) : ITratadorDeWebhookGitLab
+        IOcupacaoAmbienteRepositorio? ocupacoes = null,
+        IOpcoesDaOrquestracao? opcoesDaOrquestracao = null) : ITratadorDeWebhookGitLab
     {
         public const string EventoPipeline = "Pipeline Hook";
         public const string EventoMergeRequest = "Merge Request Hook";
@@ -103,6 +104,10 @@ namespace Esteira.Application.Eventos
                 projeto.AplicacaoPublicId, projeto.ProjetoPublicId, pipelineId, status,
                 Texto(atributos, "ref") ?? string.Empty, Texto(atributos, "sha") ?? string.Empty), ct);
 
+            // E4b.5: pipeline do `rotulo` (id guardado na Ação `rotular`): só grava o resultado no Fluxo; nunca toca Etapa, ocupação nem Entrega.
+            if (await AplicarNoRotuloAsync(projeto, pipelineId, status, Texto(atributos, "finished_at"), ct))
+                return Result.Sucesso();
+
             // Pipeline filha (um Destino): atualiza só o Deploy; o estado da Etapa vem da pipeline mãe, que espera a filha.
             // Sem E4 ou sem Deploy do Destino, a pipeline segue o caminho da E1b: se é a da Etapa, atualiza a Etapa.
             var tratadaNoDeploy = OrigemDaFilha(raiz) is { } mae && await AplicarNoDeployAsync(projeto, mae, pipelineId, status, atributos, ct);
@@ -110,6 +115,64 @@ namespace Esteira.Application.Eventos
                 await AplicarNaEtapaAsync(projeto, pipelineId, status, Texto(atributos, "finished_at"), ct);
 
             return Result.Sucesso();
+        }
+
+        // E4b.5: devolve true quando a pipeline é de uma Ação `rotular` (tratada aqui, com ou sem gravação). Nada devolve erro ao webhook.
+        private async Task<bool> AplicarNoRotuloAsync(ProjetoDoWebhook projeto, long pipelineId, string status, string? finishedAt, CancellationToken ct)
+        {
+            if (opcoesDaOrquestracao?.E4bLigada != true || entregas is null || unitOfWork is null)
+                return false;
+
+            var sucesso = string.Equals(status, "success", StringComparison.OrdinalIgnoreCase);
+            var falha = string.Equals(status, "failed", StringComparison.OrdinalIgnoreCase) || string.Equals(status, "canceled", StringComparison.OrdinalIgnoreCase);
+            try
+            {
+                var acao = await acoes.ObterRotularPorPipelineAsync(projeto.ProjetoId, pipelineId, ct);
+                if (acao?.FluxoId is not { } fluxoId)
+                    return false;
+                if (!sucesso && !falha)
+                    return true;
+
+                var eventoEm = LerData(finishedAt) ?? (relogio ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+                for (var tentativa = 0; tentativa < 3; tentativa++)
+                {
+                    var achado = await entregas.ObterFluxoParaDisparoAsync(fluxoId, ct);
+                    if (achado is null)
+                        return true;
+
+                    var fluxo = achado.Fluxo;
+                    // Falha tardia de uma tentativa que o Reaplicar já substituiu não reabre o `falhou` da tentativa atual.
+                    if (falha && acao.ChaveIdempotencia != AcaoBotEntity.MontarChaveDeFluxo(acao.AplicacaoId, fluxo.Id, TipoAcaoBot.Rotular, AmbienteDeploy.Producao, fluxo.TentativasDeRotulo))
+                        return true;
+                    var antes = (fluxo.RotuladoEm, fluxo.RotuloFalhouEm);
+                    _ = sucesso ? fluxo.RegistrarRotuloAplicado(eventoEm) : fluxo.RegistrarRotuloFalhou(eventoEm);
+                    if ((fluxo.RotuladoEm, fluxo.RotuloFalhouEm) == antes)
+                        return true;
+
+                    try
+                    {
+                        await unitOfWork.SaveChangesAsync();
+                    }
+                    catch (ConcorrenciaOtimistaException)
+                    {
+                        // Outra gravação levou o Fluxo (Reaplicar, outro webhook): descarta, relê o vencedor e decide de novo.
+                        unitOfWork.DescartarRastreamento();
+                        continue;
+                    }
+
+                    await eventos.PublicarAsync(new EntregaAtualizada(projeto.AplicacaoPublicId, achado.EntregaPublicId, fluxo.PublicId,
+                        EnumKebab.Texto(EtapaDoFluxo.Prd), EnumKebab.Texto(fluxo.Etapa(EtapaDoFluxo.Prd).Estado)), ct);
+                    return true;
+                }
+
+                log.LogInformation("Pipeline {Pipeline}: conflito repetido ao gravar o resultado do rotulo; o vencedor prevalece.", pipelineId);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogWarning(ex, "Pipeline {Pipeline}: falha ao gravar o resultado do rotulo; webhook segue sem erro.", pipelineId);
+            }
+
+            return true;
         }
 
         // `source_pipeline.pipeline_id` do Pipeline Hook de uma pipeline filha: o id da pipeline mãe.
@@ -182,6 +245,7 @@ namespace Esteira.Application.Eventos
                 var eventoEm = LerData(finishedAt) ?? (relogio ?? TimeProvider.System).GetUtcNow().UtcDateTime;
 
                 var liberou = false;
+                var rotularPedido = false; // a Ação pedida fica rastreada entre as tentativas: pedir de novo duplicaria a chave
                 for (var tentativa = 0; tentativa < 3; tentativa++)
                 {
                     // Depois do conflito o vencedor pode ter guardado outra pipeline na Etapa (novo esteira-abrir): esta não é mais dela.
@@ -216,8 +280,16 @@ namespace Esteira.Application.Eventos
                             emTransacao = true;
                             try
                             {
-                                var liberada = await orquestrador.AoLiberarAsync(
-                                    new Esteira.Application.Entregas.Orquestracao.ContextoDaOrquestracao(projeto.AplicacaoId, pessoa, OrigemAuditoria.Pipeline), projeto.ProjetoId, AmbienteDeploy.Producao, ct);
+                                var contextoDaOrquestracao = new Esteira.Application.Entregas.Orquestracao.ContextoDaOrquestracao(projeto.AplicacaoId, pessoa, OrigemAuditoria.Pipeline);
+                                var liberada = await orquestrador.AoLiberarAsync(contextoDaOrquestracao, projeto.ProjetoId, AmbienteDeploy.Producao, ct);
+                                // E4b.4: a Ação `rotular` entra na mesma gravação (e some junto se a transação desfaz). Falha ao pedi-la é efeito
+                                // pós-produção: nunca custa a liberação da produção nem o status da Etapa (só log).
+                                if (liberada.IsSuccess)
+                                {
+                                    var pedidoDoRotulo = await orquestrador.AoConcluirProducaoAsync(contextoDaOrquestracao, etapa.FluxoId, ct);
+                                    if (pedidoDoRotulo is { IsSuccess: false })
+                                        log.LogWarning("Pipeline {Pipeline}: não pediu a Ação rotular ({Codigo}).", pipelineId, pedidoDoRotulo.Errors.FirstOrDefault()?.Code);
+                                }
                                 if (!liberada.IsSuccess)
                                 {
                                     log.LogWarning("Pipeline {Pipeline}: não liberou a produção ({Codigo}).", pipelineId, liberada.Errors.FirstOrDefault()?.Code);
@@ -247,6 +319,26 @@ namespace Esteira.Application.Eventos
                                 await unitOfWork.RollbackAsync();
                                 throw;
                             }
+                        }
+                    }
+
+                    // E4b (critério 8): a Ação `rotular` não depende de a ocupação ter sido solta nesta rodada (outro ocupante, última rodada,
+                    // liberação recusada ou desfeita): prd concluída com número sempre pede o rótulo, na mesma gravação da Etapa.
+                    if (!emTransacao && !rotularPedido && orquestrador?.Ativo == true && consultas is not null && etapa.Etapa == EtapaDoFluxo.Prd && etapa.Estado == EstadoEtapa.Concluido
+                        && await consultas.ObterAbertaPorDoFluxoAsync(etapa.FluxoId, ct) is { } quemAbriu)
+                    {
+                        // Efeito pós-produção: nunca custa o status da Etapa.
+                        rotularPedido = true;
+                        try
+                        {
+                            var pedido = await orquestrador.AoConcluirProducaoAsync(
+                                new Esteira.Application.Entregas.Orquestracao.ContextoDaOrquestracao(projeto.AplicacaoId, quemAbriu, OrigemAuditoria.Pipeline), etapa.FluxoId, ct);
+                            if (pedido is { IsSuccess: false })
+                                log.LogWarning("Pipeline {Pipeline}: não pediu a Ação rotular ({Codigo}).", pipelineId, pedido.Errors.FirstOrDefault()?.Code);
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            log.LogWarning(ex, "Pipeline {Pipeline}: falha ao pedir a Ação rotular; grava só o status da Etapa.", pipelineId);
                         }
                     }
 

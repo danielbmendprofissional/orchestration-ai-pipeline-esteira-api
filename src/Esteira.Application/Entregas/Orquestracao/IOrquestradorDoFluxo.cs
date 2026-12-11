@@ -25,6 +25,12 @@ namespace Esteira.Application.Entregas.Orquestracao
         // Libera a ocupação do Projeto×Ambiente e promove o primeiro da fila (reserva + Ação). Fila vazia: só libera.
         Task<Result> AoLiberarAsync(ContextoDaOrquestracao contexto, long projetoId, AmbienteDeploy ambiente, CancellationToken cancellationToken = default);
 
+        // E4b.4 (critério 8): a Etapa prd do Fluxo ficou `concluido`: grava a Ação `rotular` (outbox) quando o Fluxo tem número e ainda não foi
+        // rotulado. Idempotente pela chave (tentativa de rótulo). Inerte sem Features:E4/E4b, no Projeto da própria Esteira e no Fluxo Superado.
+        // Chamado DENTRO da transação que libera a produção.
+        // `exigirPedido` (Reaplicar): quando nada seria pedido (inerte, Superado, já rotulado, chave existente) devolve `rotulo.reaplicacao-invalida` em vez de sucesso.
+        Task<Result> AoConcluirProducaoAsync(ContextoDaOrquestracao contexto, long fluxoId, CancellationToken cancellationToken = default, bool exigirPedido = false);
+
         // O hml do Fluxo ficou reprovada/pulada (reprovar, Atalho): solta o que ele ocupa ou espera no hml e promove a fila.
         Task<Result> AoSairDoHmlAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default);
 
@@ -52,5 +58,9 @@ namespace Esteira.Application.Entregas.Orquestracao
         // Fluxo Superado nunca volta: nenhuma decisão humana (aprovar, reprovar, confirmar produção, Atalho) vale mais.
         public static readonly Erro FluxoSuperado = new("fluxo.superado", "O Fluxo foi Superado por outro mais novo; não aceita mais decisões.", TipoErro.Conflict);
         public static readonly Erro ReexecucaoInvalida = new("etapa.reexecucao-invalida", "Só uma Etapa que falhou pode ser reexecutada.", TipoErro.Conflict);
+        // E4b.2: dois Fluxos do Projeto disputaram o mesmo número X.Y.Z; o índice único (ProjetoId, Versao) decide e o perdedor tenta de novo.
+        public static readonly Erro RotuloReaplicacaoInvalida = new("rotulo.reaplicacao-invalida", "Só um rótulo que falhou pode ser reaplicado.", TipoErro.Conflict);
+        public const string IndiceDeVersao = "IX_Fluxo_ProjetoId_Versao";
+        public static readonly Erro ConflitoDeGravacao = new("pipeline.conflito-de-gravacao", "Outra gravação concorrente no mesmo Fluxo; tente de novo.", TipoErro.Conflict);
     }
 }

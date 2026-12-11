@@ -312,6 +312,18 @@ namespace Esteira.Application.Tests.Entregas
             await _eventos.DidNotReceiveWithAnyArgs().PublicarAsync(default!, default);
         }
 
+        [Fact, DisplayName("18: perdeu a corrida do número X.Y.Z (índice único de versão): 409 pipeline.conflito-de-gravacao com rollback")]
+        public async Task PerdeuONumero()
+        {
+            _uow.CommitAsync().Returns<Task>(_ => throw new ViolacaoDeUnicidadeException("IX_Fluxo_ProjetoId_Versao"));
+
+            var r = await Handler().Handle(Atalho(), Ct);
+
+            r.Errors[0].Code.Should().Be("pipeline.conflito-de-gravacao");
+            r.Errors[0].Type.Should().Be(TipoErro.Conflict);
+            await _uow.Received(1).RollbackAsync();
+        }
+
         [Fact, DisplayName("5: falha do tempo real depois do commit nunca desfaz o Atalho")]
         public async Task EventoQuebra()
         {

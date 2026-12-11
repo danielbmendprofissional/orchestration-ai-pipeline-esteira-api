@@ -25,6 +25,9 @@ namespace Esteira.Application.Interfaces.Fatias
         // A Ação `reexecutar` Confirmada cuja pipeline (a nova) é esta, no Projeto: o webhook solta a trava quando ela termina ruim.
         Task<AcaoBotEntity?> ObterReexecucaoConfirmadaPorPipelineAsync(long projetoId, long pipelineId, CancellationToken cancellationToken = default);
 
+        // E4b.5: a Ação `rotular` (qualquer estado) que guardou esta pipeline, só entre as do Projeto. Webhook do `rotulo`.
+        Task<AcaoBotEntity?> ObterRotularPorPipelineAsync(long projetoId, long pipelineId, CancellationToken cancellationToken = default);
+
         Task AdicionarAsync(AcaoBotEntity acao, CancellationToken cancellationToken = default);
     }
 }

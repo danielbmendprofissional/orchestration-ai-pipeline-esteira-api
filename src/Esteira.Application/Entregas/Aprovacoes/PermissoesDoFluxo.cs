@@ -7,7 +7,8 @@ namespace Esteira.Application.Entregas.Aprovacoes
     // Só valem com Features:E4 ligada; padrão false mantém o contrato da E3.
     public sealed record PermissoesDoFluxoDto(
         bool PodeAprovar, bool PodeReprovar, bool PodeConfirmarProducao, bool PodeUsarAtalho, bool SeraAutoaprovacao,
-        bool PodeSubstituir = false, bool PodeReexecutar = false);
+        bool PodeSubstituir = false, bool PodeReexecutar = false,
+        bool? PodeAlterarTipo = null, bool? PodeReaplicarRotulo = null);
 
     // Permissões do Fluxo na leitura da Entrega (spec 05). Mesmas regras das rotas de DecidirEtapaHandler: o papel vem de
     // AcessoAplicacao.Pode(operação), o estado é o que a transição do domínio exige e "quem abriu" só barra aprovar/confirmar

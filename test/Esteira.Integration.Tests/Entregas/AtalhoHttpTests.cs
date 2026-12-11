@@ -45,8 +45,10 @@ namespace Esteira.Integration.Tests.Entregas
             public Task<EtapaDaPipeline?> ObterEtapaPorPipelineAsync(long projetoId, long pipelineGitLabId, CancellationToken cancellationToken = default) => interno.ObterEtapaPorPipelineAsync(projetoId, pipelineGitLabId, cancellationToken);
             public Task RecarregarAsync(EtapaFluxoEntity etapa, CancellationToken cancellationToken = default) => interno.RecarregarAsync(etapa, cancellationToken);
             public void Tocar(EntregaEntity entrega) => interno.Tocar(entrega);
+            public void TocarEtapa(EtapaFluxoEntity etapa) => interno.TocarEtapa(etapa);
 
             public Task<FluxoParaDisparo?> ObterFluxoParaDisparoAsync(long fluxoId, CancellationToken cancellationToken = default) => interno.ObterFluxoParaDisparoAsync(fluxoId, cancellationToken);
+            public Task<IReadOnlyList<string>> ListarVersoesDoProjetoAsync(long projetoId, CancellationToken cancellationToken = default) => interno.ListarVersoesDoProjetoAsync(projetoId, cancellationToken);
         }
 
         // Cria o lote de verdade (Exceções entram na transação do Atalho) e depois falha: nada pode sobrar.

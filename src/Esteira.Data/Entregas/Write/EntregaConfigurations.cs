@@ -33,6 +33,14 @@ namespace Esteira.Data.Entregas.Write
             b.Property(x => x.TipoMudanca).HasConversion(new EnumKebabConverter<TipoMudanca>());
             b.Property(x => x.Sha).HasMaxLength(40);
             b.Property(x => x.Versao);
+            // E4b: número X.Y.Z sem repetição no Projeto (defesa final); filtrado porque o Fluxo só ganha número ao reservar a produção.
+            // O índice filtrado não cobre Fluxo sem número: o de ProjetoId (FK) fica explícito para o EF não o descartar como prefixo.
+            b.HasIndex(x => x.ProjetoId);
+            b.HasIndex(x => new { x.ProjetoId, x.Versao }).IsUnique().HasFilter("\"Versao\" IS NOT NULL");
+            // E4b: rótulo (job `rotulo`); estado calculado, nunca gravado.
+            b.Property(x => x.RotuladoEm);
+            b.Property(x => x.RotuloFalhouEm);
+            b.Property(x => x.TentativasDeRotulo).HasDefaultValue(0);
             // E4: Superado; nunca volta. SuperadoPorFluxoId sem FK de propósito (o Fluxo que superou pode ser apagado com a Entrega dele).
             b.Property(x => x.SuperadoEm);
             b.Property(x => x.SuperadoPorFluxoId);

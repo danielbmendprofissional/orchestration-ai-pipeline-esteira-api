@@ -25,6 +25,7 @@ namespace Esteira.Integration.Tests.Entregas
     // E4 review, PostgreSQL real: a varredura de reconciliação libera a produção ocupada por Fluxo terminal e promove a fila; a trava da
     // Reexecução acha a Ação confirmada pela pipeline nova.
     [Trait("Fatia", "E4")]
+    [Collection("ReconciliadorDaProducao")] // a passada varre o banco inteiro: estas classes não rodam em paralelo entre si
     public sealed class ReconciliacaoDaProducaoTests : IAsyncLifetime
     {
         private static CancellationToken Ct => TestContext.Current.CancellationToken;

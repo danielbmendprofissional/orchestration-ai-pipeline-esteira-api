@@ -53,6 +53,9 @@ namespace Esteira.Data.Entregas
         }
 
         // Só a Situacao é marcada (mesmo valor): o UPDATE leva o token xmin no WHERE e o PostgreSQL gera outra versão da linha.
+        public void TocarEtapa(EtapaFluxoEntity etapa)
+            => contexto.Entry(etapa).Property(e => e.Estado).IsModified = true;
+
         public void Tocar(EntregaEntity entrega)
             => contexto.Entry(entrega).Property(e => e.Situacao).IsModified = true;
 
@@ -73,5 +76,11 @@ namespace Esteira.Data.Entregas
                 .Where(e => e.Id == fluxo.EntregaId).Select(e => e.PublicId).FirstAsync(cancellationToken);
             return new FluxoParaDisparo(fluxo, entregaPublicId);
         }
+
+        public async Task<IReadOnlyList<string>> ListarVersoesDoProjetoAsync(long projetoId, CancellationToken cancellationToken = default)
+            => await contexto.Set<FluxoEntity>().AsNoTracking()
+                .Where(f => f.ProjetoId == projetoId && f.Versao != null)
+                .Select(f => f.Versao!)
+                .ToListAsync(cancellationToken);
     }
 }

@@ -55,6 +55,36 @@ namespace Esteira.Application.Entregas.Orquestracao
             return await PromoverProximoAsync(contexto, projetoId, ambiente, cancellationToken);
         }
 
+        // E4b.4: a prd concluiu; Fluxo com número e ainda sem rótulo pede a Ação `rotular` (tentativa = TentativasDeRotulo), idempotente pela chave.
+        // Roda na transação que libera a produção: se ela desfaz, a Ação some junto. Não muda Etapa, ocupação nem Entrega.
+        public async Task<Result> AoConcluirProducaoAsync(ContextoDaOrquestracao contexto, long fluxoId, CancellationToken cancellationToken = default, bool exigirPedido = false)
+        {
+            var semPedido = exigirPedido ? Result.Falha(OrquestracaoErros.RotuloReaplicacaoInvalida) : Result.Sucesso();
+            if (!Ativo || !opcoes.E4bLigada)
+                return semPedido;
+
+            var alvo = await entregas.ObterFluxoParaDisparoAsync(fluxoId, cancellationToken);
+            var fluxo = alvo?.Fluxo;
+            if (fluxo is null || fluxo.Superado || fluxo.Versao is null || fluxo.RotuladoEm is not null
+                || await DaPropriaEsteiraAsync(fluxo.ProjetoId, cancellationToken))
+                return semPedido;
+
+            var chave = AcaoBotEntity.MontarChaveDeFluxo(contexto.AplicacaoId, fluxo.Id, TipoAcaoBot.Rotular, AmbienteDeploy.Producao, fluxo.TentativasDeRotulo);
+            if (await acoes.ObterPorChaveAsync(chave, cancellationToken) is not null)
+                return semPedido;
+
+            var acao = AcaoBotEntity.CriarDeFluxo(
+                contexto.AplicacaoId, fluxo.ProjetoId, fluxo.Id, TipoAcaoBot.Rotular, AmbienteDeploy.Producao, fluxo.TentativasDeRotulo,
+                contexto.PessoaId, relogio.GetUtcNow().UtcDateTime);
+            if (!acao.IsSuccess)
+                return Result.Falha([.. acao.Errors]);
+
+            await acoes.AdicionarAsync(acao.Value, cancellationToken);
+            await publicador.Publish(
+                new AcaoBotPedida(acao.Value.PublicId, EnumKebab.Texto(TipoAcaoBot.Rotular), string.Empty, acao.Value.ChaveIdempotencia), cancellationToken);
+            return Result.Sucesso();
+        }
+
         public async Task<Result> AoSairDoHmlAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default)
         {
             if (await InertoAsync(fluxo, cancellationToken) || !fluxo.DeveLiberarOcupacao(AmbienteDeploy.Hml, reservouProducao: false))
@@ -322,6 +352,10 @@ namespace Esteira.Application.Entregas.Orquestracao
 
             if (ambiente == AmbienteDeploy.Producao)
             {
+                var versionado = await AtribuirVersaoAsync(fluxo, ct);
+                if (!versionado.IsSuccess)
+                    return versionado;
+
                 var liberada = await ocupacoes.LiberarAsync(fluxo.ProjetoId, AmbienteDeploy.Hml, fluxo.Id, ct);
                 // Só quem ocupa solta; o hml livre (ou de outro Fluxo) não é problema da produção.
                 if (liberada.IsSuccess)
@@ -347,6 +381,25 @@ namespace Esteira.Application.Entregas.Orquestracao
                 new AcaoBotPedida(acao.Value.PublicId, EnumKebab.Texto(tipo), string.Empty, acao.Value.ChaveIdempotencia), ct);
             Auditar(contexto, fluxo, ambiente, atalho ? "disparou o Fluxo (Atalho)" : "promoveu");
             return Result.Sucesso();
+        }
+
+        // E4b.2: o número X.Y.Z nasce junto com a reserva da produção (confirmar com a produção livre, Atalho e promoção da fila passam por
+        // ReservarEPedirAsync), sobre as versões gravadas neste instante. Sem Features:E4b, ou com número já gravado, não faz nada. O índice único
+        // (ProjetoId, Versao) é a defesa final: a perdedora da corrida sobe ViolacaoDeUnicidade no commit de quem decide.
+        private async Task<Result> AtribuirVersaoAsync(FluxoEntity fluxo, CancellationToken ct)
+        {
+            if (!opcoes.E4bLigada || fluxo.Versao is not null || fluxo.Superado || await DaPropriaEsteiraAsync(fluxo.ProjetoId, ct))
+                return Result.Sucesso();
+
+            VersaoPublicada? maior = null;
+            foreach (var texto in await entregas.ListarVersoesDoProjetoAsync(fluxo.ProjetoId, ct))
+            {
+                var lida = VersaoPublicada.Criar(texto);
+                if (lida.IsSuccess && lida.Value.CompareTo(maior) > 0)
+                    maior = lida.Value;
+            }
+
+            return fluxo.AtribuirVersao(VersaoPublicada.Proxima(fluxo.TipoMudanca, maior));
         }
 
         // O primeiro da fila (FIFO) que ainda vale entra: sai da fila, reserva e Ação, na mesma transação. Superado é descartado.
