@@ -126,6 +126,40 @@ namespace Esteira.Application.Tests.Eventos
             await _orquestrador.Received(1).AoConcluirProducaoAsync(new ContextoDaOrquestracao(7, 3, OrigemAuditoria.Pipeline), 30, Arg.Any<CancellationToken>());
         }
 
+        [Fact, DisplayName("8: concorrência na gravação da Etapa (sem liberar): o retry não pede a Ação rotular uma segunda vez")]
+        public async Task Concorrencia_NaoDuplicaOPedido()
+        {
+            _ocupacoes.ObterAsync(ProjetoId, AmbienteDeploy.Producao, Arg.Any<CancellationToken>())
+                .Returns(OcupacaoAmbienteEntity.Reservar(null, ProjetoId, AmbienteDeploy.Producao, 99, T0).Value);
+            var chamadas = 0;
+            _uow.SaveChangesAsync().Returns(_ => ++chamadas == 1 ? throw new ConcorrenciaOtimistaException() : Task.FromResult(1));
+            _entregas.RecarregarAsync(Arg.Any<EtapaFluxoEntity>(), Arg.Any<CancellationToken>()).Returns(_ =>
+            {
+                var prd = _fluxo.Etapa(EtapaDoFluxo.Prd); // o Reload do EF devolve a linha do banco: Executando e sem o último evento
+                typeof(EtapaFluxoEntity).GetProperty(nameof(EtapaFluxoEntity.Estado))!.SetValue(prd, EstadoEtapa.Executando);
+                typeof(EtapaFluxoEntity).GetProperty(nameof(EtapaFluxoEntity.UltimoEventoEm))!.SetValue(prd, null);
+                return Task.CompletedTask;
+            });
+
+            (await Tratador().TratarAsync("Pipeline Hook", Corpo("success"), Ct)).IsSuccess.Should().BeTrue();
+
+            chamadas.Should().Be(2, "houve retry depois da concorrência");
+            await _orquestrador.Received(1).AoConcluirProducaoAsync(Arg.Any<ContextoDaOrquestracao>(), 30, Arg.Any<CancellationToken>());
+        }
+
+        [Fact, DisplayName("8: dentro da transação, falha ao pedir a Ação rotular não impede a liberação da produção nem o status da Etapa")]
+        public async Task FalhaDoRotular_NaoBloqueiaALiberacao()
+        {
+            _orquestrador.AoConcluirProducaoAsync(default!, default, default, default)
+                .ReturnsForAnyArgs(Task.FromResult(Result.Falha(new Erro("x.erro", "x", TipoErro.Conflict))));
+
+            (await Tratador().TratarAsync("Pipeline Hook", Corpo("success"), Ct)).IsSuccess.Should().BeTrue();
+
+            _fluxo.Etapa(EtapaDoFluxo.Prd).Estado.Should().Be(EstadoEtapa.Concluido);
+            await _uow.Received(1).CommitAsync();
+            await _uow.DidNotReceive().RollbackAsync();
+        }
+
         [Fact, DisplayName("8: prd que falha não pede a Ação rotular")]
         public async Task PrdFalhou_NaoPedeRotular()
         {

@@ -245,6 +245,7 @@ namespace Esteira.Application.Eventos
                 var eventoEm = LerData(finishedAt) ?? (relogio ?? TimeProvider.System).GetUtcNow().UtcDateTime;
 
                 var liberou = false;
+                var rotularPedido = false; // a Ação pedida fica rastreada entre as tentativas: pedir de novo duplicaria a chave
                 for (var tentativa = 0; tentativa < 3; tentativa++)
                 {
                     // Depois do conflito o vencedor pode ter guardado outra pipeline na Etapa (novo esteira-abrir): esta não é mais dela.
@@ -281,9 +282,14 @@ namespace Esteira.Application.Eventos
                             {
                                 var contextoDaOrquestracao = new Esteira.Application.Entregas.Orquestracao.ContextoDaOrquestracao(projeto.AplicacaoId, pessoa, OrigemAuditoria.Pipeline);
                                 var liberada = await orquestrador.AoLiberarAsync(contextoDaOrquestracao, projeto.ProjetoId, AmbienteDeploy.Producao, ct);
-                                // E4b.4: a Ação `rotular` entra na mesma gravação (e some junto se a transação desfaz).
-                                if (liberada.IsSuccess && await orquestrador.AoConcluirProducaoAsync(contextoDaOrquestracao, etapa.FluxoId, ct) is { IsSuccess: false } semRotulo)
-                                    liberada = semRotulo;
+                                // E4b.4: a Ação `rotular` entra na mesma gravação (e some junto se a transação desfaz). Falha ao pedi-la é efeito
+                                // pós-produção: nunca custa a liberação da produção nem o status da Etapa (só log).
+                                if (liberada.IsSuccess)
+                                {
+                                    var pedidoDoRotulo = await orquestrador.AoConcluirProducaoAsync(contextoDaOrquestracao, etapa.FluxoId, ct);
+                                    if (pedidoDoRotulo is { IsSuccess: false })
+                                        log.LogWarning("Pipeline {Pipeline}: não pediu a Ação rotular ({Codigo}).", pipelineId, pedidoDoRotulo.Errors.FirstOrDefault()?.Code);
+                                }
                                 if (!liberada.IsSuccess)
                                 {
                                     log.LogWarning("Pipeline {Pipeline}: não liberou a produção ({Codigo}).", pipelineId, liberada.Errors.FirstOrDefault()?.Code);
@@ -318,10 +324,11 @@ namespace Esteira.Application.Eventos
 
                     // E4b (critério 8): a Ação `rotular` não depende de a ocupação ter sido solta nesta rodada (outro ocupante, última rodada,
                     // liberação recusada ou desfeita): prd concluída com número sempre pede o rótulo, na mesma gravação da Etapa.
-                    if (!emTransacao && orquestrador?.Ativo == true && consultas is not null && etapa.Etapa == EtapaDoFluxo.Prd && etapa.Estado == EstadoEtapa.Concluido
+                    if (!emTransacao && !rotularPedido && orquestrador?.Ativo == true && consultas is not null && etapa.Etapa == EtapaDoFluxo.Prd && etapa.Estado == EstadoEtapa.Concluido
                         && await consultas.ObterAbertaPorDoFluxoAsync(etapa.FluxoId, ct) is { } quemAbriu)
                     {
                         // Efeito pós-produção: nunca custa o status da Etapa.
+                        rotularPedido = true;
                         try
                         {
                             var pedido = await orquestrador.AoConcluirProducaoAsync(
