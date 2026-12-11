@@ -25,8 +25,7 @@ namespace Esteira.Application.Entregas.Orquestracao
         IOrquestradorDoFluxo orquestrador, IUnitOfWork uow, IAuditoria auditoria, IUsuarioAtual usuario,
         IOpcoesDaOrquestracao opcoes, TimeProvider relogio) : IRequestHandler<ReaplicarRotuloCommand, Result>
     {
-        private static readonly Erro Invalida = new(
-            "rotulo.reaplicacao-invalida", "Só um rótulo que falhou pode ser reaplicado.", TipoErro.Conflict);
+        private static readonly Erro Invalida = OrquestracaoErros.RotuloReaplicacaoInvalida;
 
         public async Task<Result> Handle(ReaplicarRotuloCommand request, CancellationToken cancellationToken)
         {
@@ -56,14 +55,15 @@ namespace Esteira.Application.Entregas.Orquestracao
             try
             {
                 // Ação esgotada sem webhook (`falhou` sem RotuloFalhouEm) também vale: o mesmo critério de EstadoDoRotulo.
-                var preparado = fluxo.PrepararReaplicacaoDoRotulo(acaoFalhou: atual?.Estado == EstadoAcaoBot.Falhou);
+                var preparado = fluxo.PrepararReaplicacaoDoRotulo(
+                    acaoFalhou: atual?.Estado is EstadoAcaoBot.Falhou or EstadoAcaoBot.Cancelada || RegrasDaVersao.RotuloPreso(fluxo, atual, agora, prazo));
                 if (!preparado.IsSuccess)
                 {
                     await uow.RollbackAsync();
                     return preparado;
                 }
 
-                var pedido = await orquestrador.AoConcluirProducaoAsync(new ContextoDaOrquestracao(entrega.AplicacaoId, pessoa.Id), fluxo.Id, cancellationToken);
+                var pedido = await orquestrador.AoConcluirProducaoAsync(new ContextoDaOrquestracao(entrega.AplicacaoId, pessoa.Id), fluxo.Id, cancellationToken, exigirPedido: true);
                 if (!pedido.IsSuccess)
                 {
                     await uow.RollbackAsync();

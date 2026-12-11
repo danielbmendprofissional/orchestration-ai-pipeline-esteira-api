@@ -2,6 +2,7 @@ using System.ComponentModel;
 using AwesomeAssertions;
 using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Entregas;
+using Esteira.Domain.Fatias;
 
 namespace Esteira.Domain.Tests.Entregas
 {
@@ -32,6 +33,16 @@ namespace Esteira.Domain.Tests.Entregas
 
             r.IsSuccess.Should().BeTrue();
             (f.TentativasDeRotulo, f.RotuloFalhouEm).Should().Be((1, (DateTime?)null));
+        }
+
+        [Fact, DisplayName("Ação rotular Cancelada conta como rótulo falhou (senão ficaria pendente sem saída)")]
+        public void CanceladaEFalhou()
+        {
+            var f = FluxoComNumero();
+            var acao = AcaoBotEntity.CriarDeFluxo(0, 10, 1, TipoAcaoBot.Rotular, AmbienteDeploy.Producao, 0, 3, T0).Value;
+            acao.Cancelar(T0.AddMinutes(1)).IsSuccess.Should().BeTrue();
+
+            EstadoDoRotulo.Calcular(f, acao, flagLigada: true).Should().Be(EstadoRotulo.Falhou);
         }
 
         [Fact, DisplayName("Reaplicar com a Ação falhou continua recusada se o Fluxo já foi rotulado ou não tem número")]

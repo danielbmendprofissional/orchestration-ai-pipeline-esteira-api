@@ -57,20 +57,21 @@ namespace Esteira.Application.Entregas.Orquestracao
 
         // E4b.4: a prd concluiu; Fluxo com número e ainda sem rótulo pede a Ação `rotular` (tentativa = TentativasDeRotulo), idempotente pela chave.
         // Roda na transação que libera a produção: se ela desfaz, a Ação some junto. Não muda Etapa, ocupação nem Entrega.
-        public async Task<Result> AoConcluirProducaoAsync(ContextoDaOrquestracao contexto, long fluxoId, CancellationToken cancellationToken = default)
+        public async Task<Result> AoConcluirProducaoAsync(ContextoDaOrquestracao contexto, long fluxoId, CancellationToken cancellationToken = default, bool exigirPedido = false)
         {
+            var semPedido = exigirPedido ? Result.Falha(OrquestracaoErros.RotuloReaplicacaoInvalida) : Result.Sucesso();
             if (!Ativo || !opcoes.E4bLigada)
-                return Result.Sucesso();
+                return semPedido;
 
             var alvo = await entregas.ObterFluxoParaDisparoAsync(fluxoId, cancellationToken);
             var fluxo = alvo?.Fluxo;
             if (fluxo is null || fluxo.Superado || fluxo.Versao is null || fluxo.RotuladoEm is not null
                 || await DaPropriaEsteiraAsync(fluxo.ProjetoId, cancellationToken))
-                return Result.Sucesso();
+                return semPedido;
 
             var chave = AcaoBotEntity.MontarChaveDeFluxo(contexto.AplicacaoId, fluxo.Id, TipoAcaoBot.Rotular, AmbienteDeploy.Producao, fluxo.TentativasDeRotulo);
             if (await acoes.ObterPorChaveAsync(chave, cancellationToken) is not null)
-                return Result.Sucesso();
+                return semPedido;
 
             var acao = AcaoBotEntity.CriarDeFluxo(
                 contexto.AplicacaoId, fluxo.ProjetoId, fluxo.Id, TipoAcaoBot.Rotular, AmbienteDeploy.Producao, fluxo.TentativasDeRotulo,

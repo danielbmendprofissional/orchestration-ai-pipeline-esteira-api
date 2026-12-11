@@ -13,7 +13,7 @@ namespace Esteira.Domain.Entregas
                 return EstadoRotulo.NaoAplicavel;
             if (fluxo.RotuladoEm is not null)
                 return EstadoRotulo.Aplicado;
-            if (fluxo.RotuloFalhouEm is not null || ultimaAcao?.Estado == EstadoAcaoBot.Falhou)
+            if (fluxo.RotuloFalhouEm is not null || ultimaAcao?.Estado is EstadoAcaoBot.Falhou or EstadoAcaoBot.Cancelada)
                 return EstadoRotulo.Falhou;
 
             return ultimaAcao?.Estado is EstadoAcaoBot.Pedida or EstadoAcaoBot.Executando or EstadoAcaoBot.Confirmada

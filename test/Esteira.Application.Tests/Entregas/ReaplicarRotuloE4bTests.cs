@@ -223,6 +223,19 @@ namespace Esteira.Application.Tests.Entregas
             _fluxo.TentativasDeRotulo.Should().Be(2);
         }
 
+        [Fact, DisplayName("14: pipeline criada e nenhum resultado (webhook perdido): preso em aplicando; reaplica só depois do prazo")]
+        public async Task PresoSemWebhook()
+        {
+            AcaoDaTentativa(0, EstadoAcaoBot.Confirmada, _relogio.Agora);
+
+            await ConferirRecusa();
+
+            _relogio.Agora = _relogio.Agora.AddMinutes(20);
+            (await Chamar()).IsSuccess.Should().BeTrue();
+            _fluxo.TentativasDeRotulo.Should().Be(1);
+            await _acoes.Received(1).AdicionarAsync(Arg.Any<AcaoBotEntity>(), Arg.Any<CancellationToken>());
+        }
+
         [Fact, DisplayName("14: sem papel de Publicador: 403; sem papel na Aplicação, Entrega ou Fluxo inexistente: 404")]
         public async Task Permissoes()
         {

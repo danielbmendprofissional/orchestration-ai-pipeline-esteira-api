@@ -151,5 +151,17 @@ namespace Esteira.Application.Tests.Entregas
 
             await _acoes.DidNotReceiveWithAnyArgs().AdicionarAsync(default!, default);
         }
+
+        [Fact, DisplayName("14: exigirPedido: Projeto da própria Esteira não cria a Ação e falha em vez de fingir sucesso")]
+        public async Task ExigirPedidoNaPropriaEsteira()
+        {
+            var fallback = Id(ProjetoEntity.Criar(AppId, 102, "grupo/esteira-api", "esteira-api", Stack.Dotnet), ProjetoId);
+            _projetos.ObterPorIdAsync(ProjetoId, Arg.Any<CancellationToken>()).Returns(fallback);
+
+            var r = await Orquestrador().AoConcluirProducaoAsync(Contexto, FluxoId, Ct, exigirPedido: true);
+
+            r.Errors[0].Code.Should().Be("rotulo.reaplicacao-invalida");
+            await _acoes.DidNotReceiveWithAnyArgs().AdicionarAsync(default!, default);
+        }
     }
 }
