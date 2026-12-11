@@ -45,7 +45,8 @@ namespace Esteira.Application.Eventos
         Esteira.Application.Entregas.Orquestracao.IOrquestradorDoFluxo? orquestrador = null,
         IDeployRepositorio? deploys = null,
         IConsultasDaOrquestracao? consultas = null,
-        IOcupacaoAmbienteRepositorio? ocupacoes = null) : ITratadorDeWebhookGitLab
+        IOcupacaoAmbienteRepositorio? ocupacoes = null,
+        IOpcoesDaOrquestracao? opcoesDaOrquestracao = null) : ITratadorDeWebhookGitLab
     {
         public const string EventoPipeline = "Pipeline Hook";
         public const string EventoMergeRequest = "Merge Request Hook";
@@ -103,6 +104,10 @@ namespace Esteira.Application.Eventos
                 projeto.AplicacaoPublicId, projeto.ProjetoPublicId, pipelineId, status,
                 Texto(atributos, "ref") ?? string.Empty, Texto(atributos, "sha") ?? string.Empty), ct);
 
+            // E4b.5: pipeline do `rotulo` (id guardado na Ação `rotular`): só grava o resultado no Fluxo; nunca toca Etapa, ocupação nem Entrega.
+            if (await AplicarNoRotuloAsync(projeto, pipelineId, status, Texto(atributos, "finished_at"), ct))
+                return Result.Sucesso();
+
             // Pipeline filha (um Destino): atualiza só o Deploy; o estado da Etapa vem da pipeline mãe, que espera a filha.
             // Sem E4 ou sem Deploy do Destino, a pipeline segue o caminho da E1b: se é a da Etapa, atualiza a Etapa.
             var tratadaNoDeploy = OrigemDaFilha(raiz) is { } mae && await AplicarNoDeployAsync(projeto, mae, pipelineId, status, atributos, ct);
@@ -110,6 +115,61 @@ namespace Esteira.Application.Eventos
                 await AplicarNaEtapaAsync(projeto, pipelineId, status, Texto(atributos, "finished_at"), ct);
 
             return Result.Sucesso();
+        }
+
+        // E4b.5: devolve true quando a pipeline é de uma Ação `rotular` (tratada aqui, com ou sem gravação). Nada devolve erro ao webhook.
+        private async Task<bool> AplicarNoRotuloAsync(ProjetoDoWebhook projeto, long pipelineId, string status, string? finishedAt, CancellationToken ct)
+        {
+            if (opcoesDaOrquestracao?.E4bLigada != true || entregas is null || unitOfWork is null)
+                return false;
+
+            var sucesso = string.Equals(status, "success", StringComparison.OrdinalIgnoreCase);
+            var falha = string.Equals(status, "failed", StringComparison.OrdinalIgnoreCase) || string.Equals(status, "canceled", StringComparison.OrdinalIgnoreCase);
+            try
+            {
+                var acao = await acoes.ObterRotularPorPipelineAsync(projeto.ProjetoId, pipelineId, ct);
+                if (acao?.FluxoId is not { } fluxoId)
+                    return false;
+                if (!sucesso && !falha)
+                    return true;
+
+                var eventoEm = LerData(finishedAt) ?? (relogio ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+                for (var tentativa = 0; tentativa < 3; tentativa++)
+                {
+                    var achado = await entregas.ObterFluxoParaDisparoAsync(fluxoId, ct);
+                    if (achado is null)
+                        return true;
+
+                    var fluxo = achado.Fluxo;
+                    var antes = (fluxo.RotuladoEm, fluxo.RotuloFalhouEm);
+                    _ = sucesso ? fluxo.RegistrarRotuloAplicado(eventoEm) : fluxo.RegistrarRotuloFalhou(eventoEm);
+                    if ((fluxo.RotuladoEm, fluxo.RotuloFalhouEm) == antes)
+                        return true;
+
+                    try
+                    {
+                        await unitOfWork.SaveChangesAsync();
+                    }
+                    catch (ConcorrenciaOtimistaException)
+                    {
+                        // Outra gravação levou o Fluxo (Reaplicar, outro webhook): descarta, relê o vencedor e decide de novo.
+                        unitOfWork.DescartarRastreamento();
+                        continue;
+                    }
+
+                    await eventos.PublicarAsync(new EntregaAtualizada(projeto.AplicacaoPublicId, achado.EntregaPublicId, fluxo.PublicId,
+                        EnumKebab.Texto(EtapaDoFluxo.Prd), EnumKebab.Texto(fluxo.Etapa(EtapaDoFluxo.Prd).Estado)), ct);
+                    return true;
+                }
+
+                log.LogInformation("Pipeline {Pipeline}: conflito repetido ao gravar o resultado do rotulo; o vencedor prevalece.", pipelineId);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogWarning(ex, "Pipeline {Pipeline}: falha ao gravar o resultado do rotulo; webhook segue sem erro.", pipelineId);
+            }
+
+            return true;
         }
 
         // `source_pipeline.pipeline_id` do Pipeline Hook de uma pipeline filha: o id da pipeline mãe.

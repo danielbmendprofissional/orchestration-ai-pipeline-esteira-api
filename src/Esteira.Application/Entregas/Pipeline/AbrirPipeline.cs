@@ -70,7 +70,8 @@ namespace Esteira.Application.Entregas.Pipeline
         IOpcoesDaEntrega? opcoes = null,
         ILogger<AbrirPipelineHandler>? log = null,
         Esteira.Application.Entregas.Orquestracao.IOrquestradorDoFluxo? orquestrador = null,
-        IDeployRepositorio? deploys = null) : IAbrirPipeline
+        IDeployRepositorio? deploys = null,
+        IOpcoesDaOrquestracao? opcoesDaOrquestracao = null) : IAbrirPipeline
     {
         private static readonly Erro NaoSuportado = new("pipeline.processo-nao-suportado", "O processo não é suportado por esta versão da Esteira.", TipoErro.Failure);
         private static readonly Erro SemEntrega = new("pipeline.sem-entrega-aberta", "Não há Entrega aberta para este Fluxo.", TipoErro.Conflict);
@@ -81,6 +82,9 @@ namespace Esteira.Application.Entregas.Pipeline
         private static readonly Erro EtapaAnteriorBloqueada = new("pipeline.etapa-anterior-bloqueada", "Uma Etapa anterior do Fluxo está bloqueada; corrija e reexecute antes de promover.", TipoErro.Conflict);
         private static readonly Erro FluxoSuperado = new("pipeline.fluxo-superado", "O Fluxo foi Superado por outro mais novo.", TipoErro.Conflict);
         private static readonly Erro EtapaPulada = new("pipeline.etapa-pulada", "A Etapa qa deste Fluxo foi pulada pelo Atalho; a pipeline do qa não deve rodar.", TipoErro.Conflict);
+        private static readonly Erro SemVersao = new("pipeline.sem-versao", "O Fluxo ainda não tem versão.", TipoErro.Conflict);
+        private static readonly Erro VersaoDiferente = new("pipeline.versao-diferente", "A versão difere da gravada no Fluxo.", TipoErro.Conflict);
+        private static readonly Erro ProducaoNaoConcluida = new("pipeline.producao-nao-concluida", "A produção do Fluxo ainda não concluiu.", TipoErro.Conflict);
         private const int TentativasDeReserva = 3;
         private static readonly Erro ConflitoDeGravacao = new("pipeline.conflito-de-gravacao", "Outra gravação concorrente no mesmo Fluxo; tente de novo.", TipoErro.Conflict);
         private static readonly Erro CorpoInvalido = new("pipeline.corpo-invalido", "O corpo da requisição é inválido.", TipoErro.Failure);
@@ -95,6 +99,9 @@ namespace Esteira.Application.Entregas.Pipeline
             else if (fluxoProcesso && entrada.Env == "production") ambiente = AmbienteDeploy.Producao;
             else if (promocao && entrada.Env == "hml") ambiente = AmbienteDeploy.Hml;
             else if (promocao && entrada.Env == "production") ambiente = AmbienteDeploy.Producao;
+            // E4b.5: `rotulo` (pós-produção, sem ambiente) só com Features:E4b e env vazio.
+            else if (entrada.Process == "rotulo" && string.IsNullOrEmpty(entrada.Env) && opcoesDaOrquestracao?.E4bLigada == true)
+                return await AbrirRotuloAsync(entrada, cancellationToken);
             else return NaoSuportado;
 
             // 4. Entrega aberta e Fluxo dela, do Projeto do token.
@@ -279,6 +286,29 @@ namespace Esteira.Application.Entregas.Pipeline
             // 9. Resposta.
             var teto = await tetoCusto.ObterAsync(entrega.AplicacaoId, cancellationToken) ?? opcoesAgentes.TetoCustoPadraoUsd;
             return Result<AbrirPipelineResposta>.Sucesso(new AbrirPipelineResposta(fluxo.FeatureFlags(ambiente), lista, teto));
+        }
+
+        // E4b.5: o `rotulo` só confere o Fluxo (Entrega, Superado, SHA, versão, prd concluida) e responde 200 mínimo; nunca grava.
+        private async Task<Result<AbrirPipelineResposta>> AbrirRotuloAsync(AbrirPipelineEntrada entrada, CancellationToken ct)
+        {
+            var projetoId = await projetosPorCaminho.ObterIdAtivoAsync(entrada.Projeto, ct);
+            var entrega = projetoId is null ? null : await entregas.ObterPorPublicIdAsync(entrada.EntregaId, ct);
+            var fluxo = entrega?.Fluxos.FirstOrDefault(f => f.PublicId == entrada.FluxoId);
+            if (entrega is null || fluxo is null || fluxo.ProjetoId != projetoId)
+                return SemEntrega;
+            if (fluxo.Superado)
+                return FluxoSuperado;
+            if (entrega.Situacao != SituacaoEntrega.Aberta)
+                return SemEntrega;
+            if (fluxo.Sha != entrada.Sha)
+                return ShaDiferente;
+            if (fluxo.Versao is null)
+                return SemVersao;
+            if (fluxo.Versao != entrada.Versao)
+                return VersaoDiferente;
+            if (fluxo.Etapa(EtapaDoFluxo.Prd).Estado != EstadoEtapa.Concluido)
+                return ProducaoNaoConcluida;
+            return Result<AbrirPipelineResposta>.Sucesso(new AbrirPipelineResposta(string.Empty, [], opcoesAgentes.TetoCustoPadraoUsd));
         }
 
         // Cria a linha do Destino que ainda não existe; a que já terminou volta a executando (nova pipeline, retry/reexecução).
