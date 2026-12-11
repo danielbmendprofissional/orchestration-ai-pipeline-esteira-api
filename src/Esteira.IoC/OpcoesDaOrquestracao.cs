@@ -19,7 +19,7 @@ namespace Esteira.IoC
 
         public bool ReaproveitarArtefatoNoQa => bool.TryParse(configuracao["Orquestracao:ReaproveitarArtefatoNoQa"], out var ligado) && ligado;
 
-        public bool E4bLigada => bool.TryParse(configuracao["Features:E4b"], out var ligado) && ligado;
+        public bool E4bLigada => E4Ligada && bool.TryParse(configuracao["Features:E4b"], out var ligado) && ligado;
 
         private int Positivo(string chave, int padrao) => int.TryParse(configuracao[chave], out var valor) && valor > 0 ? valor : padrao;
     }

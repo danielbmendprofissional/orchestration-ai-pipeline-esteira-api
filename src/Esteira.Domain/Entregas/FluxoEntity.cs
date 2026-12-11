@@ -77,10 +77,11 @@ namespace Esteira.Domain.Entregas
             return Result.Sucesso();
         }
 
-        // E4b: Reaplicar só com o rótulo falho. Sobe a tentativa (compõe a chave da Ação nova) e zera a falha.
-        public Result PrepararReaplicacaoDoRotulo()
+        // E4b: Reaplicar só com o rótulo falho (como EstadoDoRotulo: RotuloFalhouEm, ou a Ação `rotular` da tentativa atual em `falhou`,
+        // que o chamador informa em `acaoFalhou`). Sobe a tentativa (compõe a chave da Ação nova) e zera a falha.
+        public Result PrepararReaplicacaoDoRotulo(bool acaoFalhou = false)
         {
-            if (Versao is null || RotuladoEm is not null || RotuloFalhouEm is null)
+            if (Versao is null || RotuladoEm is not null || (RotuloFalhouEm is null && !acaoFalhou))
                 return Result.Falha(new Erro("rotulo.reaplicacao-invalida", "Só um rótulo que falhou pode ser reaplicado.", TipoErro.Conflict));
 
             TentativasDeRotulo++;

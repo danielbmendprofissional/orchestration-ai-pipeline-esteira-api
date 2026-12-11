@@ -55,9 +55,8 @@ namespace Esteira.Application.Entregas.Orquestracao
             await uow.BeginTransactionAsync();
             try
             {
-                // Ação esgotada sem webhook: o domínio só reaplica com a falha registrada no Fluxo.
-                fluxo.RegistrarRotuloFalhou(agora);
-                var preparado = fluxo.PrepararReaplicacaoDoRotulo();
+                // Ação esgotada sem webhook (`falhou` sem RotuloFalhouEm) também vale: o mesmo critério de EstadoDoRotulo.
+                var preparado = fluxo.PrepararReaplicacaoDoRotulo(acaoFalhou: atual?.Estado == EstadoAcaoBot.Falhou);
                 if (!preparado.IsSuccess)
                 {
                     await uow.RollbackAsync();

@@ -31,6 +31,7 @@ namespace Esteira.Integration.Tests.Entregas
         private static void Config(Microsoft.AspNetCore.Hosting.IWebHostBuilder b, string e4b)
         {
             b.UseSetting("Features:E1b", "true");
+            b.UseSetting("Features:E4", "true");  // E4b.7: a rota só existe com E4 ligada (critério 16)
             b.UseSetting("Features:E4b", e4b);
         }
 

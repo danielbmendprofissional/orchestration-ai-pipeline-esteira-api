@@ -98,6 +98,7 @@ namespace Esteira.Api.Controllers
         // E4b.3: corrige o tipo da mudança (minor|major) antes de confirmar a produção. Publicador ou MOR; 404 igual para sem papel e inexistente;
         // 409 fluxo.tipo-travado com a produção confirmada, número gravado, Fluxo Superado ou Entrega encerrada.
         [HttpPut("{entregaId:guid}/fluxos/{fluxoId:guid}/tipo-da-mudanca")]
+        [FeatureFlag("E4")]
         [FeatureFlag("E4b")]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status400BadRequest)]
@@ -111,6 +112,7 @@ namespace Esteira.Api.Controllers
         // E4b.6: reaplica o rótulo da versão que falhou (nova Ação `rotular`, tentativa + 1). Publicador ou MOR; 404 igual para sem papel e inexistente;
         // 409 rotulo.reaplicacao-invalida fora do estado `falhou` (ou no segundo clique).
         [HttpPost("{entregaId:guid}/fluxos/{fluxoId:guid}/rotulo/reaplicar")]
+        [FeatureFlag("E4")]
         [FeatureFlag("E4b")]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
