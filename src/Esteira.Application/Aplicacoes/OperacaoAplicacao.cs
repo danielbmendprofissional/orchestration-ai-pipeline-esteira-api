@@ -37,6 +37,8 @@ namespace Esteira.Application.Aplicacoes
         // Aprovador técnico ou MOR (E4): Reexecutar a Etapa qa ou hml que falhou.
         Reexecutar,
         // Publicador ou MOR (E4): Reexecutar a Etapa prd que falhou.
-        ReexecutarProducao
+        ReexecutarProducao,
+        // Publicador ou MOR (E4b): corrigir o tipo da mudança (minor <-> major) antes de confirmar a produção.
+        AlterarTipoDaMudanca
     }
 }

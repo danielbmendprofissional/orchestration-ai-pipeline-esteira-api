@@ -92,6 +92,22 @@ namespace Esteira.Api.Controllers
         public async Task<Result> Reexecutar(Guid entregaId, Guid fluxoId, string etapa, [FromBody] ReexecutarRequest? corpo, CancellationToken cancellationToken)
             => await mediator.Send(new ReexecutarEtapaCommand(entregaId, fluxoId, etapa, corpo?.Reconstruir ?? false), cancellationToken);
 
+        // Campo anulável de propósito: ausência e valor fora do enum caem em 400 (fluxo.tipo-invalido), não em erro de binding.
+        public sealed record TipoDaMudancaRequest(string? Tipo);
+
+        // E4b.3: corrige o tipo da mudança (minor|major) antes de confirmar a produção. Publicador ou MOR; 404 igual para sem papel e inexistente;
+        // 409 fluxo.tipo-travado com a produção confirmada, número gravado, Fluxo Superado ou Entrega encerrada.
+        [HttpPut("{entregaId:guid}/fluxos/{fluxoId:guid}/tipo-da-mudanca")]
+        [FeatureFlag("E4b")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        public async Task<Result> AlterarTipoDaMudanca(Guid entregaId, Guid fluxoId, [FromBody] TipoDaMudancaRequest? corpo, CancellationToken cancellationToken)
+            => await mediator.Send(new AlterarTipoDaMudancaCommand(entregaId, fluxoId, corpo?.Tipo), cancellationToken);
+
         public sealed record AtalhoRequest(string? OrdenadoPor, string? Motivo, bool AceitarBloqueantes, DateOnly? ValidaAte);
 
         // E3.3: Atalho do Fluxo (Publicador ou MOR). 404 igual para sem papel e inexistente; 403 só com papel sem a ação.
