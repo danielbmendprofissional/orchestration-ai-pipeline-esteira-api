@@ -25,5 +25,8 @@ namespace Esteira.Application.Entregas
         // `Orquestracao:ReaproveitarArtefatoNoQa` (padrão desligada): o Reexecutar do qa reaproveita a imagem (`promocao`) em vez de reconstruí-la.
         // Depende do `promocao` do template aceitar `PIPELINE_ENV=qa` (template-ci#2).
         bool ReaproveitarArtefatoNoQa => false;
+
+        // `Features:E4b` (só `true` liga; ausente = desligado): número X.Y.Z na reserva da produção. Só vale com `Features:E4` ligada.
+        bool E4bLigada => false;
     }
 }

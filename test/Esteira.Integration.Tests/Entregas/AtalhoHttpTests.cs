@@ -47,6 +47,7 @@ namespace Esteira.Integration.Tests.Entregas
             public void Tocar(EntregaEntity entrega) => interno.Tocar(entrega);
 
             public Task<FluxoParaDisparo?> ObterFluxoParaDisparoAsync(long fluxoId, CancellationToken cancellationToken = default) => interno.ObterFluxoParaDisparoAsync(fluxoId, cancellationToken);
+            public Task<IReadOnlyList<string>> ListarVersoesDoProjetoAsync(long projetoId, CancellationToken cancellationToken = default) => interno.ListarVersoesDoProjetoAsync(projetoId, cancellationToken);
         }
 
         // Cria o lote de verdade (Exceções entram na transação do Atalho) e depois falha: nada pode sobrar.

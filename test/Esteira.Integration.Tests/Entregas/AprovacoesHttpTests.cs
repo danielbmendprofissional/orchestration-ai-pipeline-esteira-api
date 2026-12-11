@@ -42,6 +42,7 @@ namespace Esteira.Integration.Tests.Entregas
             public void Tocar(EntregaEntity entrega) => interno.Tocar(entrega);
 
             public Task<FluxoParaDisparo?> ObterFluxoParaDisparoAsync(long fluxoId, CancellationToken cancellationToken = default) => interno.ObterFluxoParaDisparoAsync(fluxoId, cancellationToken);
+            public Task<IReadOnlyList<string>> ListarVersoesDoProjetoAsync(long projetoId, CancellationToken cancellationToken = default) => interno.ListarVersoesDoProjetoAsync(projetoId, cancellationToken);
         }
 
         private sealed class GanchoDeLeitura

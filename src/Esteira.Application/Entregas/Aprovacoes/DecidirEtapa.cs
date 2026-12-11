@@ -134,6 +134,9 @@ namespace Esteira.Application.Entregas.Aprovacoes
                 // A decisão perdedora não é idempotente (autor e motivo diferem): 409.
                 if (orquestrando)
                     await uow.RollbackAsync();
+                // E4b.2: perdeu a corrida do número X.Y.Z (índice único ProjetoId+Versao).
+                if (ex is ViolacaoDeUnicidadeException { Restricao: OrquestracaoErros.IndiceDeVersao })
+                    return OrquestracaoErros.ConflitoDeGravacao;
                 return AprovacaoErros.EstadoInvalido;
             }
             catch when (orquestrando)

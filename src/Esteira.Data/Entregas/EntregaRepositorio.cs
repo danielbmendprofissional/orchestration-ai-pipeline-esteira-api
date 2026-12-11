@@ -73,5 +73,11 @@ namespace Esteira.Data.Entregas
                 .Where(e => e.Id == fluxo.EntregaId).Select(e => e.PublicId).FirstAsync(cancellationToken);
             return new FluxoParaDisparo(fluxo, entregaPublicId);
         }
+
+        public async Task<IReadOnlyList<string>> ListarVersoesDoProjetoAsync(long projetoId, CancellationToken cancellationToken = default)
+            => await contexto.Set<FluxoEntity>().AsNoTracking()
+                .Where(f => f.ProjetoId == projetoId && f.Versao != null)
+                .Select(f => f.Versao!)
+                .ToListAsync(cancellationToken);
     }
 }

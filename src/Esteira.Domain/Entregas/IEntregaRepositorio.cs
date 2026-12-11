@@ -32,6 +32,9 @@ namespace Esteira.Domain.Entregas
 
         // E4.2: o Fluxo pelo Id (tracking, com Etapas e Fatias) e o PublicId da Entrega dele, para o consumer do `disparar-fluxo`.
         Task<FluxoParaDisparo?> ObterFluxoParaDisparoAsync(long fluxoId, CancellationToken cancellationToken = default);
+
+        // E4b.2: os `Versao` gravados (não nulos) nos Fluxos do Projeto, inclusive de Fluxos revertidos ou com deploy falho. Sem tracking.
+        Task<IReadOnlyList<string>> ListarVersoesDoProjetoAsync(long projetoId, CancellationToken cancellationToken = default);
     }
 
     // A Etapa achada pela pipeline e os identificadores públicos do Fluxo e da Entrega, para o evento.
