@@ -185,10 +185,11 @@ namespace Esteira.Application.Entregas.Queries.Obter
             string? prevista = null;
             var provisoria = false;
             if (fluxo.Versao is null && !fluxo.Superado && projeto is { DaPropriaEsteira: false }
-                && o?.VersoesDosProjetos is { } versoes && versoes.TryGetValue(fluxo.ProjetoId, out var textos))
+                && o?.VersoesDosProjetos is { } versoes)
             {
+                // Projeto sem nenhuma versão gravada não tem chave no dicionário: a primeira prevista é 1.0.0.
                 VersaoPublicada? maior = null;
-                foreach (var texto in textos)
+                foreach (var texto in versoes.TryGetValue(fluxo.ProjetoId, out var textos) ? textos : [])
                 {
                     var lida = VersaoPublicada.Criar(texto);
                     if (lida.IsSuccess && lida.Value.CompareTo(maior) > 0)

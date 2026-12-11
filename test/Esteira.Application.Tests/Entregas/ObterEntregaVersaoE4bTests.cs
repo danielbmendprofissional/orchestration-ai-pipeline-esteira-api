@@ -63,10 +63,10 @@ namespace Esteira.Application.Tests.Entregas
         private void Acesso(bool mor, params PapelAplicacao[] papeis)
             => _autorizacao.ObterAcessoAsync(AppId, Arg.Any<CancellationToken>()).Returns(new AcessoAplicacao(mor, papeis));
 
-        private static OrquestracaoDaLeitura Orq(string[]? versoes = null, long? ocupanteDaProducao = null, AcaoBotEntity? ultimaAcao = null)
+        private static OrquestracaoDaLeitura Orq(string[]? versoes = null, long? ocupanteDaProducao = null, AcaoBotEntity? ultimaAcao = null, bool projetoSemChave = false)
             => new([], ocupanteDaProducao is null ? [] : [new OcupacaoDaLeitura(ProjetoId, AmbienteDeploy.Producao, ocupanteDaProducao.Value)], [],
                 new Dictionary<long, Guid>(), null,
-                new Dictionary<long, IReadOnlyList<string>> { [ProjetoId] = versoes ?? [] },
+                projetoSemChave ? new Dictionary<long, IReadOnlyList<string>>() : new Dictionary<long, IReadOnlyList<string>> { [ProjetoId] = versoes ?? [] },
                 ultimaAcao is null ? new Dictionary<long, AcaoBotEntity>() : new Dictionary<long, AcaoBotEntity> { [FluxoId] = ultimaAcao });
 
         private async Task<FluxoDaEntregaDto> Ler(OrquestracaoDaLeitura orq, bool e4b = true, bool propriaEsteira = false, DateTime? agora = null)
@@ -104,6 +104,14 @@ namespace Esteira.Application.Tests.Entregas
             a.Iniciar(T0.AddMinutes(5));
             if (estado == EstadoAcaoBot.Falhou) a.Falhar("acao-bot.falhou", T0.AddMinutes(6));
             return a;
+        }
+
+        [Fact, DisplayName("7: Projeto sem nenhuma versão gravada (a consulta não traz a chave do Projeto): prevista 1.0.0")]
+        public async Task PrimeiraPrevistaSemChaveDoProjeto()
+        {
+            var f = await Ler(Orq(projetoSemChave: true));
+
+            f.Versao!.Prevista.Should().Be("1.0.0");
         }
 
         [Fact, DisplayName("7: sem número, produção livre, projeto sem versões: prevista 1.0.0, definitiva, rótulo nao-aplicavel")]

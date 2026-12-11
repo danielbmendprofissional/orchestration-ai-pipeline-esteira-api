@@ -355,7 +355,7 @@ namespace Esteira.Application.Entregas.Orquestracao
                 if (!versionado.IsSuccess)
                     return versionado;
 
-                var liberada =await ocupacoes.LiberarAsync(fluxo.ProjetoId, AmbienteDeploy.Hml, fluxo.Id, ct);
+                var liberada = await ocupacoes.LiberarAsync(fluxo.ProjetoId, AmbienteDeploy.Hml, fluxo.Id, ct);
                 // Só quem ocupa solta; o hml livre (ou de outro Fluxo) não é problema da produção.
                 if (liberada.IsSuccess)
                 {
