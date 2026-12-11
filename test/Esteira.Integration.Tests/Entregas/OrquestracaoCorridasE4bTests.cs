@@ -481,6 +481,30 @@ namespace Esteira.Integration.Tests.Entregas
             }
         }
 
+        [Fact, DisplayName("18 (3): Alterar tipo e Confirmar com a produção ocupada por outro Fluxo (vai para a fila): só um vence, o tipo nunca muda depois da confirmação")]
+        public async Task AlterarTipoContraConfirmarNaFilaE4b()
+        {
+            for (var rodada = 0; rodada < 3; rodada++)
+            {
+                var c = await CenaAsync(2);
+                foreach (var f0 in c.Fluxos) await ProntoParaProducaoAsync(c, f0);
+                (await ConfirmarAsync(c.Publicador, c[1])).Sucesso.Should().BeTrue("o outro Fluxo ocupa a produção");
+
+                var desfechos = await CorrerAsync(() => AlterarTipoAsync(c.Publicador, c[0], "major"), () => ConfirmarAsync(c.Publicador, c[0]));
+
+                SemExcecao(desfechos);
+                HouvePerdedor(desfechos);
+                var e = await LerAsync(c);
+                var motivo = $"rodada {rodada}: {string.Join(" | ", desfechos.AsEnumerable())}";
+                desfechos.Count(d => d.Sucesso).Should().Be(1, motivo);
+                InvarianteDeVersao(e, motivo);
+                var f = e.Fluxos[c[0].FluxoId];
+                var confirmada = f.Etapa(EtapaDoFluxo.Prd).ConfirmadaEm is not null;
+                confirmada.Should().Be(desfechos[1].Sucesso, motivo);
+                f.TipoMudanca.Should().Be(confirmada ? TipoMudanca.Minor : TipoMudanca.Major, $"o tipo trava com a confirmação ({motivo})");
+            }
+        }
+
         // ---------- (4) Reaplicar × webhook do rotulo ----------
 
         [Fact, DisplayName("18 (4): Reaplicar e o webhook de sucesso do rotulo ao mesmo tempo: sem 500, termina rotulado, tentativas coerentes com quem venceu")]

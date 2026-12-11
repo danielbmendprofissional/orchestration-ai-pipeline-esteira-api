@@ -53,6 +53,9 @@ namespace Esteira.Data.Entregas
         }
 
         // Só a Situacao é marcada (mesmo valor): o UPDATE leva o token xmin no WHERE e o PostgreSQL gera outra versão da linha.
+        public void TocarEtapa(EtapaFluxoEntity etapa)
+            => contexto.Entry(etapa).Property(e => e.Estado).IsModified = true;
+
         public void Tocar(EntregaEntity entrega)
             => contexto.Entry(entrega).Property(e => e.Situacao).IsModified = true;
 

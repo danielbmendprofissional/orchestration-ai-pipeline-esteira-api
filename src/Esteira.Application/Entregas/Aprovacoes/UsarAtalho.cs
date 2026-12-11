@@ -168,6 +168,9 @@ namespace Esteira.Application.Entregas.Aprovacoes
             {
                 // Aprovar, o webhook ou outro Atalho gravou a Etapa antes (ou outro lote criou a mesma Exceção): o vencedor prevalece.
                 await uow.RollbackAsync();
+                // Perdeu a corrida do número X.Y.Z (índice único ProjetoId+Versao).
+                if (ex is ViolacaoDeUnicidadeException { Restricao: Orquestracao.OrquestracaoErros.IndiceDeVersao })
+                    return Orquestracao.OrquestracaoErros.ConflitoDeGravacao;
                 return AprovacaoErros.EstadoInvalido;
             }
             catch

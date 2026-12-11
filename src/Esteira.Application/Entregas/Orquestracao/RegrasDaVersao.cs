@@ -21,7 +21,7 @@ namespace Esteira.Application.Entregas.Orquestracao
         // única falha registrada é anterior a ela (webhook atrasado da pipeline antiga).
         public static bool ReaplicacaoValida(FluxoEntity fluxo, AcaoBotEntity? ultimaAcao, DateTime agora, TimeSpan prazo)
         {
-            if (fluxo.Versao is null || fluxo.Etapa(EtapaDoFluxo.Prd).Estado != EstadoEtapa.Concluido)
+            if (fluxo.Superado || fluxo.Versao is null || fluxo.Etapa(EtapaDoFluxo.Prd).Estado != EstadoEtapa.Concluido)
                 return false;
             if (EstadoDoRotulo.Calcular(fluxo, ultimaAcao, flagLigada: true) != EstadoRotulo.Falhou)
                 return false;

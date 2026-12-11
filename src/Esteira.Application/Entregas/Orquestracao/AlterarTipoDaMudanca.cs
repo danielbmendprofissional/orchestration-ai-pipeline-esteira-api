@@ -54,6 +54,10 @@ namespace Esteira.Application.Entregas.Orquestracao
             if (!RegrasDaVersao.EntregaAberta(entrega))
                 return Result.Falha(TipoTravado);
 
+            // Fluxo travado recusa também o mesmo tipo: a resposta tem de bater com `podeAlterarTipo`.
+            if (fluxo.TipoTravado)
+                return Result.Falha(TipoTravado);
+
             var antes = fluxo.TipoMudanca;
             if (antes == tipo)
                 return Result.Sucesso();
@@ -62,6 +66,8 @@ namespace Esteira.Application.Entregas.Orquestracao
             try
             {
                 var feito = fluxo.AlterarTipoDaMudanca(tipo);
+                if (feito.IsSuccess)
+                    entregas.TocarEtapa(fluxo.Etapa(EtapaDoFluxo.Prd)); // o Confirmar grava esta Etapa: o token dela decide a corrida
                 if (!feito.IsSuccess)
                 {
                     await uow.RollbackAsync();

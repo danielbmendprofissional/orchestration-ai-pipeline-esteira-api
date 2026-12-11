@@ -127,6 +127,14 @@ namespace Esteira.Application.Tests.Entregas
             (await Chamar("major")).Errors[0].Code.Should().Be("fluxo.tipo-travado");
         }
 
+        [Fact, DisplayName("6: Fluxo travado (confirmado ou com número) responde 409 também para o mesmo tipo")]
+        public async Task TravadoComMesmoTipo()
+        {
+            Confirmar();
+
+            (await Chamar("minor")).Errors[0].Code.Should().Be("fluxo.tipo-travado");
+        }
+
         [Fact, DisplayName("6: Entrega encerrada: 409 fluxo.tipo-travado")]
         public async Task EntregaEncerrada()
         {

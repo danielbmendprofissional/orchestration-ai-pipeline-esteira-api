@@ -161,6 +161,15 @@ namespace Esteira.Application.Tests.Entregas
             await ConferirRecusa();
         }
 
+        [Fact, DisplayName("14: Fluxo Superado com rótulo falho: 409 rotulo.reaplicacao-invalida (nenhuma Ação seria criada), nada gravado")]
+        public async Task Superado()
+        {
+            _fluxo.RegistrarRotuloFalhou(T0.AddMinutes(10));
+            _fluxo.Superar(99, T0.AddMinutes(11)).IsSuccess.Should().BeTrue();
+
+            await ConferirRecusa();
+        }
+
         [Fact, DisplayName("14: rótulo falhou mas a prd não concluiu: 409")]
         public async Task PrdNaoConcluida()
         {

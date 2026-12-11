@@ -30,6 +30,10 @@ namespace Esteira.Domain.Entregas
         // toca a Entrega, para que duas transações que superam Fluxos diferentes dela conflitem em vez de nenhuma ver o outro Superado.
         void Tocar(EntregaEntity entrega);
 
+        // E4b: marca a Etapa como escrita (a versão dela muda no commit), para que quem decide a partir do estado dela (Alterar tipo vs Confirmar
+        // na `prd`) conflite com quem a grava em vez de nenhum ver o outro.
+        void TocarEtapa(EtapaFluxoEntity etapa);
+
         // E4.2: o Fluxo pelo Id (tracking, com Etapas e Fatias) e o PublicId da Entrega dele, para o consumer do `disparar-fluxo`.
         Task<FluxoParaDisparo?> ObterFluxoParaDisparoAsync(long fluxoId, CancellationToken cancellationToken = default);
 
