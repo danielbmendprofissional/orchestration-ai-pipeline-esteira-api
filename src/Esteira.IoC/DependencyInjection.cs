@@ -54,6 +54,10 @@ namespace Esteira.IoC
             services.AddScoped<Esteira.Application.Entregas.IOpcoesDeAprovacao, OpcoesDeAprovacao>();
             services.AddScoped<Esteira.Application.Entregas.IOpcoesDaOrquestracao, OpcoesDaOrquestracao>();
             services.AddScoped<Esteira.Application.Entregas.Orquestracao.IOrquestradorDoFluxo, Esteira.Application.Entregas.Orquestracao.OrquestradorDoFluxo>();
+            // E5: Notas de entrega (`Features:E5`, lida pelo OpcoesDaOrquestracao).
+            services.AddScoped<Esteira.Domain.Entregas.INotasRepositorio, Esteira.Data.Entregas.NotasRepositorio>();
+            services.AddScoped<Esteira.Application.Entregas.Notas.INotasQuery, Esteira.Data.Entregas.NotasQuery>();
+            services.AddScoped<Esteira.Application.Entregas.Notas.IGeradorDeNotas, Esteira.Application.Entregas.Notas.GeradorDeNotas>();
             services.AddScoped<Esteira.Application.Entregas.Orquestracao.IComentadorDoAtalho, Esteira.Application.Entregas.Orquestracao.ComentadorDoAtalho>();
             services.AddScoped<Esteira.Application.Entregas.Orquestracao.ReconciliadorDaProducao>();
             // X3: `Pipeline:TetoCustoPadraoUsd` (X3.3 consolida o uso no esteira-abrir e no detalhe).

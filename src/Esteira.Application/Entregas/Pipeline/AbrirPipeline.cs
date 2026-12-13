@@ -71,7 +71,8 @@ namespace Esteira.Application.Entregas.Pipeline
         ILogger<AbrirPipelineHandler>? log = null,
         Esteira.Application.Entregas.Orquestracao.IOrquestradorDoFluxo? orquestrador = null,
         IDeployRepositorio? deploys = null,
-        IOpcoesDaOrquestracao? opcoesDaOrquestracao = null) : IAbrirPipeline
+        IOpcoesDaOrquestracao? opcoesDaOrquestracao = null,
+        Esteira.Application.Entregas.Notas.IGeradorDeNotas? geradorDeNotas = null) : IAbrirPipeline
     {
         private static readonly Erro NaoSuportado = new("pipeline.processo-nao-suportado", "O processo não é suportado por esta versão da Esteira.", TipoErro.Failure);
         private static readonly Erro SemEntrega = new("pipeline.sem-entrega-aberta", "Não há Entrega aberta para este Fluxo.", TipoErro.Conflict);
@@ -283,9 +284,33 @@ namespace Esteira.Application.Entregas.Pipeline
             if (gravou && mudancas.Count > 0)
                 await PublicarAsync(entrega, fluxo, mudancas, cancellationToken);
 
+            // E5: a Etapa hml começou e já está gravada. As Notas saem agora, fora da transação (leem o GitLab); falha de leitura não trava o Fluxo.
+            if (promocao && ambiente == AmbienteDeploy.Hml)
+                await GerarNotasAsync(entrega, fluxo, cancellationToken);
+
             // 9. Resposta.
             var teto = await tetoCusto.ObterAsync(entrega.AplicacaoId, cancellationToken) ?? opcoesAgentes.TetoCustoPadraoUsd;
             return Result<AbrirPipelineResposta>.Sucesso(new AbrirPipelineResposta(fluxo.FeatureFlags(ambiente), lista, teto));
+        }
+
+        private async Task GerarNotasAsync(EntregaEntity entrega, FluxoEntity fluxo, CancellationToken ct)
+        {
+            if (geradorDeNotas is null || opcoesDaOrquestracao?.E5Ligada != true)
+                return;
+            try
+            {
+                // ADR-0025: os repositórios da própria Esteira ficam fora do esquema.
+                if ((await projetos.ObterPorIdAsync(fluxo.ProjetoId, ct))?.DaPropriaEsteira == true)
+                    return;
+
+                var gerada = await geradorDeNotas.GerarAsync(entrega.AplicacaoId, fluxo, ct);
+                if (!gerada.IsSuccess)
+                    log?.LogInformation("esteira-abrir: Notas do Fluxo {Fluxo} ficam pendentes ({Codigo})", fluxo.PublicId, gerada.Errors.FirstOrDefault()?.Code);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log?.LogWarning("esteira-abrir: geração das Notas falhou ({Tipo}); ficam pendentes", ex.GetType().Name);
+            }
         }
 
         // E4b.5: o `rotulo` só confere o Fluxo (Entrega, Superado, SHA, versão, prd concluida) e responde 200 mínimo; nunca grava.
