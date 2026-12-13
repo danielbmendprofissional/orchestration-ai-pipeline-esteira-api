@@ -15,7 +15,17 @@ namespace Esteira.Application.Analises.Gate
     // Corpo do `esteira-gate` como chegou (nulo = ausente). Texto de terceiro nos Achados: nunca logado.
     public sealed record GateCorpo(
         string? Process, string? Env, string? EntregaId, string? FluxoId, string? Sha, string? Projeto, string? PipelineId,
-        IReadOnlyList<GateAnaliseCorpo>? Analises);
+        IReadOnlyList<GateAnaliseCorpo>? Analises, GateNotasCorpo? Notas = null);
+
+    // E5.4: campo opcional `notas` do `esteira-resultado` (insumos do CI para as Notas de entrega). Texto de terceiro: nunca em log.
+    public sealed record GateNotasCorpo(
+        IReadOnlyList<GateEndpointCorpo>? Endpoints, IReadOnlyList<GateRotaCorpo>? Rotas, IReadOnlyList<GateScreenshotCorpo>? Screenshots);
+
+    public sealed record GateEndpointCorpo(string? Metodo, string? Caminho, string? Mudanca, string? Resumo);
+
+    public sealed record GateRotaCorpo(string? Caminho, string? Mudanca);
+
+    public sealed record GateScreenshotCorpo(string? Rota, string? Url);
 
     public sealed record GateAnaliseCorpo(
         string? Fonte, string? Tipo, string? Escopo, string? Veredito, string? Destino, decimal? CustoUsd, IReadOnlyList<GateAchadoCorpo>? Achados);

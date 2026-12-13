@@ -48,7 +48,7 @@ namespace Esteira.Api.Pipeline
             [property: JsonProperty("destinos"), System.Text.Json.Serialization.JsonPropertyName("destinos")] IReadOnlyList<DestinoDoAbrir> Destinos,
             [property: JsonProperty("teto_custo_usd"), System.Text.Json.Serialization.JsonPropertyName("teto_custo_usd")] decimal TetoCustoUsd);
 
-        public sealed class CorpoDoGate
+        public class CorpoDoGate
         {
             [JsonProperty("process"), System.Text.Json.Serialization.JsonPropertyName("process")] public string? Process { get; set; }
             [JsonProperty("env"), System.Text.Json.Serialization.JsonPropertyName("env")] public string? Env { get; set; }
@@ -59,12 +59,53 @@ namespace Esteira.Api.Pipeline
             [JsonProperty("pipeline_id"), System.Text.Json.Serialization.JsonPropertyName("pipeline_id")] public string? PipelineId { get; set; }
             [JsonProperty("analises"), System.Text.Json.Serialization.JsonPropertyName("analises")] public List<AnaliseDoGate?>? Analises { get; set; }
 
-            internal GateCorpo ParaEntrada() => new(
+            internal virtual GateCorpo ParaEntrada() => new(
                 Process, Env, EntregaId, FluxoId, Sha, Projeto, PipelineId,
                 Analises?.Select(a => a is null ? null! : new GateAnaliseCorpo(
                     a.Fonte, a.Tipo, a.Escopo, a.Veredito, a.Destino, a.CustoUsd,
                     a.Achados?.Select(x => x is null ? null! : new GateAchadoCorpo(x.Severidade, x.Titulo, x.RegraId, x.Arquivo, x.Linha, x.Descricao)).ToList()))
                     .ToList());
+        }
+
+        // E5.4: o corpo do `esteira-resultado` é o do gate mais o campo opcional `notas` (insumos do CI para as Notas de entrega).
+        public sealed class CorpoDoResultado : CorpoDoGate
+        {
+            [JsonProperty("notas"), System.Text.Json.Serialization.JsonPropertyName("notas")] public NotasDoResultado? Notas { get; set; }
+
+            internal override GateCorpo ParaEntrada() => base.ParaEntrada() with
+            {
+                Notas = Notas is null ? null : new GateNotasCorpo(
+                    Notas.Endpoints?.Select(e => e is null ? null! : new GateEndpointCorpo(e.Metodo, e.Caminho, e.Mudanca, e.Resumo)).ToList(),
+                    Notas.Rotas?.Select(r => r is null ? null! : new GateRotaCorpo(r.Caminho, r.Mudanca)).ToList(),
+                    Notas.Screenshots?.Select(s => s is null ? null! : new GateScreenshotCorpo(s.Rota, s.Url)).ToList())
+            };
+        }
+
+        public sealed class NotasDoResultado
+        {
+            [JsonProperty("endpoints"), System.Text.Json.Serialization.JsonPropertyName("endpoints")] public List<EndpointDasNotas?>? Endpoints { get; set; }
+            [JsonProperty("rotas"), System.Text.Json.Serialization.JsonPropertyName("rotas")] public List<RotaDasNotas?>? Rotas { get; set; }
+            [JsonProperty("screenshots"), System.Text.Json.Serialization.JsonPropertyName("screenshots")] public List<ScreenshotDasNotas?>? Screenshots { get; set; }
+        }
+
+        public sealed class EndpointDasNotas
+        {
+            [JsonProperty("metodo"), System.Text.Json.Serialization.JsonPropertyName("metodo")] public string? Metodo { get; set; }
+            [JsonProperty("caminho"), System.Text.Json.Serialization.JsonPropertyName("caminho")] public string? Caminho { get; set; }
+            [JsonProperty("mudanca"), System.Text.Json.Serialization.JsonPropertyName("mudanca")] public string? Mudanca { get; set; }
+            [JsonProperty("resumo"), System.Text.Json.Serialization.JsonPropertyName("resumo")] public string? Resumo { get; set; }
+        }
+
+        public sealed class RotaDasNotas
+        {
+            [JsonProperty("caminho"), System.Text.Json.Serialization.JsonPropertyName("caminho")] public string? Caminho { get; set; }
+            [JsonProperty("mudanca"), System.Text.Json.Serialization.JsonPropertyName("mudanca")] public string? Mudanca { get; set; }
+        }
+
+        public sealed class ScreenshotDasNotas
+        {
+            [JsonProperty("rota"), System.Text.Json.Serialization.JsonPropertyName("rota")] public string? Rota { get; set; }
+            [JsonProperty("url"), System.Text.Json.Serialization.JsonPropertyName("url")] public string? Url { get; set; }
         }
 
         public sealed class AnaliseDoGate
@@ -130,7 +171,7 @@ namespace Esteira.Api.Pipeline
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status422UnprocessableEntity)]
         public async Task<Result<RespostaDoGate>> Resultado(CancellationToken cancellationToken)
         {
-            var corpo = await LerJsonAsync<CorpoDoGate>(TamanhoMaximoDoCorpoDoGate, cancellationToken);
+            var corpo = await LerJsonAsync<CorpoDoResultado>(TamanhoMaximoDoCorpoDoGate, cancellationToken);
             var projetoDoToken = User.FindFirst(PipelineAutenticacao.ClaimProjeto)?.Value;
 
             var resposta = await resultado.ExecutarAsync(projetoDoToken, corpo?.ParaEntrada(), cancellationToken);

@@ -84,7 +84,22 @@ builder.Services.AddExceptionHandler<ErroInesperadoHandler>();
 builder.Services.AddOpenApi();
 // Rota sem grupo entra no `v1` (padrão do ASP.NET); o `pipeline-v2` só aceita o que declara o próprio grupo.
 builder.Services.AddOpenApi(PipelineV2Controller.DocumentoOpenApi, o =>
-    o.ShouldInclude = descricao => descricao.GroupName == PipelineV2Controller.DocumentoOpenApi);
+{
+    o.ShouldInclude = descricao => descricao.GroupName == PipelineV2Controller.DocumentoOpenApi;
+    // O controller lê o corpo à mão (limite de tamanho, JSON ilegível = 422), então o ApiExplorer não o vê: publica o do resultado
+    // (inclui o campo opcional `notas`, E5.4) para o template-ci e o front gerarem os tipos.
+    o.AddOperationTransformer(async (operacao, contexto, ct) =>
+    {
+        if (contexto.Description.RelativePath != "api/pipeline/v2/resultado")
+            return;
+        var schema = await contexto.GetOrCreateSchemaAsync(typeof(PipelineV2Controller.CorpoDoResultado), null, ct);
+        operacao.RequestBody = new Microsoft.OpenApi.OpenApiRequestBody
+        {
+            Required = true,
+            Content = new Dictionary<string, Microsoft.OpenApi.OpenApiMediaType> { ["application/json"] = new() { Schema = schema } }
+        };
+    });
+});
 
 var keycloakAuthority = Configuracao.Obrigatoria(builder.Configuration, "Keycloak:Authority");
 builder.Services.Configure<AutenticacaoSettings>(builder.Configuration.GetSection(AutenticacaoSettings.Secao));
