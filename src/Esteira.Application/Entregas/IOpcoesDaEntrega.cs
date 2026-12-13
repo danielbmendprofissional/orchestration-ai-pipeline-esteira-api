@@ -28,5 +28,8 @@ namespace Esteira.Application.Entregas
 
         // `Features:E4b` (só `true` liga; ausente = desligado): número X.Y.Z na reserva da produção. Só vale com `Features:E4` ligada.
         bool E4bLigada => false;
+
+        // `Features:E5` (só `true` liga; ausente = desligado): Notas de entrega. Só vale com `Features:E4` ligada.
+        bool E5Ligada => false;
     }
 }

@@ -41,6 +41,8 @@ namespace Esteira.Data.Entregas.Write
             b.Property(x => x.RotuladoEm);
             b.Property(x => x.RotuloFalhouEm);
             b.Property(x => x.TentativasDeRotulo).HasDefaultValue(0);
+            // E5: nulo = Notas ainda não geradas.
+            b.Property(x => x.NotasGeradasEm);
             // E4: Superado; nunca volta. SuperadoPorFluxoId sem FK de propósito (o Fluxo que superou pode ser apagado com a Entrega dele).
             b.Property(x => x.SuperadoEm);
             b.Property(x => x.SuperadoPorFluxoId);
@@ -130,6 +132,58 @@ namespace Esteira.Data.Entregas.Write
             b.Property(x => x.Estado).HasConversion(new EnumKebabConverter<EstadoDeploy>());
             b.HasIndex(x => new { x.EtapaFluxoId, x.Destino }).IsUnique();
             b.HasOne<EtapaFluxoEntity>().WithMany().HasForeignKey(x => x.EtapaFluxoId).OnDelete(DeleteBehavior.Cascade);
+        }
+    }
+}
+
+namespace Esteira.Data.Entregas.Write
+{
+    // E5 (spec 08-notas-de-entrega.md, "Dados"). Versao é o token de concorrência (edição × edição, edição × regeneração);
+    // o índice único FluxoId+CodigoFatia é a defesa final contra duas gerações simultâneas.
+    internal sealed class NotaDeEntregaConfiguration : IEntityTypeConfiguration<NotaDeEntregaEntity>
+    {
+        public void Configure(EntityTypeBuilder<NotaDeEntregaEntity> b)
+        {
+            b.ConfigurarBase("NotaDeEntrega");
+            b.Property(x => x.CodigoFatia).IsRequired();
+            b.Property(x => x.Titulo).IsRequired().HasMaxLength(NotaDeEntregaEntity.LimiteDoTitulo);
+            b.Property(x => x.Texto).IsRequired().HasMaxLength(NotaDeEntregaEntity.LimiteDoTexto);
+            b.Property(x => x.Origem).HasConversion(new EnumKebabConverter<OrigemDaNota>());
+            b.Property(x => x.EditadaPorSub).HasMaxLength(200);
+            b.Property(x => x.EditadaPorNome).HasMaxLength(200);
+            b.Property(x => x.Versao).IsConcurrencyToken();
+            b.HasIndex(x => new { x.FluxoId, x.CodigoFatia }).IsUnique();
+            b.HasOne<FluxoEntity>().WithMany().HasForeignKey(x => x.FluxoId).OnDelete(DeleteBehavior.Cascade);
+        }
+    }
+
+    internal sealed class InsumoDasNotasConfiguration : IEntityTypeConfiguration<InsumoDasNotasEntity>
+    {
+        private static readonly System.Text.Json.JsonSerializerOptions Json = new(System.Text.Json.JsonSerializerDefaults.Web);
+
+        private static Microsoft.EntityFrameworkCore.Metadata.Builders.PropertyBuilder<IReadOnlyList<T>> Jsonb<T>(
+            Microsoft.EntityFrameworkCore.Metadata.Builders.PropertyBuilder<IReadOnlyList<T>> p)
+        {
+            var comparer = new Microsoft.EntityFrameworkCore.ChangeTracking.ValueComparer<IReadOnlyList<T>>(
+                (a, c) => a != null && c != null && a.SequenceEqual(c),
+                v => v.Aggregate(0, (h, i) => HashCode.Combine(h, i)),
+                v => v.ToList());
+            return p.HasConversion(
+                    v => System.Text.Json.JsonSerializer.Serialize(v, Json),
+                    v => (IReadOnlyList<T>)(System.Text.Json.JsonSerializer.Deserialize<List<T>>(v, Json) ?? new List<T>()),
+                    comparer)
+                .HasColumnType("jsonb")
+                .IsRequired();
+        }
+
+        public void Configure(EntityTypeBuilder<InsumoDasNotasEntity> b)
+        {
+            b.ConfigurarBase("InsumoDasNotas");
+            Jsonb(b.Property(x => x.Endpoints));
+            Jsonb(b.Property(x => x.Rotas));
+            Jsonb(b.Property(x => x.Screenshots));
+            b.HasIndex(x => x.FluxoId).IsUnique();
+            b.HasOne<FluxoEntity>().WithMany().HasForeignKey(x => x.FluxoId).OnDelete(DeleteBehavior.Cascade);
         }
     }
 }

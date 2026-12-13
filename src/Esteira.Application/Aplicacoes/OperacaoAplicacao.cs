@@ -41,6 +41,8 @@ namespace Esteira.Application.Aplicacoes
         // Publicador ou MOR (E4b): corrigir o tipo da mudança (minor <-> major) antes de confirmar a produção.
         AlterarTipoDaMudanca,
         // Publicador ou MOR (E4b): reaplicar o rótulo de versão (imagem :X.Y.Z e tag git) que falhou.
-        ReaplicarRotulo
+        ReaplicarRotulo,
+        // Membro, Aprovador técnico ou MOR (E5): editar e regenerar as Notas de entrega de um Fluxo.
+        EditarNotas
     }
 }

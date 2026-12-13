@@ -24,6 +24,8 @@ namespace Esteira.Domain.Entregas
         public DateTime? RotuladoEm { get; private set; }
         public DateTime? RotuloFalhouEm { get; private set; }
         public int TentativasDeRotulo { get; private set; }
+        // E5: preenchido quando a primeira geração completa das Notas de entrega termina; nulo = pendente (se a Etapa hml já começou).
+        public DateTime? NotasGeradasEm { get; private set; }
         public IReadOnlyList<FluxoFatiaEntity> Fatias => _fatias;
         // Abertura, QA, HML e PRD (E1b): criadas com o Fluxo.
         public IReadOnlyList<EtapaFluxoEntity> Etapas => _etapas;
@@ -32,6 +34,13 @@ namespace Esteira.Domain.Entregas
         public DateTime? SuperadoEm { get; private set; }
         public long? SuperadoPorFluxoId { get; private set; }
         public bool Superado => SuperadoEm is not null;
+
+        // E5: idempotente (mantém a primeira data).
+        public Result MarcarNotasGeradas(DateTime em)
+        {
+            NotasGeradasEm ??= em;
+            return Result.Sucesso();
+        }
 
         // E4b: grava o número uma vez só (a reserva da produção). Superado nunca reserva: não recebe número.
         public Result AtribuirVersao(VersaoPublicada versao)
