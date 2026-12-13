@@ -8,6 +8,9 @@ namespace Esteira.Application.Entregas.Notas
     {
         public static readonly Erro FluxoSemHml = new("notas.fluxo-sem-hml", "A Etapa hml deste Fluxo ainda não começou.", TipoErro.Conflict);
         public static readonly Erro FluxoSuperado = new("notas.fluxo-superado", "O Fluxo foi Superado; as Notas não aceitam escrita.", TipoErro.Conflict);
+        public static readonly Erro NaoEncontrada = new("notas.nao-encontrada", "Nota não encontrada.", TipoErro.NotFound);
+        public static readonly Erro ConflitoDeEdicao = new(
+            "notas.conflito-de-edicao", "A Nota mudou desde que você a abriu; recarregue e tente de novo.", TipoErro.Conflict);
         public static readonly Erro ConflitoDeGeracao = new("notas.conflito-de-geracao", "Outra gravação no Fluxo aconteceu agora; tente gerar de novo.", TipoErro.Conflict);
         public static readonly Erro LeituraIndisponivel = new(
             "notas.leitura-indisponivel", "Não foi possível ler o mapa e as specs agora. Tente novamente.", TipoErro.Unavailable);
@@ -43,6 +46,14 @@ namespace Esteira.Application.Entregas.Notas
 
     public sealed record GerarNotasCommand(Guid EntregaId, Guid FluxoId) : IRequest<Result>;
 
+    // E5.3: `Texto`/`Versao` anuláveis de propósito: ausência cai em notas.texto-invalido (422) / conflito (409), não em erro de binding.
+    public sealed record EditarNotaCommand(Guid EntregaId, Guid FluxoId, string CodigoFatia, string? Texto, int? Versao) : IRequest<Result>;
+
+    public sealed record RegenerarNotaCommand(Guid EntregaId, Guid FluxoId, string CodigoFatia) : IRequest<Result>;
+
+    // Título e texto como a Esteira os monta (mapa + spec), sem gravar.
+    public sealed record NotaMontada(string Titulo, string Texto);
+
     // Leitura (EsteiraReadContext): Notas do Fluxo na ordem de criação e o insumo do CI, se existir.
     public sealed record NotasLidas(IReadOnlyList<NotaDeEntregaEntity> Notas, InsumoDasNotasEntity? Insumo);
 
@@ -55,5 +66,8 @@ namespace Esteira.Application.Entregas.Notas
     public interface IGeradorDeNotas
     {
         Task<Result> GerarAsync(long aplicacaoId, FluxoEntity fluxo, CancellationToken cancellationToken = default);
+
+        // E5.3: o texto montado de uma Fatia (para Regenerar). GitLab fora/sem workspace -> `notas.leitura-indisponivel`.
+        Task<Result<NotaMontada>> MontarAsync(long aplicacaoId, string codigoFatia, CancellationToken cancellationToken = default);
     }
 }

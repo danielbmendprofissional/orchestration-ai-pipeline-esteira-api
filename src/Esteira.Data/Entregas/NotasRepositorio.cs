@@ -10,6 +10,9 @@ namespace Esteira.Data.Entregas
         public async Task<IReadOnlyList<NotaDeEntregaEntity>> ListarDoFluxoAsync(long fluxoId, CancellationToken cancellationToken = default)
             => await contexto.Set<NotaDeEntregaEntity>().Where(n => n.FluxoId == fluxoId).OrderBy(n => n.Id).ToListAsync(cancellationToken);
 
+        public Task<NotaDeEntregaEntity?> ObterPorCodigoAsync(long fluxoId, string codigoFatia, CancellationToken cancellationToken = default)
+            => contexto.Set<NotaDeEntregaEntity>().FirstOrDefaultAsync(n => n.FluxoId == fluxoId && n.CodigoFatia == codigoFatia.Trim().ToUpperInvariant(), cancellationToken);
+
         public async Task AdicionarAsync(NotaDeEntregaEntity nota, CancellationToken cancellationToken = default)
             => await contexto.Set<NotaDeEntregaEntity>().AddAsync(nota, cancellationToken);
     }

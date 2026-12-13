@@ -31,7 +31,7 @@ namespace Esteira.Application.Entregas.Notas
                 var agora = relogio.GetUtcNow().UtcDateTime;
                 if (faltam.Count > 0)
                 {
-                    var lidas = await MontarAsync(aplicacaoId, fluxo, faltam, agora, cancellationToken);
+                    var lidas = await MontarAsync(aplicacaoId, fluxo.Id, faltam, agora, cancellationToken);
                     if (!lidas.IsSuccess)
                         return Result.Falha([.. lidas.Errors]);
                     novas.AddRange(lidas.Value);
@@ -66,8 +66,26 @@ namespace Esteira.Application.Entregas.Notas
             }
         }
 
+        // E5.3: mesma montagem da geração, sem gravar. Falha de leitura (inclusive exceção do adaptador) vira `notas.leitura-indisponivel`.
+        public async Task<Result<NotaMontada>> MontarAsync(long aplicacaoId, string codigoFatia, CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                var montadas = await MontarAsync(aplicacaoId, 0, [codigoFatia.Trim().ToUpperInvariant()], relogio.GetUtcNow().UtcDateTime, cancellationToken);
+                if (!montadas.IsSuccess)
+                    return Result<NotaMontada>.Falha([.. montadas.Errors]);
+                var nota = montadas.Value[0];
+                return Result<NotaMontada>.Sucesso(new NotaMontada(nota.Titulo, nota.Texto));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log?.LogWarning("Notas: remontagem da Fatia falhou ({Tipo}).", ex.GetType().Name);
+                return Result<NotaMontada>.Falha(NotasErros.LeituraIndisponivel);
+            }
+        }
+
         private async Task<Result<List<NotaDeEntregaEntity>>> MontarAsync(
-            long aplicacaoId, FluxoEntity fluxo, List<string> faltam, DateTime agora, CancellationToken ct)
+            long aplicacaoId, long fluxoId, List<string> faltam, DateTime agora, CancellationToken ct)
         {
             var aplicacao = await aplicacoes.ObterAsync(aplicacaoId, ct);
             if (aplicacao?.WorkspaceGitLabId is not { } workspace)
@@ -94,7 +112,7 @@ namespace Esteira.Application.Entregas.Notas
                     ideia = LeitorDaIdeia.PrimeiroParagrafo(spec.Value);
                 }
 
-                var nota = NotaDeEntregaEntity.Criar(fluxo.Id, codigo, titulo, ideia ?? titulo, agora);
+                var nota = NotaDeEntregaEntity.Criar(fluxoId, codigo, titulo, ideia ?? titulo, agora);
                 if (!nota.IsSuccess)
                     return Result<List<NotaDeEntregaEntity>>.Falha([.. nota.Errors]);
                 criadas.Add(nota.Value);

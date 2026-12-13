@@ -148,6 +148,38 @@ namespace Esteira.Api.Controllers
         public async Task<Result> GerarNotas(Guid entregaId, Guid fluxoId, CancellationToken cancellationToken)
             => await mediator.Send(new GerarNotasCommand(entregaId, fluxoId), cancellationToken);
 
+        // Anuláveis de propósito: ausência cai em 422 notas.texto-invalido / 409 notas.conflito-de-edicao, não em 400 de binding.
+        public sealed record EditarNotaRequest(string? Texto, int? Versao);
+
+        // E5.3: edita o texto da Nota (Origem = editada). Membro, Aprovador técnico ou MOR; 404 igual para sem papel e inexistente; 403 papel
+        // insuficiente; 404 notas.nao-encontrada; 409 notas.fluxo-superado; 409 notas.conflito-de-edicao (versão velha ou corrida); 422 notas.texto-invalido.
+        [HttpPut("{entregaId:guid}/fluxos/{fluxoId:guid}/notas/{codigoFatia}")]
+        [FeatureFlag("E4")]
+        [FeatureFlag("E5")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status422UnprocessableEntity)]
+        public async Task<Result> EditarNota(
+            Guid entregaId, Guid fluxoId, string codigoFatia, [FromBody] EditarNotaRequest? corpo, CancellationToken cancellationToken)
+            => await mediator.Send(new EditarNotaCommand(entregaId, fluxoId, codigoFatia, corpo?.Texto, corpo?.Versao), cancellationToken);
+
+        // E5.3: descarta a edição e volta ao texto montado (relê mapa e spec); Origem = gerada, Versao + 1. Mesmos papéis e conflitos da edição;
+        // 503 notas.leitura-indisponivel com o GitLab fora (a Nota não muda).
+        [HttpPost("{entregaId:guid}/fluxos/{fluxoId:guid}/notas/{codigoFatia}/regenerar")]
+        [FeatureFlag("E4")]
+        [FeatureFlag("E5")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status503ServiceUnavailable)]
+        public async Task<Result> RegenerarNota(Guid entregaId, Guid fluxoId, string codigoFatia, CancellationToken cancellationToken)
+            => await mediator.Send(new RegenerarNotaCommand(entregaId, fluxoId, codigoFatia), cancellationToken);
+
         public sealed record AtalhoRequest(string? OrdenadoPor, string? Motivo, bool AceitarBloqueantes, DateOnly? ValidaAte);
 
         // E3.3: Atalho do Fluxo (Publicador ou MOR). 404 igual para sem papel e inexistente; 403 só com papel sem a ação.

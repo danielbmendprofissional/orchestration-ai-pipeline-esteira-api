@@ -5,6 +5,9 @@ namespace Esteira.Domain.Entregas
     {
         Task<IReadOnlyList<NotaDeEntregaEntity>> ListarDoFluxoAsync(long fluxoId, CancellationToken cancellationToken = default);
 
+        // Com rastreio: o UPDATE leva a Versao lida como token de concorrência.
+        Task<NotaDeEntregaEntity?> ObterPorCodigoAsync(long fluxoId, string codigoFatia, CancellationToken cancellationToken = default);
+
         Task AdicionarAsync(NotaDeEntregaEntity nota, CancellationToken cancellationToken = default);
     }
 }
