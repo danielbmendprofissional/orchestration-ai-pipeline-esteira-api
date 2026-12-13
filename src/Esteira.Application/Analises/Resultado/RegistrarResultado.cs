@@ -34,7 +34,9 @@ namespace Esteira.Application.Analises.Resultado
         IAcessoAplicacaoQuery? acesso = null,
         IPublicadorDeEventos? eventos = null,
         IOpcoesDaEntrega? opcoes = null,
-        ILogger<RegistrarResultadoHandler>? log = null) : IResultadoDaPipeline
+        ILogger<RegistrarResultadoHandler>? log = null,
+        IInsumoDasNotasRepositorio? insumos = null,
+        IOpcoesDaOrquestracao? orquestracao = null) : IResultadoDaPipeline
     {
         private const int Tentativas = 3;
 
@@ -58,6 +60,10 @@ namespace Esteira.Application.Analises.Resultado
             if (!Validar(corpo, out var entregaId, out var fluxoId, out var pipelineId))
                 return CorpoInvalido;
             if (Construir(0, AmbienteDeploy.Qa, corpo, pipelineId, default) is null)
+                return CorpoInvalido;
+            // E5.4: `notas` só vale em qa/hml; com `Features:E5` desligada o campo é aceito e descartado (sem validar, como na E4b).
+            var gravarNotas = corpo.Notas is not null && orquestracao?.E5Ligada == true;
+            if (gravarNotas && (corpo.Env is not ("qa" or "hml") || ConstruirInsumo(0, corpo.Notas!, default) is null))
                 return CorpoInvalido;
 
             var projetoId = await projetosPorCaminho.ObterIdAtivoAsync(projetoDoToken, cancellationToken);
@@ -108,6 +114,8 @@ namespace Esteira.Application.Analises.Resultado
                 var em = relogio.GetUtcNow().UtcDateTime;
                 await analises.SubstituirAsync(fluxo.Id, ambiente, EscopoAnalise.Deploy, pipelineId, Construir(fluxo.Id, ambiente, corpo, pipelineId, em)!, cancellationToken);
                 await analises.RegistrarDecisaoAsync(fluxo.Id, ambiente, MomentoDoGate.Resultado, avaliacao, pipelineId, em, cancellationToken);
+                if (gravarNotas && insumos is not null)
+                    await GravarInsumoAsync(fluxo.Id, corpo.Notas!, em, cancellationToken);
                 bloqueou = bloquear && etapa.Bloquear(avaliacao.Motivo!, em).IsSuccess;
                 try
                 {
@@ -116,13 +124,15 @@ namespace Esteira.Application.Analises.Resultado
                 }
                 catch (ViolacaoDeUnicidadeException)
                 {
-                    // Reenvio simultâneo do mesmo job: o outro gravou primeiro. Regrava do zero (substituição).
+                    // Reenvio simultâneo do mesmo job (ou outro resultado criou o insumo antes): regrava do zero (substituição, última vence).
                     analises.DescartarPendentes();
+                    insumos?.DescartarPendentes();
                 }
                 catch (ConcorrenciaOtimistaException)
                 {
                     // O webhook (ou o esteira-abrir) gravou a Etapa antes: relê o vencedor e reaplica o bloqueio.
                     analises.DescartarPendentes();
+                    insumos?.DescartarPendentes();
                     await entregas.RecarregarAsync(etapa, cancellationToken);
                 }
             }
@@ -210,6 +220,32 @@ namespace Esteira.Application.Analises.Resultado
                 lista.Add(analise.Value);
             }
             return lista;
+        }
+
+        // Monta o insumo (validação na Domain). Nulo = inválido; elemento nulo no JSON também.
+        private static InsumoDasNotasEntity? ConstruirInsumo(long fluxoId, GateNotasCorpo n, DateTime em)
+        {
+            var (endpoints, rotas, screenshots) = Listas(n);
+            var r = InsumoDasNotasEntity.Criar(fluxoId, endpoints, rotas, screenshots, em);
+            return r.IsSuccess ? r.Value : null;
+        }
+
+        private static (List<EndpointMudado>, List<RotaMudada>, List<ScreenshotDaRota>) Listas(GateNotasCorpo n) => (
+            (n.Endpoints ?? []).Select(e => e is null ? null! : new EndpointMudado(e.Metodo!, e.Caminho!, e.Mudanca!, e.Resumo)).ToList(),
+            (n.Rotas ?? []).Select(r => r is null ? null! : new RotaMudada(r.Caminho!, r.Mudanca!)).ToList(),
+            (n.Screenshots ?? []).Select(s => s is null ? null! : new ScreenshotDaRota(s.Rota!, s.Url!)).ToList());
+
+        // Substitui o insumo do Fluxo (última gravação vence); sem insumo, cria. O corpo já foi validado antes de qualquer escrita.
+        private async Task GravarInsumoAsync(long fluxoId, GateNotasCorpo notas, DateTime em, CancellationToken ct)
+        {
+            var atual = await insumos!.ObterAsync(fluxoId, ct);
+            if (atual is null)
+            {
+                await insumos.AdicionarAsync(ConstruirInsumo(fluxoId, notas, em)!, ct);
+                return;
+            }
+            var (endpoints, rotas, screenshots) = Listas(notas);
+            atual.Substituir(endpoints, rotas, screenshots, em);
         }
 
         // Depois do commit. Falha do tempo real nunca derruba o resultado (o front recarrega ao reconectar).

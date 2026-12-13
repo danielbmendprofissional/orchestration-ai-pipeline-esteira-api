@@ -21,6 +21,8 @@ namespace Esteira.IoC
 
         public bool E4bLigada => E4Ligada && bool.TryParse(configuracao["Features:E4b"], out var ligado) && ligado;
 
+        public bool E5Ligada => E4Ligada && bool.TryParse(configuracao["Features:E5"], out var ligado) && ligado;
+
         private int Positivo(string chave, int padrao) => int.TryParse(configuracao[chave], out var valor) && valor > 0 ? valor : padrao;
     }
 }
