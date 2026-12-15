@@ -23,6 +23,7 @@ namespace Esteira.Integration.Tests.Entregas
     // E7.4 (critérios 14, 16 e 20) na borda HTTP, com PostgreSQL real: POST /api/v1/aplicacoes/{id}/fatias/{codigo}/flag/desligar|reaplicar, papéis,
     // Features:E7 e o que gravam (flag, Fatia, Ação AplicarFlags); e a autoaprovação da Liberação (quem abriu o Fluxo).
     [Trait("Fatia", "E7")]
+    [Collection("LeitorDeFlags")] // E7.6: o leitor de divergência e as Ações ler-flags são globais (banco e filas divididos); estes testes não rodam em paralelo entre si
     public sealed class FlagHttpE7Tests : IClassFixture<ApiDeTeste>
     {
         private const string Motivo = "O usuario reportou erro no pagamento";

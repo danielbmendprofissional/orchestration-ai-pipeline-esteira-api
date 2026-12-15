@@ -37,7 +37,21 @@ namespace Esteira.Data.Entregas
 
             var orquestracao = await LerOrquestracaoAsync(entrega, ids, cancellationToken);
 
-            return new EntregaParaLeitura(entrega, aplicacao.PublicId, aplicacao.Nome, pessoa ?? string.Empty, projetos, orquestracao);
+            var liberacao = await LerLiberacaoAsync(entrega, ids, cancellationToken);
+
+            return new EntregaParaLeitura(entrega, aplicacao.PublicId, aplicacao.Nome, pessoa ?? string.Empty, projetos, orquestracao, liberacao);
+        }
+
+        // E7.6: a Liberação da Entrega, os flags de produção dos Projetos dos Fluxos e as divergências abertas deles.
+        private async Task<LiberacaoDaLeitura> LerLiberacaoAsync(EntregaEntity entrega, List<long> projetoIds, CancellationToken ct)
+        {
+            var fatias = await contexto.Set<LiberacaoDaFatiaEntity>().Where(l => l.EntregaId == entrega.Id).OrderBy(l => l.CodigoFatia).ToListAsync(ct);
+            var flags = await contexto.Set<FlagDoAmbienteEntity>()
+                .Where(f => projetoIds.Contains(f.ProjetoId) && f.Ambiente == AmbienteDeploy.Producao).OrderBy(f => f.CodigoFatia).ToListAsync(ct);
+            var divergentes = (await contexto.Set<DivergenciaDeFlagEntity>()
+                .Where(d => projetoIds.Contains(d.ProjetoId) && d.Ambiente == AmbienteDeploy.Producao && d.ResolvidaEm == null)
+                .Select(d => new { d.ProjetoId, d.CodigoFatia }).ToListAsync(ct)).Select(d => (d.ProjetoId, d.CodigoFatia)).ToList();
+            return new LiberacaoDaLeitura(fatias, flags, divergentes);
         }
 
         // E4.5: fila (com a posição FIFO por Projeto×Ambiente), ocupação, Deploys por Etapa e os PublicIds dos Fluxos citados.

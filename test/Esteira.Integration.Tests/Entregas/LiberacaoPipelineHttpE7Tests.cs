@@ -25,6 +25,7 @@ namespace Esteira.Integration.Tests.Entregas
     // E7.3 (critérios 11, 12 e 13), PostgreSQL real: a Liberação decidida, o webhook da pipeline `liberacao` (failed e depois success) e a
     // Reexecução pela rota. O webhook entra pelo ITratadorDeWebhookGitLab do contêiner (o mesmo que a rota /api/webhooks/gitlab chama).
     [Trait("Fatia", "E7")]
+    [Collection("LeitorDeFlags")] // E7.6: o leitor de divergência e as Ações ler-flags são globais (banco e filas divididos); estes testes não rodam em paralelo entre si
     public sealed class LiberacaoPipelineHttpE7Tests : IClassFixture<ApiDeTeste>
     {
         private readonly InfraestruturaFixture _infra;

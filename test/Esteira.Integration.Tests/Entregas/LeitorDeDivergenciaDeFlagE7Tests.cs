@@ -23,6 +23,7 @@ namespace Esteira.Integration.Tests.Entregas
     // E7.5 (critérios 18 e 19), PostgreSQL e RabbitMQ reais: o leitor pede a Ação `ler-flags`, o consumer cria a pipeline `flag` (GitLab falso),
     // o leitor baixa o flags-real.json (falso), abre a divergência, resolve quando volta a bater e, sem artefato, só marca a leitura incompleta.
     [Trait("Fatia", "E7")]
+    [Collection("LeitorDeFlags")] // E7.6: a conclusão das leituras varre todas as Ações ler-flags do banco; não roda em paralelo com LiberacaoCorridasE7Tests
     public sealed class LeitorDeDivergenciaDeFlagE7Tests : IClassFixture<ApiDeTeste>
     {
         private readonly InfraestruturaFixture _infra;

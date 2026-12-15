@@ -23,6 +23,7 @@ namespace Esteira.Integration.Tests.Entregas
     // E7.2 (critérios 4 a 6 e 17) na borda HTTP, com PostgreSQL real: POST /api/v1/entregas/{id}/liberacao, papéis, flag Features:E7 e o que a
     // decisão grava (flag do ambiente, Liberação da Fatia, Nota travada, Ação Liberar, decisão na Entrega).
     [Trait("Fatia", "E7")]
+    [Collection("LeitorDeFlags")] // E7.6: o leitor de divergência e as Ações ler-flags são globais (banco e filas divididos); estes testes não rodam em paralelo entre si
     public sealed class LiberacaoHttpE7Tests : IClassFixture<ApiDeTeste>
     {
         private readonly InfraestruturaFixture _infra;
