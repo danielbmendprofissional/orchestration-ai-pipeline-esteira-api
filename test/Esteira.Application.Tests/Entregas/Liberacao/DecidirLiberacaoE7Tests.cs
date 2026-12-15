@@ -204,6 +204,60 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
             (existente.Ligado, existente.Estado).Should().Be((true, EstadoDoFlag.Aplicando));
         }
 
+private async Task TornarDaEsteira(long projetoId)
+        {
+            var projeto = (await _projetos.ProjetosDaAplicacaoAsync(AppId, Ct)).Single(p => p.Id == projetoId);
+            typeof(ProjetoEntity).GetProperty(nameof(ProjetoEntity.Caminho))!.SetValue(projeto, "g/esteira-frontend");
+            projeto.DaPropriaEsteira.Should().BeTrue();
+        }
+
+        [Fact, DisplayName("23: Projeto da própria Esteira (ESTEIRA_FALLBACK) na Entrega: nenhuma Ação, flag nem dependência é gravada para ele; o outro Projeto segue")]
+        public async Task ProjetoFallbackNaoGravaAcaoDeFlag()
+        {
+            await TornarDaEsteira(Front);
+            Publicar();
+            SemearNota(30, "B2");
+            SemearNota(31, "B2");
+
+            var r = await Decidir("B2");
+
+            r.IsSuccess.Should().BeTrue();
+            var acao = _acoesAdicionadas.Should().ContainSingle().Subject;
+            (acao.ProjetoId, acao.DependeDeAcaoId).Should().Be((Api, (long?)null));
+            _flagsAdicionados.Should().ContainSingle().Which.ProjetoId.Should().Be(Api);
+            _lib["B2"].Estado.Should().Be(EstadoLiberacao.Liberando);
+        }
+
+        [Fact, DisplayName("23: Fatia que só passa pelo Projeto da própria Esteira não grava Ação e fica liberada na hora")]
+        public async Task FatiaSoDoFallbackFicaLiberada()
+        {
+            await TornarDaEsteira(Front);
+            Publicar();
+            Semear("B5", semFlag: false);
+
+            var r = await Decidir("B5");
+
+            r.IsSuccess.Should().BeTrue();
+            _acoesAdicionadas.Should().BeEmpty();
+            _flagsAdicionados.Should().BeEmpty();
+            _lib["B5"].Estado.Should().Be(EstadoLiberacao.Liberada);
+            _entrega.Situacao.Should().Be(SituacaoEntrega.Encerrada);
+        }
+
+        [Fact, DisplayName("23: a trava de dependência ignora o Projeto da própria Esteira de que o outro depende")]
+        public async Task TravaIgnoraFallback()
+        {
+            await TornarDaEsteira(Api);
+            Publicar();
+            SemearNota(31, "B2");
+
+            var r = await Decidir("B2");
+
+            r.IsSuccess.Should().BeTrue();
+            var acao = _acoesAdicionadas.Should().ContainSingle().Subject;
+            (acao.ProjetoId, acao.DependeDeAcaoId).Should().Be((Front, (long?)null));
+        }
+
         [Fact, DisplayName("4: a decisão é auditada na categoria Liberação com a lista e o autor")]
         public async Task Audita()
         {

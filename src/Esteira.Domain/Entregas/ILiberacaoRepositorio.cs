@@ -17,6 +17,12 @@ namespace Esteira.Domain.Entregas
 
         Task AdicionarFlagAsync(FlagDoAmbienteEntity flag, CancellationToken cancellationToken = default);
 
+        // A Entrega (como ObterEntregaAsync) a que o Fluxo pertence; nula se o Fluxo não existe. Webhook da pipeline de liberacao.
+        Task<EntregaEntity?> ObterEntregaDoFluxoAsync(long fluxoId, CancellationToken cancellationToken = default);
+
+        // Com rastreio: todas as Liberações de Fatia da Entrega (base do cálculo do estado da Entrega).
+        Task<IReadOnlyList<LiberacaoDaFatiaEntity>> ListarDaEntregaAsync(long entregaId, CancellationToken cancellationToken = default);
+
         // O que o banco guarda como flag de produção do Projeto (sem rastreio).
         Task<IReadOnlyList<FlagDeProducao>> ListarFlagsDeProducaoAsync(long projetoId, CancellationToken cancellationToken = default);
     }

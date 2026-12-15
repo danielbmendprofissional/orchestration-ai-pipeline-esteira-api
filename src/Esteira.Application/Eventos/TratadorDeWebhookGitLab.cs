@@ -46,7 +46,8 @@ namespace Esteira.Application.Eventos
         IDeployRepositorio? deploys = null,
         IConsultasDaOrquestracao? consultas = null,
         IOcupacaoAmbienteRepositorio? ocupacoes = null,
-        IOpcoesDaOrquestracao? opcoesDaOrquestracao = null) : ITratadorDeWebhookGitLab
+        IOpcoesDaOrquestracao? opcoesDaOrquestracao = null,
+        Esteira.Application.Entregas.Liberacao.IControleDeFlags? controleDeFlags = null) : ITratadorDeWebhookGitLab
     {
         public const string EventoPipeline = "Pipeline Hook";
         public const string EventoMergeRequest = "Merge Request Hook";
@@ -104,6 +105,10 @@ namespace Esteira.Application.Eventos
                 projeto.AplicacaoPublicId, projeto.ProjetoPublicId, pipelineId, status,
                 Texto(atributos, "ref") ?? string.Empty, Texto(atributos, "sha") ?? string.Empty), ct);
 
+            // E7.3: pipeline da Ação `liberar` (id guardado nela): conclui a Ação e o flag/Fatia; nunca toca Etapa, ocupação nem Deploy.
+            if (await AplicarNaLiberacaoAsync(projeto, pipelineId, status, ct))
+                return Result.Sucesso();
+
             // E4b.5: pipeline do `rotulo` (id guardado na Ação `rotular`): só grava o resultado no Fluxo; nunca toca Etapa, ocupação nem Entrega.
             if (await AplicarNoRotuloAsync(projeto, pipelineId, status, Texto(atributos, "finished_at"), ct))
                 return Result.Sucesso();
@@ -115,6 +120,62 @@ namespace Esteira.Application.Eventos
                 await AplicarNaEtapaAsync(projeto, pipelineId, status, Texto(atributos, "finished_at"), ct);
 
             return Result.Sucesso();
+        }
+
+        private const string CodigoLiberacaoFalhou = "liberacao.pipeline-falhou";
+
+        // E7.3 (critérios 11 e 12): devolve true quando a pipeline é de uma Ação `liberar` (tratada aqui, com ou sem gravação). O fim da pipeline muda o
+        // flag, a Fatia e a Entrega (IControleDeFlags) e confirma/falha a Ação na MESMA gravação; reentrega (Ação já fora de executando) não repete.
+        // Perder a corrida para outro webhook descarta tudo e responde sem erro. Nada aqui devolve erro ao webhook.
+        private async Task<bool> AplicarNaLiberacaoAsync(ProjetoDoWebhook projeto, long pipelineId, string status, CancellationToken ct)
+        {
+            if (opcoesDaOrquestracao?.E7Ligada != true || controleDeFlags is null || entregas is null || unitOfWork is null)
+                return false;
+
+            var sucesso = string.Equals(status, "success", StringComparison.OrdinalIgnoreCase);
+            var falha = string.Equals(status, "failed", StringComparison.OrdinalIgnoreCase) || string.Equals(status, "canceled", StringComparison.OrdinalIgnoreCase);
+            try
+            {
+                var acao = await acoes.ObterPorPipelineAsync(projeto.ProjetoId, pipelineId, TipoAcaoBot.Liberar, ct);
+                if (acao?.FluxoId is not { } fluxoId)
+                    return false;
+                if ((!sucesso && !falha) || acao.Estado != EstadoAcaoBot.Executando)
+                    return true;
+
+                var fim = await controleDeFlags.AoFimDaPipelineAsync(acao, sucesso, ct);
+                if (!fim.IsSuccess)
+                {
+                    log.LogWarning("Pipeline {Pipeline}: o fim da liberação foi recusado ({Codigo}); nada gravado.", pipelineId, fim.Errors.FirstOrDefault()?.Code);
+                    unitOfWork.DescartarRastreamento();
+                    return true;
+                }
+
+                var concluida = sucesso
+                    ? await conclusao.ConfirmarAsync(acao, ct, OrigemAuditoria.Pipeline)
+                    : await conclusao.FalharAsync(acao, CodigoLiberacaoFalhou, ct, OrigemAuditoria.Pipeline);
+                if (concluida.Situacao is not (SituacaoDaExecucao.Concluida or SituacaoDaExecucao.Falhou) || (sucesso && concluida.Situacao != SituacaoDaExecucao.Concluida))
+                {
+                    unitOfWork.DescartarRastreamento();
+                    return true;
+                }
+
+                var achado = await entregas.ObterFluxoParaDisparoAsync(fluxoId, ct);
+                if (achado is not null)
+                    await eventos.PublicarAsync(new EntregaAtualizada(projeto.AplicacaoPublicId, achado.EntregaPublicId, achado.Fluxo.PublicId,
+                        EnumKebab.Texto(EtapaDoFluxo.Prd), EnumKebab.Texto(achado.Fluxo.Etapa(EtapaDoFluxo.Prd).Estado)), ct);
+            }
+            catch (Exception ex) when (ex is ConcorrenciaOtimistaException or ViolacaoDeUnicidadeException)
+            {
+                log.LogInformation("Pipeline {Pipeline}: outra gravação concluiu a liberação antes; o vencedor prevalece.", pipelineId);
+                unitOfWork.DescartarRastreamento();
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogWarning(ex, "Pipeline {Pipeline}: falha ao concluir a liberação; webhook segue sem erro.", pipelineId);
+                unitOfWork.DescartarRastreamento();
+            }
+
+            return true;
         }
 
         // E4b.5: devolve true quando a pipeline é de uma Ação `rotular` (tratada aqui, com ou sem gravação). Nada devolve erro ao webhook.

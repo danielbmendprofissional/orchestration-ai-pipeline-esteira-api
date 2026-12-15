@@ -52,6 +52,8 @@ namespace Esteira.Integration.Tests.Aplicacoes
             public Task<Result> CriarTagAsync(string grupoCaminho, long projetoId, string nome, string sha, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
             public Task<Result> ApagarTagAsync(string grupoCaminho, long projetoId, string nome, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            public Task<Result<IReadOnlyList<JobGitLabDto>>> ListarJobsDaPipelineAsync(string grupoCaminho, long projetoId, long pipelineId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            public Task<Result<string>> ObterArtefatoDoJobAsync(string grupoCaminho, long projetoId, long jobId, string caminho, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
             public Dictionary<long, ProjetoDoGrupoGitLabDto> Projetos { get; } = [];
 

@@ -35,6 +35,16 @@ namespace Esteira.Data.Entregas
                 .AsSplitQuery()
                 .FirstOrDefaultAsync(e => e.Id == entregaId, cancellationToken);
 
+        public Task<EntregaEntity?> ObterEntregaDoFluxoAsync(long fluxoId, CancellationToken cancellationToken = default)
+            => contexto.Set<EntregaEntity>()
+                .Include(e => e.Fluxos).ThenInclude(f => f.Fatias)
+                .Include(e => e.Fluxos).ThenInclude(f => f.Etapas)
+                .AsSplitQuery()
+                .FirstOrDefaultAsync(e => e.Fluxos.Any(f => f.Id == fluxoId), cancellationToken);
+
+        public async Task<IReadOnlyList<LiberacaoDaFatiaEntity>> ListarDaEntregaAsync(long entregaId, CancellationToken cancellationToken = default)
+            => await contexto.Set<LiberacaoDaFatiaEntity>().Where(l => l.EntregaId == entregaId).OrderBy(l => l.CodigoFatia).ToListAsync(cancellationToken);
+
         public async Task<IReadOnlyList<FlagDeProducao>> ListarFlagsDeProducaoAsync(long projetoId, CancellationToken cancellationToken = default)
             => await contexto.Set<FlagDoAmbienteEntity>().AsNoTracking()
                 .Where(f => f.ProjetoId == projetoId && f.Ambiente == AmbienteDeploy.Producao)

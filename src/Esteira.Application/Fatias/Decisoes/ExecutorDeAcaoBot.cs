@@ -127,6 +127,7 @@ namespace Esteira.Application.Fatias.Decisoes
                 TipoAcaoBot.ComentarAtalho => await ExecutarComentarAtalhoAsync(acao, cancellationToken),
                 TipoAcaoBot.CancelarPipeline => await ExecutarCancelarPipelineAsync(acao, cancellationToken),
                 TipoAcaoBot.Rotular => await ExecutarRotularAsync(acao, cancellationToken),
+                TipoAcaoBot.Liberar => await ExecutarLiberarAsync(acao, cancellationToken),
                 _ => ResultadoDaExecucao.NaoImplementada
             };
         }
@@ -361,6 +362,58 @@ namespace Esteira.Application.Fatias.Decisoes
             }
 
             return await conclusao.ConfirmarAsync(acao, ct);
+        }
+
+        // liberar (E7.3, critério 9): dispara a pipeline `liberacao` do Projeto sobre a tag `fluxo/<id>` (que o qa já criou), com ARTEFATO_SHA = SHA do Fluxo.
+        // Diferente do `promover`, a Ação NÃO confirma ao criar a pipeline: segue `executando` com o PipelineId e quem a conclui é o fim da pipeline
+        // (webhook, ControleDeFlags.AoFimDaPipelineAsync). Só então a Ação do Projeto dependente (DependeDeAcaoId) é pedida. Reentrega com PipelineId
+        // não cria outra. Falha definitiva (sem SHA, token) falha a Ação; transitória é retry do consumer.
+        private async Task<ResultadoDaExecucao> ExecutarLiberarAsync(AcaoBotEntity acao, CancellationToken ct)
+        {
+            var doGitLab = await contexto.ResolverAsync(acao, ct);
+            if (doGitLab is null)
+                return await conclusao.FalharAsync(acao, CodigoProjetoNaoEncontrado, ct);
+
+            if (acao.PipelineId is not null)
+                return ResultadoDaExecucao.AguardandoPipeline;
+
+            var alvo = acao.FluxoId is { } fluxoId && entregas is not null
+                ? await entregas.ObterFluxoParaDisparoAsync(fluxoId, ct)
+                : null;
+            if (alvo?.Fluxo.Sha is not { } sha)
+                return await conclusao.FalharAsync(acao, CodigoFluxoSemSha, ct);
+
+            var token = await gitlab.CriarTriggerTokenAsync(
+                doGitLab.Grupo, doGitLab.ProjetoGitLabId, $"{DescricaoDoToken}{acao.ChaveIdempotencia}", ct);
+            if (!token.IsSuccess)
+                return EhTransitorio(token.Errors[0])
+                    ? ResultadoDaExecucao.Transitoria(token.Errors[0].Code)
+                    : await conclusao.FalharAsync(acao, CodigoSemTriggerToken, ct);
+
+            try
+            {
+                var variaveis = new Dictionary<string, string>
+                {
+                    ["PIPELINE_PROCESS"] = "liberacao",
+                    ["PIPELINE_ENV"] = "production",
+                    ["ENTREGA_ID"] = alvo.EntregaPublicId.ToString(),
+                    ["FLUXO_ID"] = alvo.Fluxo.PublicId.ToString(),
+                    ["ARTEFATO_SHA"] = sha,
+                };
+                var pipeline = await gitlab.CriarPipelinePorTriggerAsync(
+                    doGitLab.Grupo, doGitLab.ProjetoGitLabId, token.Value.Token, $"fluxo/{alvo.Fluxo.PublicId}", variaveis, ct);
+                if (!pipeline.IsSuccess)
+                    return await TratarErroAsync(acao, pipeline.Errors[0], ct);
+
+                acao.RegistrarPipeline(pipeline.Value);
+                await uow.SaveChangesAsync();
+            }
+            finally
+            {
+                await ApagarTriggerTokenAsync(doGitLab, token.Value.Id, acao);
+            }
+
+            return ResultadoDaExecucao.AguardandoPipeline;
         }
 
         private static bool EhPromocao(FluxoEntity fluxo, AmbienteDeploy ambiente) => ambiente switch

@@ -59,6 +59,9 @@ namespace Esteira.AcL.GitLab
         private static readonly Erro TagJaExiste = new(
             "gitlab.tag-ja-existe", "A tag já existe no GitLab apontando para outro SHA.", TipoErro.Conflict);
 
+        private static readonly Erro ArtefatoAusente = new(
+            "gitlab.artefato-ausente", "O job não tem esse artefato (expirou, foi apagado ou não foi gerado).", TipoErro.NotFound);
+
         private static readonly Erro MergeRecusado = new(
             "gitlab.merge-recusado", "O GitLab recusou o merge (conflito ou regra do projeto).", TipoErro.Conflict);
 
@@ -490,6 +493,30 @@ namespace Esteira.AcL.GitLab
             return string.Equals(lido.Value, sha, StringComparison.OrdinalIgnoreCase) ? Result.Sucesso() : Result.Falha(TagJaExiste);
         }
 
+        public Task<Result<IReadOnlyList<JobGitLabDto>>> ListarJobsDaPipelineAsync(
+            string grupoCaminho, long projetoId, long pipelineId, CancellationToken cancellationToken = default)
+            => ListarPaginadoAsync(grupoCaminho,
+                pagina => $"api/v4/projects/{projetoId}/pipelines/{pipelineId}/jobs?per_page={PorPagina}&page={pagina}",
+                item => new JobGitLabDto(item.GetProperty("id").GetInt64(), item.GetProperty("name").GetString()!, item.GetProperty("status").GetString()!),
+                cancellationToken, ErroDeEscritaDoProjeto);
+
+        public async Task<Result<string>> ObterArtefatoDoJobAsync(
+            string grupoCaminho, long projetoId, long jobId, string caminho, CancellationToken cancellationToken = default)
+        {
+            var resposta = await ExecutarAsync(
+                grupoCaminho, HttpMethod.Get, $"api/v4/projects/{projetoId}/jobs/{jobId}/artifacts/{Uri.EscapeDataString(caminho)}", null, cancellationToken);
+            if (resposta.Erro is not null)
+                return Result<string>.Falha(resposta.Erro);
+
+            using var mensagem = resposta.Mensagem!;
+            if (mensagem.StatusCode == HttpStatusCode.NotFound)
+                return Result<string>.Falha(ArtefatoAusente);
+            if (!mensagem.IsSuccessStatusCode)
+                return Result<string>.Falha(ErroDeEscritaDoProjeto(mensagem.StatusCode));
+
+            return Result<string>.Sucesso(await mensagem.Content.ReadAsStringAsync(cancellationToken));
+        }
+
         public async Task<Result> ApagarTagAsync(
             string grupoCaminho, long projetoId, string nome, CancellationToken cancellationToken = default)
         {
@@ -650,7 +677,8 @@ namespace Esteira.AcL.GitLab
             => texto is not null && texto.Length > maximo ? texto[..maximo] : texto;
 
         private async Task<Result<IReadOnlyList<T>>> ListarPaginadoAsync<T>(
-            string grupoCaminho, Func<int, string> url, Func<JsonElement, T> mapear, CancellationToken cancellationToken)
+            string grupoCaminho, Func<int, string> url, Func<JsonElement, T> mapear, CancellationToken cancellationToken,
+            Func<HttpStatusCode, Erro>? erroDe = null)
         {
             var itens = new List<T>();
             var pagina = 1;
@@ -663,7 +691,7 @@ namespace Esteira.AcL.GitLab
 
                 using var mensagem = resposta.Mensagem!;
                 if (!mensagem.IsSuccessStatusCode)
-                    return Result<IReadOnlyList<T>>.Falha(ErroDe(mensagem.StatusCode));
+                    return Result<IReadOnlyList<T>>.Falha((erroDe ?? ErroDe)(mensagem.StatusCode));
 
                 try
                 {

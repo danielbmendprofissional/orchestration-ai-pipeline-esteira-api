@@ -12,6 +12,9 @@ namespace Esteira.Application.Entregas.Liberacao
     {
         public static readonly Erro CorpoInvalido = new("liberacao.corpo-invalido", "Informe a lista de Fatias a liberar (pode ser vazia).", TipoErro.Failure);
 
+        public static readonly Erro ReexecucaoInvalida = new(
+            "liberacao.reexecucao-invalida", "Só se reexecuta a Liberação de uma Fatia com falha ao liberar nesta Entrega.", TipoErro.Conflict);
+
         public static readonly Erro Conflito = new(
             "liberacao.conflito", "Outra decisão aconteceu agora sobre esta Entrega ou estes flags; recarregue e tente de novo.", TipoErro.Conflict);
 
@@ -63,18 +66,23 @@ namespace Esteira.Application.Entregas.Liberacao
             var alvos = codigos
                 .SelectMany(c => vivos.Where(f => f.Fatias.Any(x => x.CodigoFatia == c && x.ComFlag)).Select(f => (Fluxo: f, Alvo: new AlvoDeFlag(c, f.ProjetoId))))
                 .ToList();
+            var projetosDaAplicacao = await projetos.ProjetosDaAplicacaoAsync(contexto.AplicacaoId, cancellationToken);
+            // ADR-0025: o Projeto da própria Esteira (ESTEIRA_FALLBACK) fica fora do controle de flag: sem linha de flag, sem Ação, sem trava.
+            var daEsteira = projetosDaAplicacao.Where(p => p.DaPropriaEsteira).Select(p => p.Id).ToHashSet();
             var arestas = (await projetos.DependenciasDaAplicacaoAsync(contexto.AplicacaoId, cancellationToken))
+                .Where(d => !daEsteira.Contains(d.ProjetoId) && !daEsteira.Contains(d.DependeDeProjetoId))
                 .Select(d => (d.ProjetoId, d.DependeDeProjetoId)).ToList();
-            var nomes = (await projetos.ProjetosDaAplicacaoAsync(contexto.AplicacaoId, cancellationToken)).ToDictionary(p => p.Id, p => p.Nome);
+            var nomes = projetosDaAplicacao.ToDictionary(p => p.Id, p => p.Nome);
+            var controlados = alvos.Where(a => !daEsteira.Contains(a.Alvo.ProjetoId)).ToList();
 
             var flagsDasDependencias = new List<FlagDoAmbienteEntity>();
-            foreach (var (_, alvo) in alvos)
+            foreach (var (_, alvo) in controlados)
                 foreach (var dep in arestas.Where(a => a.ProjetoId == alvo.ProjetoId).Select(a => a.DependeDeProjetoId))
                     if (await liberacoes.ObterFlagAsync(dep, alvo.CodigoFatia, cancellationToken) is { } linha)
                         flagsDasDependencias.Add(linha);
 
             var trava = TravaDeDependenciaDeFlag.Validar(
-                [.. alvos.Select(a => a.Alvo)], arestas, flagsDasDependencias, id => nomes.GetValueOrDefault(id, id.ToString()));
+                [.. controlados.Select(a => a.Alvo)], arestas, flagsDasDependencias, id => nomes.GetValueOrDefault(id, id.ToString()));
             if (!trava.IsSuccess)
                 return trava;
 
@@ -92,6 +100,12 @@ namespace Esteira.Application.Entregas.Liberacao
 
             foreach (var (fluxo, alvo) in alvos)
             {
+                var nota = await notas.ObterPorCodigoAsync(fluxo.Id, alvo.CodigoFatia, cancellationToken);
+                nota?.Travar(agora);
+            }
+
+            foreach (var (_, alvo) in controlados)
+            {
                 var flag = await liberacoes.ObterFlagAsync(alvo.ProjetoId, alvo.CodigoFatia, cancellationToken);
                 if (flag is null)
                     await liberacoes.AdicionarFlagAsync(FlagDoAmbienteEntity.Criar(alvo.ProjetoId, alvo.CodigoFatia, true, contexto.Sub, agora), cancellationToken);
@@ -101,12 +115,18 @@ namespace Esteira.Application.Entregas.Liberacao
                     if (!ligou.IsSuccess)
                         return ligou;
                 }
-
-                var nota = await notas.ObterPorCodigoAsync(fluxo.Id, alvo.CodigoFatia, cancellationToken);
-                nota?.Travar(agora);
             }
 
-            var pedidas = await PedirAcoesAsync(contexto, alvos, arestas, agora, cancellationToken);
+            // Fatia que só passa pelo Projeto da própria Esteira não tem pipeline a esperar: fica liberada na decisão.
+            foreach (var (codigo, liberacao) in liberacaoDe)
+                if (!controlados.Any(a => a.Alvo.CodigoFatia == codigo))
+                {
+                    var liberada = liberacao.MarcarLiberada(agora);
+                    if (!liberada.IsSuccess)
+                        return liberada;
+                }
+
+            var pedidas = await PedirAcoesAsync(contexto, controlados, arestas, agora, cancellationToken);
             if (!pedidas.IsSuccess)
                 return pedidas;
 
@@ -122,7 +142,7 @@ namespace Esteira.Application.Entregas.Liberacao
 
         // Uma Ação Liberar por Projeto com Fatia selecionada, em níveis pela dependência entre Projetos: a do dependente guarda a Ação de que
         // depende (a mais profunda) e só a(s) sem dependência vão à fila agora; o consumer pede a seguinte quando a anterior confirma.
-        private async Task<Result> PedirAcoesAsync(
+        internal async Task<Result> PedirAcoesAsync(
             ContextoDaLiberacao contexto, List<(FluxoEntity Fluxo, AlvoDeFlag Alvo)> alvos, List<(long ProjetoId, long DependeDeProjetoId)> arestas,
             DateTime agora, CancellationToken ct)
         {
@@ -141,8 +161,14 @@ namespace Esteira.Application.Entregas.Liberacao
                         .Select(a => criadas[a.DependeDeProjetoId]).OrderByDescending(a => nivel[a.ProjetoId]).ThenBy(a => a.ProjetoId).FirstOrDefault();
                     var lista = string.Join(',', itens.Select(i => i.Alvo.CodigoFatia).OrderBy(c => c, StringComparer.Ordinal));
 
+                    // Chave <app>:<fluxo>:liberar:producao:<tentativa>: a Reexecução pega a primeira tentativa livre (a decisão cai sempre na 0).
+                    var tentativa = 0;
+                    while (await acoes!.ObterPorChaveAsync(
+                        AcaoBotEntity.MontarChaveDeFluxo(contexto.AplicacaoId, itens[0].Fluxo.Id, TipoAcaoBot.Liberar, AmbienteDeploy.Producao, tentativa), ct) is not null)
+                        tentativa++;
+
                     var acao = AcaoBotEntity.CriarDeFluxo(
-                        contexto.AplicacaoId, projetoId, itens[0].Fluxo.Id, TipoAcaoBot.Liberar, AmbienteDeploy.Producao, 0,
+                        contexto.AplicacaoId, projetoId, itens[0].Fluxo.Id, TipoAcaoBot.Liberar, AmbienteDeploy.Producao, tentativa,
                         contexto.PessoaId, agora, lista, dependeDeAcaoId: dependencia?.Id);
                     if (!acao.IsSuccess)
                         return Result.Falha([.. acao.Errors]);

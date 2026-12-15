@@ -214,5 +214,19 @@ namespace Esteira.Api.Controllers
             var resultado = await mediator.Send(new LiberarFatiasCommand(entregaId, corpo?.Fatias), cancellationToken);
             return resultado.IsSuccess ? Accepted(resultado.Value) : new ObjectResult(resultado);
         }
+
+        // E7.3 (Features:E7): reexecuta a Liberação da Fatia em falha-ao-liberar (nova Ação Liberar, tentativa +1). Mesmo papel da decisão.
+        [HttpPost("{entregaId:guid}/fatias/{codigoFatia}/liberacao/reexecutar")]
+        [FeatureFlag("E7")]
+        [ProducesResponseType<LiberacaoDecididaDto>(StatusCodes.Status202Accepted)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        public async Task<IActionResult> ReexecutarLiberacao(Guid entregaId, string codigoFatia, CancellationToken cancellationToken)
+        {
+            var resultado = await mediator.Send(new ReexecutarLiberacaoCommand(entregaId, codigoFatia), cancellationToken);
+            return resultado.IsSuccess ? Accepted(resultado.Value) : new ObjectResult(resultado);
+        }
     }
 }

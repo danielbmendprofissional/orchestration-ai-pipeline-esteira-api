@@ -43,6 +43,41 @@ namespace Esteira.Domain.Entregas
             return Result.Sucesso();
         }
 
+        // O flag foi aplicado (ou nunca precisou de pipeline): liberando -> liberada. Repetir é idempotente (reentrega do webhook).
+        public Result MarcarLiberada(DateTime em)
+        {
+            if (Estado == EstadoLiberacao.Liberada)
+                return Result.Sucesso();
+            if (Estado != EstadoLiberacao.Liberando)
+                return Result.Falha(new Erro("liberacao.transicao-invalida", $"A Liberação da Fatia {CodigoFatia} não pode ir de {Estado} para liberada.", TipoErro.Conflict));
+
+            Estado = EstadoLiberacao.Liberada;
+            LiberadaEm = em;
+            return Result.Sucesso();
+        }
+
+        // A pipeline falhou: liberando -> falha-ao-liberar. O banco guarda a intenção; nada se desfaz sozinho. Repetir é idempotente.
+        public Result MarcarFalhaAoLiberar()
+        {
+            if (Estado == EstadoLiberacao.FalhaAoLiberar)
+                return Result.Sucesso();
+            if (Estado != EstadoLiberacao.Liberando)
+                return Result.Falha(new Erro("liberacao.transicao-invalida", $"A Liberação da Fatia {CodigoFatia} não pode ir de {Estado} para falha-ao-liberar.", TipoErro.Conflict));
+
+            Estado = EstadoLiberacao.FalhaAoLiberar;
+            return Result.Sucesso();
+        }
+
+        // Reexecutar: falha-ao-liberar -> liberando (nova Ação Liberar).
+        public Result Reexecutar()
+        {
+            if (Estado != EstadoLiberacao.FalhaAoLiberar)
+                return Result.Falha(new Erro("liberacao.reexecucao-invalida", $"A Fatia {CodigoFatia} não está com falha ao liberar; só se reexecuta a que falhou.", TipoErro.Conflict));
+
+            Estado = EstadoLiberacao.Liberando;
+            return Result.Sucesso();
+        }
+
         public static LiberacaoDaFatiaEntity Criar(long aplicacaoId, long entregaId, string codigoFatia, bool semFlag, DateTime em)
         {
             Guard.AgainstNullOrWhiteSpace(codigoFatia, nameof(codigoFatia));

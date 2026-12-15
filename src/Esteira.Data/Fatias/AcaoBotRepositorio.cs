@@ -33,6 +33,17 @@ namespace Esteira.Data.Fatias
             => contexto.Set<AcaoBotEntity>().OrderBy(a => a.Id).FirstOrDefaultAsync(a => a.Tipo == TipoAcaoBot.Rotular
                 && a.ProjetoId == projetoId && a.PipelineId == pipelineId, cancellationToken);
 
+        public Task<AcaoBotEntity?> ObterEmExecucaoDoFluxoAsync(long fluxoId, TipoAcaoBot tipo, CancellationToken cancellationToken = default)
+            => contexto.Set<AcaoBotEntity>().OrderByDescending(a => a.Id).FirstOrDefaultAsync(
+                a => a.FluxoId == fluxoId && a.Tipo == tipo && a.Estado == EstadoAcaoBot.Executando, cancellationToken);
+
+        public Task<AcaoBotEntity?> ObterPorPipelineAsync(long projetoId, long pipelineId, TipoAcaoBot tipo, CancellationToken cancellationToken = default)
+            => contexto.Set<AcaoBotEntity>().OrderBy(a => a.Id).FirstOrDefaultAsync(
+                a => a.Tipo == tipo && a.ProjetoId == projetoId && a.PipelineId == pipelineId, cancellationToken);
+
+        public async Task<IReadOnlyList<AcaoBotEntity>> ListarDependentesAsync(long acaoId, CancellationToken cancellationToken = default)
+            => await contexto.Set<AcaoBotEntity>().Where(a => a.DependeDeAcaoId == acaoId).OrderBy(a => a.Id).ToListAsync(cancellationToken);
+
         // hashtextextended do Postgres: hash estável de 64 bits, sem depender de GetHashCode do .NET.
         public async Task TravarFatiaAsync(long aplicacaoId, string fatiaCodigo, CancellationToken cancellationToken = default)
         {

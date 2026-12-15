@@ -1,5 +1,6 @@
 using Esteira.Domain.Common.Resultados;
 using Esteira.Domain.Entregas;
+using Esteira.Domain.Fatias;
 
 namespace Esteira.Application.Entregas.Liberacao
 {
@@ -17,5 +18,15 @@ namespace Esteira.Application.Entregas.Liberacao
         // E7.2: a decisão da Liberação (uma vez por Entrega publicada). `fatias` pode ser vazia (concluir sem liberar nada). Dentro da
         // transação de quem chama, que confirma. Falha = nada a gravar (quem chama desfaz).
         Task<Result> DecidirLiberacaoAsync(EntregaEntity entrega, IReadOnlyList<string> fatias, ContextoDaLiberacao contexto, CancellationToken cancellationToken = default);
+
+        // E7.3: o fim da pipeline `liberacao` da Ação (webhook, T1). success: flags aplicados, Fatias liberadas quando todos os Projetos aplicaram,
+        // Ação do Projeto dependente pedida ao consumer e Entrega encerrada quando nenhuma selecionada resta liberando. failed/canceled: flags
+        // falhou (Ligado segue true), Fatias falha-ao-liberar, Ações dependentes canceladas; nada é restaurado. Só muda as entidades (e publica as
+        // Ações no outbox): quem chama confirma/falha a Ação e grava tudo num SaveChanges. Idempotente. Ação que não é Liberar: no-op (E7.4).
+        Task<Result> AoFimDaPipelineAsync(AcaoBotEntity acao, bool sucesso, CancellationToken cancellationToken = default);
+
+        // E7.3: Reexecutar a Liberação da Fatia em falha-ao-liberar: nova Ação Liberar (tentativa +1) por Projeto que ainda não aplicou, a Fatia
+        // volta a liberando. Dentro da transação de quem chama. Fatia em outro estado: 409 liberacao.reexecucao-invalida.
+        Task<Result> ReexecutarLiberacaoAsync(EntregaEntity entrega, string codigoFatia, ContextoDaLiberacao contexto, CancellationToken cancellationToken = default);
     }
 }

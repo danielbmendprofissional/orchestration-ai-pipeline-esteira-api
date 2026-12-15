@@ -33,6 +33,7 @@ namespace Esteira.Integration.Tests.Entregas
         public LiberacaoHttpE7Tests(ApiDeTeste api, InfraestruturaFixture infra)
         {
             _infra = infra;
+            GitLabDaLiberacaoFalso.Configurar(_gitlab);
             _ligada = Com(api, "true");
             _desligada = Com(api, "");
         }

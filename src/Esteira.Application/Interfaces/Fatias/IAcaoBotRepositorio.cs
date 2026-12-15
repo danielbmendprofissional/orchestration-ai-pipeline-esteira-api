@@ -28,6 +28,15 @@ namespace Esteira.Application.Interfaces.Fatias
         // E4b.5: a Ação `rotular` (qualquer estado) que guardou esta pipeline, só entre as do Projeto. Webhook do `rotulo`.
         Task<AcaoBotEntity?> ObterRotularPorPipelineAsync(long projetoId, long pipelineId, CancellationToken cancellationToken = default);
 
+        // E7: a Ação do Fluxo do tipo dado em `executando` (a que o esteira-abrir de liberacao/flag exige), nula se não há.
+        Task<AcaoBotEntity?> ObterEmExecucaoDoFluxoAsync(long fluxoId, TipoAcaoBot tipo, CancellationToken cancellationToken = default);
+
+        // E7: a Ação do tipo dado (qualquer estado) que guardou esta pipeline, só entre as do Projeto. Webhook da pipeline de liberacao/flag.
+        Task<AcaoBotEntity?> ObterPorPipelineAsync(long projetoId, long pipelineId, TipoAcaoBot tipo, CancellationToken cancellationToken = default);
+
+        // E7: as Ações que dependem desta (DependeDeAcaoId), com tracking: a do Projeto dependente da Liberação.
+        Task<IReadOnlyList<AcaoBotEntity>> ListarDependentesAsync(long acaoId, CancellationToken cancellationToken = default);
+
         Task AdicionarAsync(AcaoBotEntity acao, CancellationToken cancellationToken = default);
     }
 }
