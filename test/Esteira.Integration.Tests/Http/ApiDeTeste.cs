@@ -36,6 +36,9 @@ namespace Esteira.Integration.Tests.Http
             {
                 // Keycloak falso: o teste programa a troca de code (ProvedorOidcFalso).
                 services.SemReconciliacaoDeFundo();
+                // GitLab falso padrão: o consumer das Ações do bot roda em todo host e a fila é dividida; o GitLab real (sem token) falharia a Ação de outro teste.
+                services.RemoveAll<Esteira.Application.Interfaces.Integracoes.IGitLab>();
+                services.AddSingleton(Entregas.GitLabDaLiberacaoFalso.Novo());
                 services.RemoveAll<IProvedorOidc>();
                 services.AddSingleton<ProvedorOidcFalso>();
                 services.AddSingleton<IProvedorOidc>(sp => sp.GetRequiredService<ProvedorOidcFalso>());

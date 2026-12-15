@@ -108,7 +108,7 @@ namespace Esteira.Integration.Tests.Entregas
                 s.ConfigureDbContext<EsteiraContext>(o => o.AddInterceptors(_barreira));
                 s.AddScoped<UsuarioDeTeste>();
                 s.AddScoped<IUsuarioAtual>(sp => sp.GetRequiredService<UsuarioDeTeste>());
-                s.AddSingleton(Substitute.For<IGitLab>());
+                s.AddSingleton(GitLabDaLiberacaoFalso.Novo());
                 s.AddSingleton(Substitute.For<IDescarteDoPainel>());
                 s.AddSingleton(Substitute.For<IPublicadorDeEventos>());
                 s.AddScoped<IOpcoesDaEntrega, OpcoesLigadas>();

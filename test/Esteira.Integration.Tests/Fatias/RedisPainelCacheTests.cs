@@ -1,3 +1,4 @@
+using Esteira.Integration.Tests.Entregas;
 using AwesomeAssertions;
 using Esteira.Application.Fatias;
 using Esteira.Application.Interfaces.Integracoes;
@@ -79,7 +80,7 @@ namespace Esteira.Integration.Tests.Fatias
         public async Task Duas_instancias_do_servico_fazem_uma_leitura_so_no_gitlab()
         {
             var liberar = new TaskCompletionSource();
-            var gitlab = Substitute.For<IGitLab>();
+            var gitlab = GitLabDaLiberacaoFalso.Novo();
             gitlab.ObterArquivoAsync("valuto", 10, "specs/README.md", "main", Arg.Any<CancellationToken>())
                 .Returns(async _ => { await liberar.Task; return Result<string?>.Sucesso("# Specs\n"); });
             gitlab.ObterArquivoAsync("valuto", 10, Arg.Is<string>(c => c != "specs/README.md"), "main", Arg.Any<CancellationToken>())

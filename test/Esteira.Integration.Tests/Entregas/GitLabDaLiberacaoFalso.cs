@@ -11,12 +11,16 @@ namespace Esteira.Integration.Tests.Entregas
     {
         private static long _proximaPipeline = 9_600_000;
 
+        public static long ProximaPipeline() => Interlocked.Increment(ref _proximaPipeline);
+
+        public static IGitLab Novo() => Configurar(Substitute.For<IGitLab>());
+
         public static IGitLab Configurar(IGitLab gitlab)
         {
             gitlab.CriarTriggerTokenAsync(default!, default, default!, default).ReturnsForAnyArgs(_ => Result<TriggerTokenGitLabDto>.Sucesso(new TriggerTokenGitLabDto(1, "trg")));
             gitlab.ApagarTriggerTokenAsync(default!, default, default, default).ReturnsForAnyArgs(_ => Result.Sucesso());
             gitlab.CriarPipelinePorTriggerAsync(default!, default, default!, default!, default!, default)
-                .ReturnsForAnyArgs(_ => Result<long>.Sucesso(Interlocked.Increment(ref _proximaPipeline)));
+                .ReturnsForAnyArgs(_ => Result<long>.Sucesso(ProximaPipeline()));
             return gitlab;
         }
     }

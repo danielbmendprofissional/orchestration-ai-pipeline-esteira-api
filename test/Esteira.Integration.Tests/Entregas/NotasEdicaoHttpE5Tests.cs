@@ -32,7 +32,7 @@ namespace Esteira.Integration.Tests.Entregas
         private const string TextoSecreto = "Texto secreto do editor";
 
         private readonly InfraestruturaFixture _infra;
-        private readonly IGitLab _gitlab = Substitute.For<IGitLab>();
+        private readonly IGitLab _gitlab = GitLabDaLiberacaoFalso.Novo();
         private readonly BarreiraDeLeitura _barreira = new();
         private readonly WebApplicationFactory<Program> _ligada;
         private readonly WebApplicationFactory<Program> _desligada;

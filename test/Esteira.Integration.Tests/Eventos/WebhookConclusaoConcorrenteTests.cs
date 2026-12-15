@@ -1,3 +1,4 @@
+using Esteira.Integration.Tests.Entregas;
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using AwesomeAssertions;
@@ -54,7 +55,7 @@ namespace Esteira.Integration.Tests.Eventos
 
         private IHost NovoHost()
         {
-            var gitlab = Substitute.For<IGitLab>();
+            var gitlab = GitLabDaLiberacaoFalso.Novo();
             // Só as pipelines deste teste respondem; as de outros testes que dividem o banco ficam intocadas (erro transitório).
             gitlab.ObterPipelineAsync(Arg.Any<string>(), Arg.Any<long>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
                 .Returns(c => _minhas.ContainsKey(c.ArgAt<long>(2))

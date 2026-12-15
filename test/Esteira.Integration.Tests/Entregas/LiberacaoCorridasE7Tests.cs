@@ -95,7 +95,7 @@ namespace Esteira.Integration.Tests.Entregas
 
         private readonly InfraestruturaFixture _infra;
         private readonly BarreiraDeGravacao _barreira = new();
-        private readonly IGitLab _gitlab = Substitute.For<IGitLab>();
+        private readonly IGitLab _gitlab = GitLabDaLiberacaoFalso.Novo();
         private readonly ConcurrentDictionary<long, string> _artefatos = new();
         private IHost _host = default!;
 

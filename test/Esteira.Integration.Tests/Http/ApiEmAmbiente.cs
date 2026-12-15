@@ -26,7 +26,7 @@ namespace Esteira.Integration.Tests.Http
                 builder.UseSetting(chave, valor);
 
             builder.ConfigureTestServices(services =>
-                services.SemReconciliacaoDeFundo().AddControllers()
+                services.SemReconciliacaoDeFundo().AddSingleton(Entregas.GitLabDaLiberacaoFalso.Novo()).AddControllers()
                     .AddApplicationPart(typeof(EncaminhamentoDeTesteController).Assembly)
                     .AddNewtonsoftJson());
         }

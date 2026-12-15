@@ -1,3 +1,4 @@
+using Esteira.Integration.Tests.Entregas;
 using System.ComponentModel;
 using System.Net;
 using System.Text;
@@ -36,13 +37,13 @@ namespace Esteira.Integration.Tests.Aplicacoes
 
             public Task<Result<MergeRequestDaAcaoGitLabDto>> MergearMergeRequestAsync( string grupoCaminho, long projetoId, long mrIid, string sha, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-            public Task<Result<TriggerTokenGitLabDto>> CriarTriggerTokenAsync( string grupoCaminho, long projetoId, string descricao, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            public Task<Result<TriggerTokenGitLabDto>> CriarTriggerTokenAsync( string grupoCaminho, long projetoId, string descricao, CancellationToken cancellationToken = default) => Task.FromResult(Result<TriggerTokenGitLabDto>.Sucesso(new TriggerTokenGitLabDto(1, "trg")));
 
             public Task<Result<IReadOnlyList<TriggerTokenListadoGitLabDto>>> ListarTriggerTokensAsync( string grupoCaminho, long projetoId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-            public Task<Result> ApagarTriggerTokenAsync( string grupoCaminho, long projetoId, long triggerTokenId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            public Task<Result> ApagarTriggerTokenAsync( string grupoCaminho, long projetoId, long triggerTokenId, CancellationToken cancellationToken = default) => Task.FromResult(Result.Sucesso());
 
-            public Task<Result<long>> CriarPipelinePorTriggerAsync( string grupoCaminho, long projetoId, string triggerToken, string referencia, IReadOnlyDictionary<string, string> variaveis, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            public Task<Result<long>> CriarPipelinePorTriggerAsync( string grupoCaminho, long projetoId, string triggerToken, string referencia, IReadOnlyDictionary<string, string> variaveis, CancellationToken cancellationToken = default) => Task.FromResult(Result<long>.Sucesso(GitLabDaLiberacaoFalso.ProximaPipeline()));
 
             public Task<Result<PipelineGitLabDto>> ObterPipelineAsync( string grupoCaminho, long projetoId, long pipelineId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 

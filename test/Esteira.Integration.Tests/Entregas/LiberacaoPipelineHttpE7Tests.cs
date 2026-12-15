@@ -29,7 +29,7 @@ namespace Esteira.Integration.Tests.Entregas
     public sealed class LiberacaoPipelineHttpE7Tests : IClassFixture<ApiDeTeste>
     {
         private readonly InfraestruturaFixture _infra;
-        private readonly IGitLab _gitlab = Substitute.For<IGitLab>();
+        private readonly IGitLab _gitlab = GitLabDaLiberacaoFalso.Novo();
         private readonly WebApplicationFactory<Program> _api;
 
         public LiberacaoPipelineHttpE7Tests(ApiDeTeste api, InfraestruturaFixture infra)
