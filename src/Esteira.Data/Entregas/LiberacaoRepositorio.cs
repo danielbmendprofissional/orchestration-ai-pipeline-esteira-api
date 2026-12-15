@@ -1,0 +1,35 @@
+using Esteira.Data.Common.Persistence;
+using Esteira.Domain.Aplicacoes;
+using Esteira.Domain.Entregas;
+using Microsoft.EntityFrameworkCore;
+
+namespace Esteira.Data.Entregas
+{
+    // E7: escrita da Liberação da Fatia (EsteiraContext). A unicidade AplicacaoId+CodigoFatia é o índice único; a violação sobe no
+    // SaveChanges do UnitOfWork (nunca aqui, que não grava).
+    public sealed class LiberacaoRepositorio(EsteiraContext contexto) : ILiberacaoRepositorio
+    {
+        public Task<LiberacaoDaFatiaEntity?> ObterAsync(long aplicacaoId, string codigoFatia, CancellationToken cancellationToken = default)
+        {
+            var codigo = codigoFatia.Trim().ToUpperInvariant();
+            return contexto.Set<LiberacaoDaFatiaEntity>().FirstOrDefaultAsync(l => l.AplicacaoId == aplicacaoId && l.CodigoFatia == codigo, cancellationToken);
+        }
+
+        public async Task AdicionarAsync(LiberacaoDaFatiaEntity liberacao, CancellationToken cancellationToken = default)
+            => await contexto.Set<LiberacaoDaFatiaEntity>().AddAsync(liberacao, cancellationToken);
+
+        public Task<EntregaEntity?> ObterEntregaAsync(long entregaId, CancellationToken cancellationToken = default)
+            => contexto.Set<EntregaEntity>()
+                .Include(e => e.Fluxos).ThenInclude(f => f.Fatias)
+                .Include(e => e.Fluxos).ThenInclude(f => f.Etapas)
+                .AsSplitQuery()
+                .FirstOrDefaultAsync(e => e.Id == entregaId, cancellationToken);
+
+        public async Task<IReadOnlyList<FlagDeProducao>> ListarFlagsDeProducaoAsync(long projetoId, CancellationToken cancellationToken = default)
+            => await contexto.Set<FlagDoAmbienteEntity>().AsNoTracking()
+                .Where(f => f.ProjetoId == projetoId && f.Ambiente == AmbienteDeploy.Producao)
+                .OrderBy(f => f.CodigoFatia)
+                .Select(f => new FlagDeProducao(f.CodigoFatia, f.Ligado))
+                .ToListAsync(cancellationToken);
+    }
+}

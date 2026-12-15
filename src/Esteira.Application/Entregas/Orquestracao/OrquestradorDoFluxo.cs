@@ -19,7 +19,8 @@ namespace Esteira.Application.Entregas.Orquestracao
     public sealed class OrquestradorDoFluxo(
         IOpcoesDaOrquestracao opcoes, IOcupacaoAmbienteRepositorio ocupacoes, IFilaAmbienteRepositorio fila, IAcaoBotRepositorio acoes,
         IEntregaRepositorio entregas, IProjetoRepositorio projetos, IUnitOfWork uow, IAuditoria auditoria, IPublishEndpoint publicador,
-        TimeProvider relogio, IConsultasDaOrquestracao? consultas = null) : IOrquestradorDoFluxo
+        TimeProvider relogio, IConsultasDaOrquestracao? consultas = null,
+        Esteira.Application.Entregas.Liberacao.IControleDeFlags? controleDeFlags = null) : IOrquestradorDoFluxo
     {
         public bool Ativo => opcoes.E4Ligada;
 
@@ -60,7 +61,22 @@ namespace Esteira.Application.Entregas.Orquestracao
         public async Task<Result> AoConcluirProducaoAsync(ContextoDaOrquestracao contexto, long fluxoId, CancellationToken cancellationToken = default, bool exigirPedido = false)
         {
             var semPedido = exigirPedido ? Result.Falha(OrquestracaoErros.RotuloReaplicacaoInvalida) : Result.Sucesso();
-            if (!Ativo || !opcoes.E4bLigada)
+            if (!Ativo)
+                return semPedido;
+
+            // E7: a prd concluiu; cria a Liberação da Fatia quando este era o último Fluxo dela. Mesma transação de quem concluiu.
+            if (opcoes.E7Ligada && controleDeFlags is not null)
+            {
+                var publicado = (await entregas.ObterFluxoParaDisparoAsync(fluxoId, cancellationToken))?.Fluxo;
+                if (publicado is not null && !await DaPropriaEsteiraAsync(publicado.ProjetoId, cancellationToken))
+                {
+                    var criada = await controleDeFlags.AoPublicarFatiaAsync(publicado, cancellationToken);
+                    if (!criada.IsSuccess)
+                        return criada;
+                }
+            }
+
+            if (!opcoes.E4bLigada)
                 return semPedido;
 
             var alvo = await entregas.ObterFluxoParaDisparoAsync(fluxoId, cancellationToken);

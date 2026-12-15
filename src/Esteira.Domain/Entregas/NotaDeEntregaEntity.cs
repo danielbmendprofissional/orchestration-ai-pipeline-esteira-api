@@ -26,6 +26,15 @@ namespace Esteira.Domain.Entregas
         public string? EditadaPorSub { get; private set; }
         public string? EditadaPorNome { get; private set; }
         public int Versao { get; private set; }
+        // E7: preenchido quando a Fatia é selecionada para liberar; nunca volta.
+        public DateTime? TravadaEm { get; private set; }
+
+        // Idempotente (mantém a primeira data).
+        public Result Travar(DateTime em)
+        {
+            TravadaEm ??= em;
+            return Result.Sucesso();
+        }
 
         public static Result<NotaDeEntregaEntity> Criar(long fluxoId, string codigoFatia, string titulo, string texto, DateTime geradaEm)
         {

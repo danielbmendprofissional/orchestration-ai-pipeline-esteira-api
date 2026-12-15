@@ -7,7 +7,7 @@ namespace Esteira.Domain.Fatias
 {
     // Persistidos como texto em kebab-case (abrir-review, aprovar, reprovar / pedida, executando...).
     // E4: DispararFluxo, Promover, Reexecutar e CancelarPipeline são Ações do Fluxo (sem Fatia nem MR); ComentarAtalho posta na MR da Fatia.
-    public enum TipoAcaoBot { AbrirReview, Aprovar, Reprovar, Reabrir, DispararFluxo, Promover, Reexecutar, CancelarPipeline, ComentarAtalho, Rotular }
+    public enum TipoAcaoBot { AbrirReview, Aprovar, Reprovar, Reabrir, DispararFluxo, Promover, Reexecutar, CancelarPipeline, ComentarAtalho, Rotular, Liberar, AplicarFlags, LerFlags }
 
     public enum EstadoAcaoBot { Pedida, Executando, Confirmada, Falhou, Cancelada }
 
@@ -43,7 +43,8 @@ namespace Esteira.Domain.Fatias
         public AmbienteDeploy? Ambiente { get; private set; }
 
         private static bool EhDeFluxo(TipoAcaoBot tipo)
-            => tipo is TipoAcaoBot.DispararFluxo or TipoAcaoBot.Promover or TipoAcaoBot.Reexecutar or TipoAcaoBot.CancelarPipeline or TipoAcaoBot.Rotular;
+            => tipo is TipoAcaoBot.DispararFluxo or TipoAcaoBot.Promover or TipoAcaoBot.Reexecutar or TipoAcaoBot.CancelarPipeline or TipoAcaoBot.Rotular
+                or TipoAcaoBot.Liberar or TipoAcaoBot.AplicarFlags or TipoAcaoBot.LerFlags;
 
         // <aplicação>:<fluxo>:<tipo>:<ambiente>:<tentativa>[:p<pipeline>] (o cancelamento da pipeline órfã leva a pipeline para não colidir com outro cancelar-pipeline do ambiente).
         public static string MontarChaveDeFluxo(long aplicacaoId, long fluxoId, TipoAcaoBot tipo, AmbienteDeploy ambiente, int tentativa, long? pipelineId = null)
@@ -186,6 +187,9 @@ namespace Esteira.Domain.Fatias
             TipoAcaoBot.CancelarPipeline => "cancelar-pipeline",
             TipoAcaoBot.ComentarAtalho => "comentar-atalho",
             TipoAcaoBot.Rotular => "rotular",
+            TipoAcaoBot.Liberar => "liberar",
+            TipoAcaoBot.AplicarFlags => "aplicar-flags",
+            TipoAcaoBot.LerFlags => "ler-flags",
             _ => throw new ArgumentOutOfRangeException(nameof(tipo))
         };
 

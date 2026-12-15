@@ -1,0 +1,18 @@
+namespace Esteira.Domain.Entregas
+{
+    // E7: escrita da Liberação da Fatia e leitura do estado dos flags (EsteiraContext). A unicidade AplicacaoId+CodigoFatia é o índice
+    // único do banco; a violação sobe no SaveChanges do UnitOfWork.
+    public interface ILiberacaoRepositorio
+    {
+        // Com rastreio. Código em maiúsculo.
+        Task<LiberacaoDaFatiaEntity?> ObterAsync(long aplicacaoId, string codigoFatia, CancellationToken cancellationToken = default);
+
+        Task AdicionarAsync(LiberacaoDaFatiaEntity liberacao, CancellationToken cancellationToken = default);
+
+        // A Entrega com todos os Fluxos, Fatias e Etapas (tracking).
+        Task<EntregaEntity?> ObterEntregaAsync(long entregaId, CancellationToken cancellationToken = default);
+
+        // O que o banco guarda como flag de produção do Projeto (sem rastreio).
+        Task<IReadOnlyList<FlagDeProducao>> ListarFlagsDeProducaoAsync(long projetoId, CancellationToken cancellationToken = default);
+    }
+}

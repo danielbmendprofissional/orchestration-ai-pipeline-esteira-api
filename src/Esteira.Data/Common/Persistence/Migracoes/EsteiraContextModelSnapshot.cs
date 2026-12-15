@@ -669,6 +669,63 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                     b.ToTable("Deploy", "esteira");
                 });
 
+            modelBuilder.Entity("Esteira.Domain.Entregas.DivergenciaDeFlagEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Ambiente")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("CodigoFatia")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("DetectadaEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Esperado")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<long>("ProjetoId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("PublicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Real")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("ResolvidaEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PublicId")
+                        .IsUnique();
+
+                    b.HasIndex("ProjetoId", "Ambiente", "CodigoFatia")
+                        .IsUnique()
+                        .HasFilter("\"ResolvidaEm\" IS NULL");
+
+                    b.ToTable("DivergenciaDeFlag", "esteira", t =>
+                        {
+                            t.HasCheckConstraint("CK_DivergenciaDeFlag_SoProducao", "\"Ambiente\" = 'producao'");
+                        });
+                });
+
             modelBuilder.Entity("Esteira.Domain.Entregas.EntregaEntity", b =>
                 {
                     b.Property<long>("Id")
@@ -685,6 +742,13 @@ namespace Esteira.Data.Common.Persistence.Migracoes
 
                     b.Property<long>("AplicacaoId")
                         .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("LiberacaoDecididaEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("LiberacaoDecididaPorSub")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<Guid>("PublicId")
                         .HasColumnType("uuid");
@@ -838,6 +902,62 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                         });
                 });
 
+            modelBuilder.Entity("Esteira.Domain.Entregas.FlagDoAmbienteEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Ambiente")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime>("AtualizadoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("AtualizadoPorSub")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("CodigoFatia")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<bool>("Ligado")
+                        .HasColumnType("boolean");
+
+                    b.Property<long>("ProjetoId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("PublicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PublicId")
+                        .IsUnique();
+
+                    b.HasIndex("ProjetoId", "Ambiente", "CodigoFatia")
+                        .IsUnique();
+
+                    b.ToTable("FlagDoAmbiente", "esteira", t =>
+                        {
+                            t.HasCheckConstraint("CK_FlagDoAmbiente_SoProducao", "\"Ambiente\" = 'producao'");
+                        });
+                });
+
             modelBuilder.Entity("Esteira.Domain.Entregas.FluxoEntity", b =>
                 {
                     b.Property<long>("Id")
@@ -984,6 +1104,76 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                     b.ToTable("InsumoDasNotas", "esteira");
                 });
 
+            modelBuilder.Entity("Esteira.Domain.Entregas.LiberacaoDaFatiaEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("AplicacaoId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("Autoaprovacao")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("CodigoFatia")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("DecididaEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DecididaPorNome")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("DecididaPorSub")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<long>("EntregaId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("LiberadaEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("MotivoAutoaprovacao")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<Guid>("PublicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("SemFlag")
+                        .HasColumnType("boolean");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EntregaId");
+
+                    b.HasIndex("PublicId")
+                        .IsUnique();
+
+                    b.HasIndex("AplicacaoId", "CodigoFatia")
+                        .IsUnique();
+
+                    b.ToTable("LiberacaoDaFatia", "esteira");
+                });
+
             modelBuilder.Entity("Esteira.Domain.Entregas.NotaDeEntregaEntity", b =>
                 {
                     b.Property<long>("Id")
@@ -1029,6 +1219,9 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime?>("TravadaEm")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("Versao")
                         .IsConcurrencyToken()
@@ -1614,6 +1807,15 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Esteira.Domain.Entregas.DivergenciaDeFlagEntity", b =>
+                {
+                    b.HasOne("Esteira.Domain.Aplicacoes.ProjetoEntity", null)
+                        .WithMany()
+                        .HasForeignKey("ProjetoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Esteira.Domain.Entregas.EntregaEntity", b =>
                 {
                     b.HasOne("Esteira.Domain.Aplicacoes.PessoaEntity", null)
@@ -1653,6 +1855,15 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Esteira.Domain.Entregas.FlagDoAmbienteEntity", b =>
+                {
+                    b.HasOne("Esteira.Domain.Aplicacoes.ProjetoEntity", null)
+                        .WithMany()
+                        .HasForeignKey("ProjetoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Esteira.Domain.Entregas.FluxoEntity", b =>
                 {
                     b.HasOne("Esteira.Domain.Entregas.EntregaEntity", null)
@@ -1683,6 +1894,21 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                         .WithMany()
                         .HasForeignKey("FluxoId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Esteira.Domain.Entregas.LiberacaoDaFatiaEntity", b =>
+                {
+                    b.HasOne("Esteira.Domain.Aplicacoes.AplicacaoEntity", null)
+                        .WithMany()
+                        .HasForeignKey("AplicacaoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Esteira.Domain.Entregas.EntregaEntity", null)
+                        .WithMany()
+                        .HasForeignKey("EntregaId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

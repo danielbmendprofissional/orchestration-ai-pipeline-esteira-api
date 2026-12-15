@@ -14,6 +14,9 @@ namespace Esteira.Data.Entregas.Write
         {
             b.ConfigurarBase("Entrega");
             b.Property(x => x.Situacao).HasConversion(new EnumKebabConverter<SituacaoEntrega>());
+            // E7: Liberação decidida uma vez por Entrega publicada.
+            b.Property(x => x.LiberacaoDecididaEm);
+            b.Property(x => x.LiberacaoDecididaPorSub).HasMaxLength(200);
             // E4: xmin como token de concorrência da Entrega (ADR-0009): quem supera Fluxos dela a toca (IEntregaRepositorio.Tocar) e a
             // segunda transação conflita. Coluna de sistema: sem DDL.
             b.Property<uint>("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
@@ -152,6 +155,8 @@ namespace Esteira.Data.Entregas.Write
             b.Property(x => x.EditadaPorSub).HasMaxLength(200);
             b.Property(x => x.EditadaPorNome).HasMaxLength(200);
             b.Property(x => x.Versao).IsConcurrencyToken();
+            // E7: nulo = Nota ainda editável.
+            b.Property(x => x.TravadaEm);
             b.HasIndex(x => new { x.FluxoId, x.CodigoFatia }).IsUnique();
             b.HasOne<FluxoEntity>().WithMany().HasForeignKey(x => x.FluxoId).OnDelete(DeleteBehavior.Cascade);
         }
@@ -184,6 +189,64 @@ namespace Esteira.Data.Entregas.Write
             Jsonb(b.Property(x => x.Screenshots));
             b.HasIndex(x => x.FluxoId).IsUnique();
             b.HasOne<FluxoEntity>().WithMany().HasForeignKey(x => x.FluxoId).OnDelete(DeleteBehavior.Cascade);
+        }
+    }
+}
+
+namespace Esteira.Data.Entregas.Write
+{
+    // E7 (spec 09-liberacao-e-flags.md, "Dados"). O estado do flag de produção mora no banco; xmin é o token de concorrência
+    // (dois comandos sobre o mesmo flag aceitam um e recusam o outro).
+    internal sealed class FlagDoAmbienteConfiguration : IEntityTypeConfiguration<FlagDoAmbienteEntity>
+    {
+        public void Configure(EntityTypeBuilder<FlagDoAmbienteEntity> b)
+        {
+            b.ConfigurarBase("FlagDoAmbiente");
+            b.Property(x => x.Ambiente).HasConversion(new EnumKebabConverter<AmbienteDeploy>());
+            b.Property(x => x.CodigoFatia).IsRequired();
+            b.Property(x => x.Estado).HasConversion(new EnumKebabConverter<EstadoDoFlag>());
+            b.Property(x => x.AtualizadoPorSub).HasMaxLength(200);
+            b.Property<uint>("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
+            b.HasIndex(x => new { x.ProjetoId, x.Ambiente, x.CodigoFatia }).IsUnique();
+            b.ToTable(t => t.HasCheckConstraint("CK_FlagDoAmbiente_SoProducao", "\"Ambiente\" = 'producao'"));
+            b.HasOne<ProjetoEntity>().WithMany().HasForeignKey(x => x.ProjetoId).OnDelete(DeleteBehavior.Restrict);
+        }
+    }
+
+    // E7: uma linha por Aplicação e Fatia; a unicidade é a defesa final contra duas criações simultâneas (reentrega do webhook).
+    internal sealed class LiberacaoDaFatiaConfiguration : IEntityTypeConfiguration<LiberacaoDaFatiaEntity>
+    {
+        public void Configure(EntityTypeBuilder<LiberacaoDaFatiaEntity> b)
+        {
+            b.ConfigurarBase("LiberacaoDaFatia");
+            b.Property(x => x.CodigoFatia).IsRequired();
+            b.Property(x => x.Estado).HasConversion(new EnumKebabConverter<EstadoLiberacao>());
+            b.Property(x => x.DecididaPorSub).HasMaxLength(200);
+            b.Property(x => x.DecididaPorNome).HasMaxLength(200);
+            b.Property(x => x.MotivoAutoaprovacao).HasMaxLength(2000);
+            b.Property(x => x.Autoaprovacao).HasDefaultValue(false);
+            b.Property<uint>("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
+            b.HasIndex(x => new { x.AplicacaoId, x.CodigoFatia }).IsUnique();
+            b.HasIndex(x => x.EntregaId);
+            b.HasOne<AplicacaoEntity>().WithMany().HasForeignKey(x => x.AplicacaoId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<EntregaEntity>().WithMany().HasForeignKey(x => x.EntregaId).OnDelete(DeleteBehavior.Restrict);
+        }
+    }
+
+    // E7: no máximo uma divergência aberta (ResolvidaEm nulo) por Projeto, Ambiente e Fatia.
+    internal sealed class DivergenciaDeFlagConfiguration : IEntityTypeConfiguration<DivergenciaDeFlagEntity>
+    {
+        public void Configure(EntityTypeBuilder<DivergenciaDeFlagEntity> b)
+        {
+            b.ConfigurarBase("DivergenciaDeFlag");
+            b.Property(x => x.Ambiente).HasConversion(new EnumKebabConverter<AmbienteDeploy>());
+            b.Property(x => x.CodigoFatia).IsRequired();
+            b.Property(x => x.Esperado).HasConversion(new EnumKebabConverter<ValorDoFlag>());
+            b.Property(x => x.Real).HasConversion(new EnumKebabConverter<ValorDoFlag>());
+            b.Property<uint>("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
+            b.HasIndex(x => new { x.ProjetoId, x.Ambiente, x.CodigoFatia }).IsUnique().HasFilter("\"ResolvidaEm\" IS NULL");
+            b.ToTable(t => t.HasCheckConstraint("CK_DivergenciaDeFlag_SoProducao", "\"Ambiente\" = 'producao'"));
+            b.HasOne<ProjetoEntity>().WithMany().HasForeignKey(x => x.ProjetoId).OnDelete(DeleteBehavior.Restrict);
         }
     }
 }

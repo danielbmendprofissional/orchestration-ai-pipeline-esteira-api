@@ -72,7 +72,8 @@ namespace Esteira.Application.Entregas.Pipeline
         Esteira.Application.Entregas.Orquestracao.IOrquestradorDoFluxo? orquestrador = null,
         IDeployRepositorio? deploys = null,
         IOpcoesDaOrquestracao? opcoesDaOrquestracao = null,
-        Esteira.Application.Entregas.Notas.IGeradorDeNotas? geradorDeNotas = null) : IAbrirPipeline
+        Esteira.Application.Entregas.Notas.IGeradorDeNotas? geradorDeNotas = null,
+        ILiberacaoRepositorio? liberacoes = null) : IAbrirPipeline
     {
         private static readonly Erro NaoSuportado = new("pipeline.processo-nao-suportado", "O processo não é suportado por esta versão da Esteira.", TipoErro.Failure);
         private static readonly Erro SemEntrega = new("pipeline.sem-entrega-aberta", "Não há Entrega aberta para este Fluxo.", TipoErro.Conflict);
@@ -290,7 +291,11 @@ namespace Esteira.Application.Entregas.Pipeline
 
             // 9. Resposta.
             var teto = await tetoCusto.ObterAsync(entrega.AplicacaoId, cancellationToken) ?? opcoesAgentes.TetoCustoPadraoUsd;
-            return Result<AbrirPipelineResposta>.Sucesso(new AbrirPipelineResposta(fluxo.FeatureFlags(ambiente), lista, teto));
+            // E7: com Features:E7 a produção devolve o estado completo do Projeto vindo do banco (um deploy novo não desliga Fatia já liberada).
+            var featureFlags = ambiente == AmbienteDeploy.Producao && opcoesDaOrquestracao?.E7Ligada == true && liberacoes is not null
+                ? fluxo.FeatureFlags(ambiente, await liberacoes.ListarFlagsDeProducaoAsync(fluxo.ProjetoId, cancellationToken))
+                : fluxo.FeatureFlags(ambiente);
+            return Result<AbrirPipelineResposta>.Sucesso(new AbrirPipelineResposta(featureFlags, lista, teto));
         }
 
         private async Task GerarNotasAsync(EntregaEntity entrega, FluxoEntity fluxo, CancellationToken ct)
