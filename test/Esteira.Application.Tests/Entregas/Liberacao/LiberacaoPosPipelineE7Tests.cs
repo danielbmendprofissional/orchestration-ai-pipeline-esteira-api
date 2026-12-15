@@ -121,7 +121,7 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
         private static ContextoDaLiberacao Contexto() => new(AppId, 3, "sub-9", "Beto", false);
 
         private List<string> Pedidas()
-            => [.. _publicador.ReceivedCalls().Where(c => c.GetMethodInfo().Name == nameof(IPublishEndpoint.Publish) && c.GetArguments()[0] is AcaoBotPedida)
+            => [.. _publicador.ReceivedCalls().Where(c => c.GetMethodInfo().Name == nameof(IPublishEndpoint.Publish) && c.GetArguments()[0] is AcaoBotPedida { Tipo: not "ler-flags" })
                 .Select(c => ((AcaoBotPedida)c.GetArguments()[0]!).ChaveIdempotencia)];
 
         private async Task ApiTerminou(bool sucesso)
@@ -252,7 +252,7 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
             var r = await Controle().ReexecutarLiberacaoAsync(_entrega, "B2", Contexto(), Ct);
 
             r.IsSuccess.Should().BeTrue();
-            var nova = _acoesAdicionadas.Should().ContainSingle().Subject;
+            var nova = _acoesAdicionadas.Where(a => a.Tipo != TipoAcaoBot.LerFlags).Should().ContainSingle().Subject;
             (nova.ProjetoId, nova.DependeDeAcaoId, nova.ChaveIdempotencia).Should().Be((Front, (long?)null, $"{AppId}:31:liberar:producao:1"));
             _flags[(Api, "B2")].Estado.Should().Be(EstadoDoFlag.Aplicado);
             Pedidas().Should().Equal(nova.ChaveIdempotencia);

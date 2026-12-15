@@ -67,6 +67,10 @@ namespace Esteira.Application.Entregas.Liberacao
             var daEntrega = await liberacoes.ListarDaEntregaAsync(entrega.Id, cancellationToken);
             entrega.EncerrarSeConcluida([.. daEntrega.Where(l => l.DecididaEm is not null).Select(l => l.Estado)]);
 
+            // E7.5: depois de uma aplicação bem-sucedida a Esteira lê o cluster (divergência). Pedido no outbox, na mesma gravação do webhook.
+            if (sucesso && !await acoes.ExisteEmCursoDoProjetoAsync(acao.ProjetoId, TipoAcaoBot.LerFlags, cancellationToken))
+                await PedidoDeLeituraDeFlags.PedirAsync(acoes, publicador, acao.AplicacaoId, acao.ProjetoId, fluxoId, acao.PedidaPorPessoaId, agora, cancellationToken);
+
             auditoria.Registrar("Entrega", entrega.PublicId, AcaoAuditoria.Alterou, null, new { fatias = afetadas, resultado = sucesso ? "aplicado" : "falhou" },
                 new DadosDoRegistro(entrega.AplicacaoId, CategoriaAuditoria.Liberacao, OrigemAuditoria.Pipeline,
                     Verbo: sucesso ? "aplicou o flag em produção" : "falhou ao aplicar o flag em produção", ObjetoCodigo: string.Join(',', afetadas)));

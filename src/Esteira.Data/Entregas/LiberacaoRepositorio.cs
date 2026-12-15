@@ -51,5 +51,34 @@ namespace Esteira.Data.Entregas
                 .OrderBy(f => f.CodigoFatia)
                 .Select(f => new FlagDeProducao(f.CodigoFatia, f.Ligado))
                 .ToListAsync(cancellationToken);
+
+        public async Task<IReadOnlyList<FlagParaLeitura>> ListarFlagsParaLeituraAsync(long projetoId, CancellationToken cancellationToken = default)
+            => await contexto.Set<FlagDoAmbienteEntity>().AsNoTracking()
+                .Where(f => f.ProjetoId == projetoId && f.Ambiente == AmbienteDeploy.Producao)
+                .OrderBy(f => f.CodigoFatia)
+                .Select(f => new FlagParaLeitura(f.CodigoFatia, f.Ligado, f.Estado))
+                .ToListAsync(cancellationToken);
+
+        public async Task<IReadOnlyList<long>> ListarProjetosComFlagAsync(CancellationToken cancellationToken = default)
+            => await contexto.Set<FlagDoAmbienteEntity>().AsNoTracking()
+                .Where(f => f.Ambiente == AmbienteDeploy.Producao).Select(f => f.ProjetoId).Distinct().OrderBy(id => id).ToListAsync(cancellationToken);
+
+        public async Task<FluxoVigenteDeProducao?> ObterFluxoVigenteEmProducaoAsync(long projetoId, CancellationToken cancellationToken = default)
+            => await (from f in contexto.Set<FluxoEntity>().AsNoTracking()
+                      join e in contexto.Set<EntregaEntity>().AsNoTracking() on f.EntregaId equals e.Id
+                      where f.ProjetoId == projetoId && f.SuperadoEm == null && f.Sha != null
+                            && contexto.Set<EtapaFluxoEntity>().Any(x => x.FluxoId == f.Id && x.Etapa == EtapaDoFluxo.Prd && x.Estado == EstadoEtapa.Concluido)
+                      orderby f.Id descending
+                      select new FluxoVigenteDeProducao(e.AplicacaoId, f.Id, e.AbertaPorPessoaId)).FirstOrDefaultAsync(cancellationToken);
+
+        public Task<DivergenciaDeFlagEntity?> ObterDivergenciaAbertaAsync(long projetoId, string codigoFatia, CancellationToken cancellationToken = default)
+        {
+            var codigo = codigoFatia.Trim().ToUpperInvariant();
+            return contexto.Set<DivergenciaDeFlagEntity>().FirstOrDefaultAsync(
+                d => d.ProjetoId == projetoId && d.Ambiente == AmbienteDeploy.Producao && d.CodigoFatia == codigo && d.ResolvidaEm == null, cancellationToken);
+        }
+
+        public async Task AdicionarDivergenciaAsync(DivergenciaDeFlagEntity divergencia, CancellationToken cancellationToken = default)
+            => await contexto.Set<DivergenciaDeFlagEntity>().AddAsync(divergencia, cancellationToken);
     }
 }

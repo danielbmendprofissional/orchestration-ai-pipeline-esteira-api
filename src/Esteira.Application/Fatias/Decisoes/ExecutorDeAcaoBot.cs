@@ -129,6 +129,7 @@ namespace Esteira.Application.Fatias.Decisoes
                 TipoAcaoBot.Rotular => await ExecutarRotularAsync(acao, cancellationToken),
                 TipoAcaoBot.Liberar => await ExecutarLiberarAsync(acao, cancellationToken),
                 TipoAcaoBot.AplicarFlags => await ExecutarLiberarAsync(acao, cancellationToken),
+                TipoAcaoBot.LerFlags => await ExecutarLiberarAsync(acao, cancellationToken),
                 _ => ResultadoDaExecucao.NaoImplementada
             };
         }
@@ -395,12 +396,15 @@ namespace Esteira.Application.Fatias.Decisoes
             {
                 var variaveis = new Dictionary<string, string>
                 {
-                    ["PIPELINE_PROCESS"] = acao.Tipo == TipoAcaoBot.AplicarFlags ? "flag" : "liberacao",
+                    ["PIPELINE_PROCESS"] = acao.Tipo is TipoAcaoBot.AplicarFlags or TipoAcaoBot.LerFlags ? "flag" : "liberacao",
                     ["PIPELINE_ENV"] = "production",
                     ["ENTREGA_ID"] = alvo.EntregaPublicId.ToString(),
                     ["FLUXO_ID"] = alvo.Fluxo.PublicId.ToString(),
                     ["ARTEFATO_SHA"] = sha,
                 };
+                // E7.5: a leitura periódica só lê o cluster (o leitor de divergência conclui a Ação, não o webhook).
+                if (acao.Tipo == TipoAcaoBot.LerFlags)
+                    variaveis["FLAG_READ_ONLY"] = "true";
                 var pipeline = await gitlab.CriarPipelinePorTriggerAsync(
                     doGitLab.Grupo, doGitLab.ProjetoGitLabId, token.Value.Token, $"fluxo/{alvo.Fluxo.PublicId}", variaveis, ct);
                 if (!pipeline.IsSuccess)

@@ -37,6 +37,9 @@ namespace Esteira.Application.Interfaces.Fatias
         // E7: as Ações que dependem desta (DependeDeAcaoId), com tracking: a do Projeto dependente da Liberação.
         Task<IReadOnlyList<AcaoBotEntity>> ListarDependentesAsync(long acaoId, CancellationToken cancellationToken = default);
 
+        // E7.5: há Ação do tipo dado do Projeto ainda pedida ou executando (a leitura em curso: o leitor não pede outra).
+        Task<bool> ExisteEmCursoDoProjetoAsync(long projetoId, TipoAcaoBot tipo, CancellationToken cancellationToken = default);
+
         Task AdicionarAsync(AcaoBotEntity acao, CancellationToken cancellationToken = default);
     }
 }

@@ -90,7 +90,7 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
             => new(_opcoes, _liberacoes, TimeProvider.System, _projetos, _acoes, Substitute.For<INotasRepositorio>(), _uow, _auditoria, _publicador);
 
         private List<string> Pedidas()
-            => [.. _publicador.ReceivedCalls().Where(c => c.GetMethodInfo().Name == nameof(IPublishEndpoint.Publish) && c.GetArguments()[0] is AcaoBotPedida)
+            => [.. _publicador.ReceivedCalls().Where(c => c.GetMethodInfo().Name == nameof(IPublishEndpoint.Publish) && c.GetArguments()[0] is AcaoBotPedida { Tipo: not "ler-flags" })
                 .Select(c => ((AcaoBotPedida)c.GetArguments()[0]!).ChaveIdempotencia)];
 
         [Fact, DisplayName("14: pipeline success do front: flag aplicado, a Fatia segue aguardando e a Ação da api é pedida ao consumer")]

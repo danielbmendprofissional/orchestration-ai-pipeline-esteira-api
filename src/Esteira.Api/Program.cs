@@ -141,6 +141,8 @@ builder.Services.AddHostedService<PartidaDoWebhookService>();
 builder.Services.AddHostedService<ConsultaDePipelinesService>();
 // Reconciliação da produção (E4): libera a ocupação da prd que ficou para trás por Fluxo terminal (Orquestracao:IntervaloDaReconciliacaoSegundos).
 builder.Services.AddHostedService<ReconciliacaoDaProducaoService>();
+// Leitor de divergência dos flags de produção (E7.5): só age com Features:E7; cadência em Flags:IntervaloDeLeituraMinutos (padrão 15).
+builder.Services.AddHostedService<LeituraDeFlagsService>();
 builder.Services.AddDependencyInjection();
 builder.Services.AddGitLab(builder.Configuration);
 builder.Services.AddPainelDeFatias(builder.Configuration);
