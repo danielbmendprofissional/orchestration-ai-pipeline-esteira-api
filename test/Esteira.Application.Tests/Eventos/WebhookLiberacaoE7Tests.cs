@@ -121,6 +121,25 @@ namespace Esteira.Application.Tests.Eventos
             await _eventos.Received(1).PublicarAsync(Arg.Is<EntregaAtualizada>(e => e.EntregaId == _entrega.PublicId), Arg.Any<CancellationToken>());
         }
 
+        [Theory, DisplayName("14: pipeline `flag` da Ação aplicar-flags (Desligar/Reaplicar) chama o controle, confirma ou falha a Ação e avisa a Entrega")]
+        [InlineData("success", true, EstadoAcaoBot.Confirmada)]
+        [InlineData("failed", false, EstadoAcaoBot.Falhou)]
+        public async Task PipelineDeAplicarFlags(string status, bool sucesso, EstadoAcaoBot esperado)
+        {
+            var flag = Id(AcaoBotEntity.CriarDeFluxo(7, ProjetoId, 30, TipoAcaoBot.AplicarFlags, AmbienteDeploy.Producao, 0, 3, T0, "B3").Value, 2);
+            flag.Iniciar(T0);
+            flag.RegistrarPipeline(9701);
+            _acoes.ObterPorPipelineAsync(ProjetoId, 9701, TipoAcaoBot.AplicarFlags, Arg.Any<CancellationToken>()).Returns(flag);
+            _acoes.ObterPorPublicIdAsync(flag.PublicId, Arg.Any<CancellationToken>()).Returns(flag);
+            var corpo = $$$"""{"object_attributes":{"id":9701,"status":"{{{status}}}","ref":"fluxo/x","sha":"abc","finished_at":"2026-12-01 11:00:00 UTC"},"project":{"path_with_namespace":"{{{Caminho}}}"}}""";
+
+            (await Tratador().TratarAsync("Pipeline Hook", corpo, Ct)).IsSuccess.Should().BeTrue();
+
+            await _controle.Received(1).AoFimDaPipelineAsync(flag, sucesso, Arg.Any<CancellationToken>());
+            flag.Estado.Should().Be(esperado);
+            await _eventos.Received(1).PublicarAsync(Arg.Is<EntregaAtualizada>(e => e.EntregaId == _entrega.PublicId), Arg.Any<CancellationToken>());
+        }
+
         [Theory, DisplayName("11: pipeline ainda rodando não conclui nada")]
         [InlineData("running")]
         [InlineData("pending")]

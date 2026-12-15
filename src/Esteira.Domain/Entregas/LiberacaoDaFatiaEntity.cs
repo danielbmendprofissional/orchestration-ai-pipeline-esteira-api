@@ -28,7 +28,7 @@ namespace Esteira.Domain.Entregas
         // A decisão da Liberação: só a Fatia com flag e aguardando vai a liberando (a pipeline aplica o flag no cluster).
         public bool PodeSerDecidida => !SemFlag && Estado == EstadoLiberacao.Aguardando;
 
-        public Result Decidir(string sub, string nome, DateTime em)
+        public Result Decidir(string sub, string nome, DateTime em, bool autoaprovacao = false, string? motivoAutoaprovacao = null)
         {
             Guard.AgainstNullOrWhiteSpace(sub, nameof(sub));
 
@@ -40,6 +40,8 @@ namespace Esteira.Domain.Entregas
             DecididaEm = em;
             DecididaPorSub = sub;
             DecididaPorNome = nome;
+            Autoaprovacao = autoaprovacao;
+            MotivoAutoaprovacao = autoaprovacao ? motivoAutoaprovacao : null;
             return Result.Sucesso();
         }
 
@@ -65,6 +67,28 @@ namespace Esteira.Domain.Entregas
                 return Result.Falha(new Erro("liberacao.transicao-invalida", $"A Liberação da Fatia {CodigoFatia} não pode ir de {Estado} para falha-ao-liberar.", TipoErro.Conflict));
 
             Estado = EstadoLiberacao.FalhaAoLiberar;
+            return Result.Sucesso();
+        }
+
+        // E7.4: Desligar o flag da Fatia: liberada ou falha-ao-liberar volta a aguardando (a decisão fica de histórico).
+        public Result Desligar()
+        {
+            var pode = PodeDesligar();
+            if (!pode.IsSuccess)
+                return pode;
+
+            Estado = EstadoLiberacao.Aguardando;
+            return Result.Sucesso();
+        }
+
+        // Confere sem gravar se o flag pode ser desligado agora (liberada ou falha-ao-liberar, com flag).
+        public Result PodeDesligar()
+        {
+            if (Estado == EstadoLiberacao.Liberando)
+                return Result.Falha(new Erro("flag.em-aplicacao", "O flag está sendo aplicado; aguarde a pipeline terminar.", TipoErro.Conflict));
+            if (SemFlag || (Estado != EstadoLiberacao.Liberada && Estado != EstadoLiberacao.FalhaAoLiberar))
+                return Result.Falha(new Erro("flag.nao-esta-ligada", $"O flag da Fatia {CodigoFatia} não está ligado.", TipoErro.Conflict));
+
             return Result.Sucesso();
         }
 

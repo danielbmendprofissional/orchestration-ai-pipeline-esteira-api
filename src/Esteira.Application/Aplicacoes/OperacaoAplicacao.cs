@@ -45,6 +45,8 @@ namespace Esteira.Application.Aplicacoes
         // Membro, Aprovador técnico ou MOR (E5): editar e regenerar as Notas de entrega de um Fluxo.
         EditarNotas,
         // Aprovador de negócio ou MOR (E7): decidir a Liberação das Fatias de uma Entrega publicada.
-        LiberarFatia
+        LiberarFatia,
+        // Aprovador de negócio, Publicador ou MOR (E7): Desligar e Reaplicar o flag de uma Fatia em produção (resposta a um alerta).
+        AlterarFlag
     }
 }

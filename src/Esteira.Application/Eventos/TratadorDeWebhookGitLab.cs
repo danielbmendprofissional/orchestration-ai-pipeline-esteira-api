@@ -123,6 +123,7 @@ namespace Esteira.Application.Eventos
         }
 
         private const string CodigoLiberacaoFalhou = "liberacao.pipeline-falhou";
+        private const string CodigoFlagFalhou = "flag.pipeline-falhou";
 
         // E7.3 (critérios 11 e 12): devolve true quando a pipeline é de uma Ação `liberar` (tratada aqui, com ou sem gravação). O fim da pipeline muda o
         // flag, a Fatia e a Entrega (IControleDeFlags) e confirma/falha a Ação na MESMA gravação; reentrega (Ação já fora de executando) não repete.
@@ -136,7 +137,8 @@ namespace Esteira.Application.Eventos
             var falha = string.Equals(status, "failed", StringComparison.OrdinalIgnoreCase) || string.Equals(status, "canceled", StringComparison.OrdinalIgnoreCase);
             try
             {
-                var acao = await acoes.ObterPorPipelineAsync(projeto.ProjetoId, pipelineId, TipoAcaoBot.Liberar, ct);
+                var acao = await acoes.ObterPorPipelineAsync(projeto.ProjetoId, pipelineId, TipoAcaoBot.Liberar, ct)
+                    ?? await acoes.ObterPorPipelineAsync(projeto.ProjetoId, pipelineId, TipoAcaoBot.AplicarFlags, ct);
                 if (acao?.FluxoId is not { } fluxoId)
                     return false;
                 if ((!sucesso && !falha) || acao.Estado != EstadoAcaoBot.Executando)
@@ -152,7 +154,7 @@ namespace Esteira.Application.Eventos
 
                 var concluida = sucesso
                     ? await conclusao.ConfirmarAsync(acao, ct, OrigemAuditoria.Pipeline)
-                    : await conclusao.FalharAsync(acao, CodigoLiberacaoFalhou, ct, OrigemAuditoria.Pipeline);
+                    : await conclusao.FalharAsync(acao, acao.Tipo == TipoAcaoBot.AplicarFlags ? CodigoFlagFalhou : CodigoLiberacaoFalhou, ct, OrigemAuditoria.Pipeline);
                 if (concluida.Situacao is not (SituacaoDaExecucao.Concluida or SituacaoDaExecucao.Falhou) || (sucesso && concluida.Situacao != SituacaoDaExecucao.Concluida))
                 {
                     unitOfWork.DescartarRastreamento();

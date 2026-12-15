@@ -128,6 +128,7 @@ namespace Esteira.Application.Fatias.Decisoes
                 TipoAcaoBot.CancelarPipeline => await ExecutarCancelarPipelineAsync(acao, cancellationToken),
                 TipoAcaoBot.Rotular => await ExecutarRotularAsync(acao, cancellationToken),
                 TipoAcaoBot.Liberar => await ExecutarLiberarAsync(acao, cancellationToken),
+                TipoAcaoBot.AplicarFlags => await ExecutarLiberarAsync(acao, cancellationToken),
                 _ => ResultadoDaExecucao.NaoImplementada
             };
         }
@@ -364,7 +365,7 @@ namespace Esteira.Application.Fatias.Decisoes
             return await conclusao.ConfirmarAsync(acao, ct);
         }
 
-        // liberar (E7.3, critério 9): dispara a pipeline `liberacao` do Projeto sobre a tag `fluxo/<id>` (que o qa já criou), com ARTEFATO_SHA = SHA do Fluxo.
+        // liberar e aplicar-flags (E7.3 critério 9 e E7.4): dispara a pipeline `liberacao` (ou `flag`, no Desligar e no Reaplicar) do Projeto sobre a tag `fluxo/<id>` (que o qa já criou), com ARTEFATO_SHA = SHA do Fluxo.
         // Diferente do `promover`, a Ação NÃO confirma ao criar a pipeline: segue `executando` com o PipelineId e quem a conclui é o fim da pipeline
         // (webhook, ControleDeFlags.AoFimDaPipelineAsync). Só então a Ação do Projeto dependente (DependeDeAcaoId) é pedida. Reentrega com PipelineId
         // não cria outra. Falha definitiva (sem SHA, token) falha a Ação; transitória é retry do consumer.
@@ -394,7 +395,7 @@ namespace Esteira.Application.Fatias.Decisoes
             {
                 var variaveis = new Dictionary<string, string>
                 {
-                    ["PIPELINE_PROCESS"] = "liberacao",
+                    ["PIPELINE_PROCESS"] = acao.Tipo == TipoAcaoBot.AplicarFlags ? "flag" : "liberacao",
                     ["PIPELINE_ENV"] = "production",
                     ["ENTREGA_ID"] = alvo.EntregaPublicId.ToString(),
                     ["FLUXO_ID"] = alvo.Fluxo.PublicId.ToString(),

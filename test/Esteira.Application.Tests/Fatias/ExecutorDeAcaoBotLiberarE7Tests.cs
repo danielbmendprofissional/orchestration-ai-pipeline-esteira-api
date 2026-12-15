@@ -78,9 +78,9 @@ namespace Esteira.Application.Tests.Fatias
                 });
         }
 
-        private AcaoBotEntity Nova(string lista, long? dependeDe, long id)
+        private AcaoBotEntity Nova(string lista, long? dependeDe, long id, TipoAcaoBot tipo = TipoAcaoBot.Liberar)
         {
-            var acao = Definir(AcaoBotEntity.CriarDeFluxo(AppId, ProjetoId, FluxoId, TipoAcaoBot.Liberar, AmbienteDeploy.Producao, 0,
+            var acao = Definir(AcaoBotEntity.CriarDeFluxo(AppId, ProjetoId, FluxoId, tipo, AmbienteDeploy.Producao, 0,
                 PessoaId, Agora.AddMinutes(-9), lista, dependeDeAcaoId: dependeDe).Value, id);
             _acoes.ObterPorPublicIdAsync(acao.PublicId, Arg.Any<CancellationToken>()).Returns(acao);
             return acao;
@@ -129,6 +129,26 @@ namespace Esteira.Application.Tests.Fatias
             _acao.PipelineId.Should().Be(9601);
             _acao.Estado.Should().Be(EstadoAcaoBot.Executando, "quem confirma é o fim da pipeline (webhook), não a criação dela");
             await _gitlab.Received(1).ApagarTriggerTokenAsync(Grupo, ProjetoGitLabId, 55, Arg.Any<CancellationToken>());
+        }
+
+        [Fact, DisplayName("14: aplicar-flags (Desligar e Reaplicar) cria a pipeline com PIPELINE_PROCESS=flag e segue executando até o fim da pipeline")]
+        public async Task AplicarFlagsCriaAPipelineFlag()
+        {
+            var acao = Nova("B2", null, 2, TipoAcaoBot.AplicarFlags);
+
+            var r = await Executor().ExecutarAsync(acao.PublicId, Ct);
+
+            r.Situacao.Should().Be(SituacaoDaExecucao.AguardandoPipeline);
+            _ref.Should().Be($"fluxo/{_fluxo.PublicId}");
+            _variaveis.Should().BeEquivalentTo(new Dictionary<string, string>
+            {
+                ["PIPELINE_PROCESS"] = "flag",
+                ["PIPELINE_ENV"] = "production",
+                ["ENTREGA_ID"] = _entregaPublicId.ToString(),
+                ["FLUXO_ID"] = _fluxo.PublicId.ToString(),
+                ["ARTEFATO_SHA"] = Sha,
+            });
+            (acao.PipelineId, acao.Estado).Should().Be((9601L, EstadoAcaoBot.Executando));
         }
 
         [Fact, DisplayName("9: reentrega da Ação que já tem pipeline não cria segunda pipeline")]

@@ -5,7 +5,7 @@ using Esteira.Domain.Fatias;
 namespace Esteira.Application.Entregas.Liberacao
 {
     // Quem decide: a Aplicação da Entrega, a Pessoa (Id interno), o sub/nome da sessão e se é MOR.
-    public sealed record ContextoDaLiberacao(long AplicacaoId, long PessoaId, string Sub, string Nome, bool EhMor);
+    public sealed record ContextoDaLiberacao(long AplicacaoId, long PessoaId, string Sub, string Nome, bool EhMor, string? MotivoAutoaprovacao = null);
 
     // E7 (spec 09-liberacao-e-flags.md, "Backend"): controle do flag de produção. Chamado dentro da transação de quem decide, nunca do
     // controller. Desligar, reaplicar e o fim da pipeline entram nas tickets seguintes.
@@ -28,5 +28,12 @@ namespace Esteira.Application.Entregas.Liberacao
         // E7.3: Reexecutar a Liberação da Fatia em falha-ao-liberar: nova Ação Liberar (tentativa +1) por Projeto que ainda não aplicou, a Fatia
         // volta a liberando. Dentro da transação de quem chama. Fatia em outro estado: 409 liberacao.reexecucao-invalida.
         Task<Result> ReexecutarLiberacaoAsync(EntregaEntity entrega, string codigoFatia, ContextoDaLiberacao contexto, CancellationToken cancellationToken = default);
+
+        // E7.4: Desligar o flag da Fatia (liberada ou falha-ao-liberar): Ligado=false e aplicando nos Projetos da Fatia, Fatia volta a aguardando,
+        // Ação AplicarFlags por Projeto (o dependente primeiro). Confere a trava inversa. Dentro da transação de quem chama.
+        Task<Result> DesligarAsync(string codigoFatia, string? motivo, ContextoDaLiberacao contexto, CancellationToken cancellationToken = default);
+
+        // E7.4: Reaplicar o estado atual do banco (Ligado não muda): Ação AplicarFlags por Projeto; Fatia em falha-ao-liberar reexecuta a Liberar.
+        Task<Result> ReaplicarAsync(string codigoFatia, ContextoDaLiberacao contexto, CancellationToken cancellationToken = default);
     }
 }

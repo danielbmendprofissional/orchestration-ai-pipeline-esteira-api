@@ -49,6 +49,12 @@ namespace Esteira.Domain.Entregas
         // Reaplica o estado que o banco já tem (o cluster é que divergiu ou falhou).
         public Result Reaplicar(string? porSub, DateTime em) => Comandar(Ligado, porSub, em);
 
+        // Confere sem gravar se há comando possível agora (nenhum com a pipeline ainda aplicando).
+        public Result PodeComandar()
+            => Estado == EstadoDoFlag.Aplicando
+                ? Result.Falha(new Erro("flag.em-aplicacao", "O flag está sendo aplicado; aguarde a pipeline terminar.", TipoErro.Conflict))
+                : Result.Sucesso();
+
         public Result MarcarAplicado(DateTime em) => Resolver(EstadoDoFlag.Aplicado, em);
 
         public Result MarcarFalhou(DateTime em) => Resolver(EstadoDoFlag.Falhou, em);

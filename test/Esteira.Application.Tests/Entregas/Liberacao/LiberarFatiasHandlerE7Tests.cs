@@ -87,6 +87,17 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
             });
         }
 
+        [Fact, DisplayName("20: o motivo da autoaprovação vai ao controle no contexto da decisão")]
+        public async Task MotivoDaAutoaprovacaoVaiNoContexto()
+        {
+            var r = await new LiberarFatiasHandler(_entregas, _autorizacao, _pessoas, _controle, _uow, _usuario, _acesso, _eventos)
+                .Handle(new LiberarFatiasCommand(_entrega.PublicId, ["B3"], "Sou o único responsável pela decisão hoje"), Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            await _controle.Received(1).DecidirLiberacaoAsync(_entrega, Arg.Any<IReadOnlyList<string>>(),
+                Arg.Is<ContextoDaLiberacao>(c => c.MotivoAutoaprovacao == "Sou o único responsável pela decisão hoje"), Arg.Any<CancellationToken>());
+        }
+
         [Fact, DisplayName("5: lista vazia é válida e segue o mesmo caminho")]
         public async Task ListaVazia()
         {

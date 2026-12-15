@@ -48,7 +48,7 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
         public DecidirLiberacaoE7Tests()
         {
             var aplicacao = Id(AplicacaoEntity.Criar("App", "APP", 1, "g").Value, AppId);
-            var pessoa = Id(PessoaEntity.Criar("sub-1", "Fulano", "f@x.com", T0), 3);
+            var pessoa = Id(PessoaEntity.Criar("sub-1", "Fulano", "f@x.com", T0), 2);
             var api = Id(ProjetoEntity.Criar(AppId, 101, "g/api", "api", Stack.Dotnet), Api);
             var front = Id(ProjetoEntity.Criar(AppId, 102, "g/front", "front", Stack.Angular), Front);
             _entrega = Id(EntregaEntity.Abrir(aplicacao, pessoa,
@@ -391,6 +391,68 @@ private async Task TornarDaEsteira(long projetoId)
             _flagsDoBanco.Add(daApi);
 
             (await Decidir("B2")).IsSuccess.Should().BeTrue();
+        }
+
+        // E7.4 (critério 20): quem abriu o Fluxo (a Entrega foi aberta pela Pessoa 2) não libera, exceto o MOR, marcado como autoaprovação e com motivo.
+        private const string MotivoAuto = "Sou o único responsável pela decisão hoje";
+
+        private Task<Result> DecidirComo(bool mor, string? motivo, params string[] fatias)
+            => Controle().DecidirLiberacaoAsync(_entrega, fatias, new ContextoDaLiberacao(AppId, 2, "sub-1", "Fulano", mor, motivo), Ct);
+
+        [Fact, DisplayName("20: quem abriu o Fluxo não libera: 403 aprovacao.quem-abriu-nao-decide e nada é gravado")]
+        public async Task QuemAbriuNaoLibera()
+        {
+            Publicar();
+
+            var r = await DecidirComo(mor: false, motivo: MotivoAuto, "B3");
+
+            (r.Errors[0].Code, r.Errors[0].Type).Should().Be(("aprovacao.quem-abriu-nao-decide", TipoErro.Forbidden));
+            NadaGravado();
+        }
+
+        [Fact, DisplayName("20: o MOR que abriu o Fluxo libera com motivo: a Fatia fica marcada como autoaprovação, com o motivo, e a auditoria também")]
+        public async Task MorAutoaprova()
+        {
+            Publicar();
+
+            var r = await DecidirComo(mor: true, motivo: MotivoAuto, "B3");
+
+            r.IsSuccess.Should().BeTrue();
+            (_lib["B3"].Autoaprovacao, _lib["B3"].MotivoAutoaprovacao).Should().Be((true, MotivoAuto));
+            System.Text.Json.JsonSerializer.Serialize(_auditado.Single().Depois).Should().Contain("\"autoaprovacao\":true");
+        }
+
+        [Theory, DisplayName("20: o MOR que abriu o Fluxo sem motivo (ou curto) é recusado: 422 liberacao.motivo-invalido e nada é gravado")]
+        [InlineData(null)]
+        [InlineData("curto")]
+        public async Task MorAutoaprovaSemMotivo(string? motivo)
+        {
+            Publicar();
+
+            var r = await DecidirComo(mor: true, motivo, "B3");
+
+            (r.Errors[0].Code, r.Errors[0].Type).Should().Be(("liberacao.motivo-invalido", TipoErro.Failure));
+            NadaGravado();
+        }
+
+        [Fact, DisplayName("20: quem não abriu o Fluxo libera sem motivo e sem marca de autoaprovação")]
+        public async Task OutraPessoaNaoAutoaprova()
+        {
+            Publicar();
+
+            (await Decidir("B3")).IsSuccess.Should().BeTrue();
+
+            (_lib["B3"].Autoaprovacao, _lib["B3"].MotivoAutoaprovacao).Should().Be((false, null));
+        }
+
+        [Fact, DisplayName("20: Liberação sem Fatia selecionada também respeita a regra de quem abriu")]
+        public async Task ListaVaziaTambemTrava()
+        {
+            Publicar();
+
+            var r = await DecidirComo(mor: false, motivo: null);
+
+            r.Errors[0].Code.Should().Be("aprovacao.quem-abriu-nao-decide");
         }
 
         private sealed class Relogio : TimeProvider

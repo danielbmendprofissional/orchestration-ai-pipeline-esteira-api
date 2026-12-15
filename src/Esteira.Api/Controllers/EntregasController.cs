@@ -198,7 +198,7 @@ namespace Esteira.Api.Controllers
                 entregaId, fluxoId, corpo?.OrdenadoPor, corpo?.Motivo, corpo?.AceitarBloqueantes ?? false, corpo?.ValidaAte), cancellationToken);
 
         // E7.2: corpo anulável de propósito (a ausência da lista cai em `liberacao.corpo-invalido`, 422). Lista vazia = concluir sem liberar nada.
-        public sealed record LiberarRequest(List<string>? Fatias);
+        public sealed record LiberarRequest(List<string>? Fatias, string? Motivo = null);
 
         // E7.2 (Features:E7): decide a Liberação da Entrega publicada. Aprovador de negócio ou MOR; 404 igual para sem papel e inexistente.
         [HttpPost("{entregaId:guid}/liberacao")]
@@ -211,7 +211,7 @@ namespace Esteira.Api.Controllers
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status422UnprocessableEntity)]
         public async Task<IActionResult> Liberar(Guid entregaId, [FromBody] LiberarRequest? corpo, CancellationToken cancellationToken)
         {
-            var resultado = await mediator.Send(new LiberarFatiasCommand(entregaId, corpo?.Fatias), cancellationToken);
+            var resultado = await mediator.Send(new LiberarFatiasCommand(entregaId, corpo?.Fatias, corpo?.Motivo), cancellationToken);
             return resultado.IsSuccess ? Accepted(resultado.Value) : new ObjectResult(resultado);
         }
 

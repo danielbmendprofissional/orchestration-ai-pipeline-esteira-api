@@ -18,6 +18,12 @@ namespace Esteira.Application.Entregas.Liberacao
         public static readonly Erro Conflito = new(
             "liberacao.conflito", "Outra decisão aconteceu agora sobre esta Entrega ou estes flags; recarregue e tente de novo.", TipoErro.Conflict);
 
+        public static readonly Erro QuemAbriuNaoLibera = new(
+            "aprovacao.quem-abriu-nao-decide", "Quem abriu a Entrega não libera as Fatias dela.", TipoErro.Forbidden);
+
+        public static readonly Erro MotivoInvalido = new(
+            "liberacao.motivo-invalido", "A autoaprovação exige um motivo de 10 a 2000 caracteres.", TipoErro.Failure);
+
         public static Erro FatiaInvalida(string codigo) => new(
             "liberacao.fatia-invalida", $"A Fatia {codigo} não está aguardando liberação nesta Entrega ou não tem flag.", TipoErro.Failure);
 
@@ -33,6 +39,16 @@ namespace Esteira.Application.Entregas.Liberacao
         {
             if (projetos is null || acoes is null || notas is null || uow is null || auditoria is null || publicador is null)
                 throw new InvalidOperationException("ControleDeFlags sem as dependências da decisão da Liberação.");
+
+            // Regra da E3: quem abriu o Fluxo (a Entrega) não libera; o MOR libera, marcado como autoaprovação e com motivo.
+            var autoaprovacao = entrega.AbertaPorPessoaId == contexto.PessoaId;
+            if (autoaprovacao)
+            {
+                if (!contexto.EhMor)
+                    return Result.Falha(LiberacaoErros.QuemAbriuNaoLibera);
+                if (contexto.MotivoAutoaprovacao is not { Length: >= 10 and <= 2000 })
+                    return Result.Falha(LiberacaoErros.MotivoInvalido);
+            }
 
             var agora = relogio.GetUtcNow().UtcDateTime;
             var codigos = fatias.Select(f => (f ?? string.Empty).Trim().ToUpperInvariant()).Distinct().ToList();
@@ -93,7 +109,7 @@ namespace Esteira.Application.Entregas.Liberacao
 
             foreach (var liberacao in liberacaoDe.Values)
             {
-                var decidida = liberacao.Decidir(contexto.Sub, contexto.Nome, agora);
+                var decidida = liberacao.Decidir(contexto.Sub, contexto.Nome, agora, autoaprovacao, contexto.MotivoAutoaprovacao);
                 if (!decidida.IsSuccess)
                     return decidida;
             }
@@ -133,7 +149,7 @@ namespace Esteira.Application.Entregas.Liberacao
             entrega.EncerrarSeConcluida([.. liberacaoDe.Values.Select(l => l.Estado)]);
 
             auditoria.Registrar("Entrega", entrega.PublicId, AcaoAuditoria.Alterou, null,
-                new { fatias = codigos, autoaprovacao = false, semFatias = codigos.Count == 0 },
+                new { fatias = codigos, autoaprovacao, motivo = autoaprovacao ? contexto.MotivoAutoaprovacao : null, semFatias = codigos.Count == 0 },
                 new DadosDoRegistro(entrega.AplicacaoId, CategoriaAuditoria.Liberacao, UsuarioNome: contexto.Nome,
                     Verbo: codigos.Count == 0 ? "concluiu a Entrega sem liberar Fatias" : "decidiu a Liberação",
                     ObjetoCodigo: string.Join(',', codigos)));
@@ -144,7 +160,7 @@ namespace Esteira.Application.Entregas.Liberacao
         // depende (a mais profunda) e só a(s) sem dependência vão à fila agora; o consumer pede a seguinte quando a anterior confirma.
         internal async Task<Result> PedirAcoesAsync(
             ContextoDaLiberacao contexto, List<(FluxoEntity Fluxo, AlvoDeFlag Alvo)> alvos, List<(long ProjetoId, long DependeDeProjetoId)> arestas,
-            DateTime agora, CancellationToken ct)
+            DateTime agora, CancellationToken ct, TipoAcaoBot tipo = TipoAcaoBot.Liberar)
         {
             var porProjeto = alvos.GroupBy(a => a.Alvo.ProjetoId).OrderBy(g => g.Key).ToDictionary(g => g.Key, g => g.ToList());
             var nivel = new Dictionary<long, int>();
@@ -164,11 +180,11 @@ namespace Esteira.Application.Entregas.Liberacao
                     // Chave <app>:<fluxo>:liberar:producao:<tentativa>: a Reexecução pega a primeira tentativa livre (a decisão cai sempre na 0).
                     var tentativa = 0;
                     while (await acoes!.ObterPorChaveAsync(
-                        AcaoBotEntity.MontarChaveDeFluxo(contexto.AplicacaoId, itens[0].Fluxo.Id, TipoAcaoBot.Liberar, AmbienteDeploy.Producao, tentativa), ct) is not null)
+                        AcaoBotEntity.MontarChaveDeFluxo(contexto.AplicacaoId, itens[0].Fluxo.Id, tipo, AmbienteDeploy.Producao, tentativa), ct) is not null)
                         tentativa++;
 
                     var acao = AcaoBotEntity.CriarDeFluxo(
-                        contexto.AplicacaoId, projetoId, itens[0].Fluxo.Id, TipoAcaoBot.Liberar, AmbienteDeploy.Producao, tentativa,
+                        contexto.AplicacaoId, projetoId, itens[0].Fluxo.Id, tipo, AmbienteDeploy.Producao, tentativa,
                         contexto.PessoaId, agora, lista, dependeDeAcaoId: dependencia?.Id);
                     if (!acao.IsSuccess)
                         return Result.Falha([.. acao.Errors]);
@@ -177,7 +193,7 @@ namespace Esteira.Application.Entregas.Liberacao
                     criadas[projetoId] = acao.Value;
                     if (dependencia is null)
                         await publicador!.Publish(
-                            new AcaoBotPedida(acao.Value.PublicId, EnumKebab.Texto(TipoAcaoBot.Liberar), string.Empty, acao.Value.ChaveIdempotencia), ct);
+                            new AcaoBotPedida(acao.Value.PublicId, EnumKebab.Texto(tipo), string.Empty, acao.Value.ChaveIdempotencia), ct);
                 }
 
                 // A Ação seguinte aponta para o Id desta: o banco o dá no SaveChanges, ainda dentro da transação de quem chamou.

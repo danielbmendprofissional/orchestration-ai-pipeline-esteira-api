@@ -13,7 +13,7 @@ namespace Esteira.Application.Entregas.Liberacao
     {
         public async Task<Result> AoFimDaPipelineAsync(AcaoBotEntity acao, bool sucesso, CancellationToken cancellationToken = default)
         {
-            if (acao.Tipo != TipoAcaoBot.Liberar || acao.FluxoId is not { } fluxoId)
+            if (acao.Tipo is not (TipoAcaoBot.Liberar or TipoAcaoBot.AplicarFlags) || acao.FluxoId is not { } fluxoId)
                 return Result.Sucesso();
             if (acoes is null || auditoria is null || publicador is null)
                 throw new InvalidOperationException("ControleDeFlags sem as dependências do fim da pipeline.");
@@ -36,7 +36,7 @@ namespace Esteira.Application.Entregas.Liberacao
                 {
                     // O Projeto dependente só é pedido ao consumer depois que este confirmou (a Ação confirma na mesma gravação).
                     await publicador.Publish(
-                        new AcaoBotPedida(dependente.PublicId, EnumKebab.Texto(TipoAcaoBot.Liberar), string.Empty, dependente.ChaveIdempotencia), cancellationToken);
+                        new AcaoBotPedida(dependente.PublicId, EnumKebab.Texto(dependente.Tipo), string.Empty, dependente.ChaveIdempotencia), cancellationToken);
                     continue;
                 }
 
@@ -51,7 +51,8 @@ namespace Esteira.Application.Entregas.Liberacao
                 }
             }
 
-            foreach (var codigo in afetadas)
+            // E7.4: AplicarFlags (Desligar e Reaplicar) só aplica o flag; a Fatia já está onde o comando a deixou.
+            foreach (var codigo in acao.Tipo == TipoAcaoBot.Liberar ? afetadas : [])
             {
                 var liberacao = await liberacoes.ObterAsync(entrega.AplicacaoId, codigo, cancellationToken);
                 if (liberacao is null)

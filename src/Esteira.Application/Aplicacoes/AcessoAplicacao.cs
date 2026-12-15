@@ -28,6 +28,7 @@ namespace Esteira.Application.Aplicacoes
             OperacaoAplicacao.ReaplicarRotulo => Papeis.Contains(PapelAplicacao.Publicador),
             OperacaoAplicacao.EditarNotas => Papeis.Contains(PapelAplicacao.Membro) || Papeis.Contains(PapelAplicacao.AprovadorTecnico),
             OperacaoAplicacao.LiberarFatia => Papeis.Contains(PapelAplicacao.AprovadorNegocio),
+            OperacaoAplicacao.AlterarFlag => Papeis.Contains(PapelAplicacao.AprovadorNegocio) || Papeis.Contains(PapelAplicacao.Publicador),
             _ => false
         };
     }

@@ -13,7 +13,7 @@ using Microsoft.Extensions.Logging;
 namespace Esteira.Application.Entregas.Liberacao
 {
     // `Fatias` anulável de propósito: a ausência cai em liberacao.corpo-invalido (422), não em 400 de binding. Lista vazia é válida.
-    public sealed record LiberarFatiasCommand(Guid EntregaId, IReadOnlyList<string>? Fatias) : IRequest<Result<LiberacaoDecididaDto>>;
+    public sealed record LiberarFatiasCommand(Guid EntregaId, IReadOnlyList<string>? Fatias, string? Motivo = null) : IRequest<Result<LiberacaoDecididaDto>>;
 
     // A leitura completa da Entrega é da E7.6; aqui só o que a decisão fixou. `Estado` em kebab-case (concluida, em-andamento).
     public sealed record LiberacaoDecididaDto(Guid EntregaId, string Estado, IReadOnlyList<string> Fatias);
@@ -46,7 +46,7 @@ namespace Esteira.Application.Entregas.Liberacao
                 return Esteira.Application.Fatias.Decisoes.DecisaoErros.PessoaNaoRegistrada;
 
             var codigos = request.Fatias.Select(f => (f ?? string.Empty).Trim().ToUpperInvariant()).Distinct().ToList();
-            var contexto = new ContextoDaLiberacao(entrega.AplicacaoId, pessoa.Id, usuario.Id, usuario.Nome, usuario.EhMor);
+            var contexto = new ContextoDaLiberacao(entrega.AplicacaoId, pessoa.Id, usuario.Id, usuario.Nome, usuario.EhMor, request.Motivo);
 
             await uow.BeginTransactionAsync();
             try
