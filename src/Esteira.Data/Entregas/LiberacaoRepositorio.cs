@@ -18,6 +18,16 @@ namespace Esteira.Data.Entregas
         public async Task AdicionarAsync(LiberacaoDaFatiaEntity liberacao, CancellationToken cancellationToken = default)
             => await contexto.Set<LiberacaoDaFatiaEntity>().AddAsync(liberacao, cancellationToken);
 
+        public Task<FlagDoAmbienteEntity?> ObterFlagAsync(long projetoId, string codigoFatia, CancellationToken cancellationToken = default)
+        {
+            var codigo = codigoFatia.Trim().ToUpperInvariant();
+            return contexto.Set<FlagDoAmbienteEntity>().FirstOrDefaultAsync(
+                f => f.ProjetoId == projetoId && f.Ambiente == AmbienteDeploy.Producao && f.CodigoFatia == codigo, cancellationToken);
+        }
+
+        public async Task AdicionarFlagAsync(FlagDoAmbienteEntity flag, CancellationToken cancellationToken = default)
+            => await contexto.Set<FlagDoAmbienteEntity>().AddAsync(flag, cancellationToken);
+
         public Task<EntregaEntity?> ObterEntregaAsync(long entregaId, CancellationToken cancellationToken = default)
             => contexto.Set<EntregaEntity>()
                 .Include(e => e.Fluxos).ThenInclude(f => f.Fatias)

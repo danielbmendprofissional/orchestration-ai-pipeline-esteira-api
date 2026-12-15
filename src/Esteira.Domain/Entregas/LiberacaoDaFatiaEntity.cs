@@ -1,4 +1,5 @@
 using Esteira.Domain.Common.Base;
+using Esteira.Domain.Common.Resultados;
 using Esteira.Domain.Common.Validations;
 
 namespace Esteira.Domain.Entregas
@@ -23,6 +24,24 @@ namespace Esteira.Domain.Entregas
         public bool Autoaprovacao { get; private set; }
         public string? MotivoAutoaprovacao { get; private set; }
         public DateTime? LiberadaEm { get; private set; }
+
+        // A decisão da Liberação: só a Fatia com flag e aguardando vai a liberando (a pipeline aplica o flag no cluster).
+        public bool PodeSerDecidida => !SemFlag && Estado == EstadoLiberacao.Aguardando;
+
+        public Result Decidir(string sub, string nome, DateTime em)
+        {
+            Guard.AgainstNullOrWhiteSpace(sub, nameof(sub));
+
+            if (!PodeSerDecidida)
+                return Result.Falha(new Erro("liberacao.fatia-invalida",
+                    $"A Fatia {CodigoFatia} não está aguardando liberação ou não tem flag.", TipoErro.Failure));
+
+            Estado = EstadoLiberacao.Liberando;
+            DecididaEm = em;
+            DecididaPorSub = sub;
+            DecididaPorNome = nome;
+            return Result.Sucesso();
+        }
 
         public static LiberacaoDaFatiaEntity Criar(long aplicacaoId, long entregaId, string codigoFatia, bool semFlag, DateTime em)
         {

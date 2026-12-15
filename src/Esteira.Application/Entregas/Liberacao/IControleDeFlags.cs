@@ -3,13 +3,19 @@ using Esteira.Domain.Entregas;
 
 namespace Esteira.Application.Entregas.Liberacao
 {
+    // Quem decide: a Aplicação da Entrega, a Pessoa (Id interno), o sub/nome da sessão e se é MOR.
+    public sealed record ContextoDaLiberacao(long AplicacaoId, long PessoaId, string Sub, string Nome, bool EhMor);
+
     // E7 (spec 09-liberacao-e-flags.md, "Backend"): controle do flag de produção. Chamado dentro da transação de quem decide, nunca do
-    // controller. Nesta ticket (E7.1) só a criação da Liberação da Fatia; decidir, desligar, reaplicar e o fim da pipeline entram nas
-    // tickets seguintes.
+    // controller. Desligar, reaplicar e o fim da pipeline entram nas tickets seguintes.
     public interface IControleDeFlags
     {
         // Chamado por AoConcluirProducaoAsync: cria a Liberação da Fatia (`aguardando` ou, sem flag, `liberada`) quando todos os Fluxos
         // vivos da Fatia na Entrega têm a prd concluida. Idempotente. Não grava (quem chama confirma a transação).
         Task<Result> AoPublicarFatiaAsync(FluxoEntity fluxo, CancellationToken cancellationToken = default);
+
+        // E7.2: a decisão da Liberação (uma vez por Entrega publicada). `fatias` pode ser vazia (concluir sem liberar nada). Dentro da
+        // transação de quem chama, que confirma. Falha = nada a gravar (quem chama desfaz).
+        Task<Result> DecidirLiberacaoAsync(EntregaEntity entrega, IReadOnlyList<string> fatias, ContextoDaLiberacao contexto, CancellationToken cancellationToken = default);
     }
 }

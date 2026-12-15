@@ -33,19 +33,39 @@ namespace Esteira.Domain.Entregas
         public EstadoDaEntrega EstadoComLiberacao(IReadOnlyCollection<EstadoLiberacao> selecionadas)
             => EstadoDaEntrega.Calcular(_fluxos, new LiberacaoDaEntrega(LiberacaoDecididaEm, selecionadas));
 
-        // E7: grava a decisão da Liberação. Só com a Entrega publicada (todos os Fluxos vivos com a prd concluida) e uma vez.
-        public Result RegistrarDecisaoDeLiberacao(string sub, DateTime em)
+        // E7: confere sem gravar se a decisão da Liberação cabe agora: Entrega publicada (todos os Fluxos vivos com a prd concluida) e ainda não decidida.
+        public Result PodeDecidirLiberacao()
         {
-            Guard.AgainstNullOrWhiteSpace(sub, nameof(sub));
-
             if (LiberacaoDecididaEm is not null)
                 return Result.Falha(new Erro("liberacao.ja-decidida", "A Liberação desta Entrega já foi decidida.", TipoErro.Conflict));
             if (EstadoComLiberacao([]).Estado != EstadoEntrega.PublicadaAguardandoLiberacao)
                 return Result.Falha(new Erro("liberacao.entrega-nao-publicada", "A Entrega ainda não foi publicada em produção.", TipoErro.Conflict));
 
+            return Result.Sucesso();
+        }
+
+        // E7: grava a decisão da Liberação. Só com a Entrega publicada (todos os Fluxos vivos com a prd concluida) e uma vez.
+        public Result RegistrarDecisaoDeLiberacao(string sub, DateTime em)
+        {
+            Guard.AgainstNullOrWhiteSpace(sub, nameof(sub));
+
+            var pode = PodeDecidirLiberacao();
+            if (!pode.IsSuccess)
+                return pode;
+
             LiberacaoDecididaEm = em;
             LiberacaoDecididaPorSub = sub;
             return Result.Sucesso();
+        }
+
+        // E7: com a decisão tomada e nenhuma Fatia selecionada a esperar, a Entrega conclui e encerra. Devolve se encerrou agora.
+        public bool EncerrarSeConcluida(IReadOnlyCollection<EstadoLiberacao> selecionadas)
+        {
+            if (Situacao != SituacaoEntrega.Aberta || EstadoComLiberacao(selecionadas).Estado != EstadoEntrega.Concluida)
+                return false;
+
+            Situacao = SituacaoEntrega.Encerrada;
+            return true;
         }
 
         // E4: todos os Fluxos Superados encerra a Entrega (as Fatias voltam a Prontas para Entrega). Devolve se encerrou agora.

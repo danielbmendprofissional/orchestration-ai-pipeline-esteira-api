@@ -1,11 +1,19 @@
+using Esteira.Application.Interfaces.Aplicacoes;
+using Esteira.Application.Interfaces.Auditoria;
+using Esteira.Application.Interfaces.Fatias;
+using Esteira.Application.Interfaces.UnitOfWork;
 using Esteira.Domain.Common.Resultados;
 using Esteira.Domain.Entregas;
+using MassTransit;
 
 namespace Esteira.Application.Entregas.Liberacao
 {
     // Sem referência a EF: a unicidade AplicacaoId+CodigoFatia (reentrega simultânea do webhook) é o índice único do banco e sobe como
     // ViolacaoDeUnicidadeException no SaveChanges de quem chamou, que a traduz em 409.
-    public sealed class ControleDeFlags(IOpcoesDaOrquestracao opcoes, ILiberacaoRepositorio liberacoes, TimeProvider relogio) : IControleDeFlags
+    // As dependências depois do relógio só a decisão da Liberação usa (E7.2); AoPublicarFatiaAsync não precisa delas.
+    public sealed partial class ControleDeFlags(IOpcoesDaOrquestracao opcoes, ILiberacaoRepositorio liberacoes, TimeProvider relogio,
+        IProjetoRepositorio? projetos = null, IAcaoBotRepositorio? acoes = null, INotasRepositorio? notas = null,
+        IUnitOfWork? uow = null, IAuditoria? auditoria = null, IPublishEndpoint? publicador = null) : IControleDeFlags
     {
         public async Task<Result> AoPublicarFatiaAsync(FluxoEntity fluxo, CancellationToken cancellationToken = default)
         {

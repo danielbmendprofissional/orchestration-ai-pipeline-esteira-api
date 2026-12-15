@@ -53,7 +53,7 @@ namespace Esteira.Domain.Fatias
         // Ação do Fluxo (E4): outbox da orquestração, sem Fatia nem MR. Tipo de MR aqui é erro de programação.
         public static Result<AcaoBotEntity> CriarDeFluxo(
             long aplicacaoId, long projetoId, long fluxoId, TipoAcaoBot tipo, AmbienteDeploy ambiente, int tentativa,
-            long pedidaPorPessoaId, DateTime pedidaEm, string? comentario = null, long? pipelineNaChave = null)
+            long pedidaPorPessoaId, DateTime pedidaEm, string? comentario = null, long? pipelineNaChave = null, long? dependeDeAcaoId = null)
         {
             Guard.AgainstInvalidEnum<TipoAcaoBot>(tipo, nameof(tipo));
             Guard.AgainstInvalidEnum<AmbienteDeploy>(ambiente, nameof(ambiente));
@@ -67,6 +67,7 @@ namespace Esteira.Domain.Fatias
                 FluxoId = fluxoId,
                 Ambiente = ambiente,
                 MrIid = 0,
+                DependeDeAcaoId = dependeDeAcaoId,
                 Tipo = tipo,
                 Estado = EstadoAcaoBot.Pedida,
                 ChaveIdempotencia = MontarChaveDeFluxo(aplicacaoId, fluxoId, tipo, ambiente, tentativa, pipelineNaChave),

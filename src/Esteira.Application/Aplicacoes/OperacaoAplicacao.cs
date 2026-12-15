@@ -43,6 +43,8 @@ namespace Esteira.Application.Aplicacoes
         // Publicador ou MOR (E4b): reaplicar o rótulo de versão (imagem :X.Y.Z e tag git) que falhou.
         ReaplicarRotulo,
         // Membro, Aprovador técnico ou MOR (E5): editar e regenerar as Notas de entrega de um Fluxo.
-        EditarNotas
+        EditarNotas,
+        // Aprovador de negócio ou MOR (E7): decidir a Liberação das Fatias de uma Entrega publicada.
+        LiberarFatia
     }
 }

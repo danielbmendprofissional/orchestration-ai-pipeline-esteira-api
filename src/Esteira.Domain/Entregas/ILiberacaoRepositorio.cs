@@ -12,6 +12,11 @@ namespace Esteira.Domain.Entregas
         // A Entrega com todos os Fluxos, Fatias e Etapas (tracking).
         Task<EntregaEntity?> ObterEntregaAsync(long entregaId, CancellationToken cancellationToken = default);
 
+        // Com rastreio: a linha do flag de produção da Fatia no Projeto (código em maiúsculo).
+        Task<FlagDoAmbienteEntity?> ObterFlagAsync(long projetoId, string codigoFatia, CancellationToken cancellationToken = default);
+
+        Task AdicionarFlagAsync(FlagDoAmbienteEntity flag, CancellationToken cancellationToken = default);
+
         // O que o banco guarda como flag de produção do Projeto (sem rastreio).
         Task<IReadOnlyList<FlagDeProducao>> ListarFlagsDeProducaoAsync(long projetoId, CancellationToken cancellationToken = default);
     }
