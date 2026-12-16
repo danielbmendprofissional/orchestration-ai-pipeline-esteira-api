@@ -77,7 +77,8 @@ namespace Esteira.Application.Entregas.Liberacao
 
             await PublicarAsync(entrega, cancellationToken);
 
-            var estado = entrega.EstadoComLiberacao(codigos.Select(_ => EstadoLiberacao.Liberando).ToList()).Estado;
+            // Estado real depois do Decidir: Entrega encerrada = concluída (nenhuma Fatia a esperar); senão há Fatia liberando.
+            var estado = entrega.EstadoComLiberacao(entrega.Situacao == SituacaoEntrega.Encerrada ? [] : codigos.Select(_ => EstadoLiberacao.Liberando).ToList()).Estado;
             return Result<LiberacaoDecididaDto>.Sucesso(new LiberacaoDecididaDto(entrega.PublicId, EnumKebab.Texto(estado), codigos));
         }
 

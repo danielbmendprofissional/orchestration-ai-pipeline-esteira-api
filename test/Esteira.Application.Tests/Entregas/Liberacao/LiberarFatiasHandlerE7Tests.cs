@@ -98,6 +98,28 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
                 Arg.Is<ContextoDaLiberacao>(c => c.MotivoAutoaprovacao == "Sou o único responsável pela decisão hoje"), Arg.Any<CancellationToken>());
         }
 
+        [Fact, DisplayName("4: a resposta reflete a Entrega depois da decisão: sem Fatia a esperar (só Projeto da Esteira) a Entrega já está concluída")]
+        public async Task RespostaRefleteEntregaConcluida()
+        {
+            foreach (var f in _entrega.Fluxos)
+            {
+                f.Etapa(EtapaDoFluxo.Prd).IniciarExecucao(1, T0);
+                f.Etapa(EtapaDoFluxo.Prd).AplicarStatusDaPipeline("success", T0.AddMinutes(1));
+            }
+
+            _controle.DecidirLiberacaoAsync(Arg.Any<EntregaEntity>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<ContextoDaLiberacao>(), Arg.Any<CancellationToken>())
+                .Returns(_ =>
+                {
+                    typeof(EntregaEntity).GetProperty(nameof(EntregaEntity.LiberacaoDecididaEm))!.SetValue(_entrega, T0);
+                    typeof(EntregaEntity).GetProperty(nameof(EntregaEntity.Situacao))!.SetValue(_entrega, SituacaoEntrega.Encerrada);
+                    return Result.Sucesso();
+                });
+
+            var r = await Liberar();
+
+            r.Value.Estado.Should().Be("concluida");
+        }
+
         [Fact, DisplayName("5: lista vazia é válida e segue o mesmo caminho")]
         public async Task ListaVazia()
         {

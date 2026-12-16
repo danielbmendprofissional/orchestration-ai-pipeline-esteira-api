@@ -435,6 +435,28 @@ private async Task TornarDaEsteira(long projetoId)
             NadaGravado();
         }
 
+        [Fact, DisplayName("20: motivo só de espaços é recusado (10 espaços não valem 10 caracteres) e nada é gravado")]
+        public async Task MotivoSoDeEspacosEhRecusado()
+        {
+            Publicar();
+
+            var r = await DecidirComo(mor: true, new string(' ', 10), "B3");
+
+            r.Errors[0].Code.Should().Be("liberacao.motivo-invalido");
+            NadaGravado();
+        }
+
+        [Fact, DisplayName("20: o motivo é aparado antes de validar e de gravar")]
+        public async Task MotivoEhAparado()
+        {
+            Publicar();
+
+            var r = await DecidirComo(mor: true, $"   {MotivoAuto}  ", "B3");
+
+            r.IsSuccess.Should().BeTrue();
+            _lib["B3"].MotivoAutoaprovacao.Should().Be(MotivoAuto);
+        }
+
         [Fact, DisplayName("20: quem não abriu o Fluxo libera sem motivo e sem marca de autoaprovação")]
         public async Task OutraPessoaNaoAutoaprova()
         {

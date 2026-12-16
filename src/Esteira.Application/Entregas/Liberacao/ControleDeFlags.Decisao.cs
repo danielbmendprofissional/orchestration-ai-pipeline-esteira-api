@@ -42,11 +42,12 @@ namespace Esteira.Application.Entregas.Liberacao
 
             // Regra da E3: quem abriu o Fluxo (a Entrega) não libera; o MOR libera, marcado como autoaprovação e com motivo.
             var autoaprovacao = entrega.AbertaPorPessoaId == contexto.PessoaId;
+            var motivo = contexto.MotivoAutoaprovacao?.Trim();
             if (autoaprovacao)
             {
                 if (!contexto.EhMor)
                     return Result.Falha(LiberacaoErros.QuemAbriuNaoLibera);
-                if (contexto.MotivoAutoaprovacao is not { Length: >= 10 and <= 2000 })
+                if (motivo is not { Length: >= 10 and <= 2000 })
                     return Result.Falha(LiberacaoErros.MotivoInvalido);
             }
 
@@ -109,7 +110,7 @@ namespace Esteira.Application.Entregas.Liberacao
 
             foreach (var liberacao in liberacaoDe.Values)
             {
-                var decidida = liberacao.Decidir(contexto.Sub, contexto.Nome, agora, autoaprovacao, contexto.MotivoAutoaprovacao);
+                var decidida = liberacao.Decidir(contexto.Sub, contexto.Nome, agora, autoaprovacao, motivo);
                 if (!decidida.IsSuccess)
                     return decidida;
             }
@@ -149,7 +150,7 @@ namespace Esteira.Application.Entregas.Liberacao
             entrega.EncerrarSeConcluida([.. liberacaoDe.Values.Select(l => l.Estado)]);
 
             auditoria.Registrar("Entrega", entrega.PublicId, AcaoAuditoria.Alterou, null,
-                new { fatias = codigos, autoaprovacao, motivo = autoaprovacao ? contexto.MotivoAutoaprovacao : null, semFatias = codigos.Count == 0 },
+                new { fatias = codigos, autoaprovacao, motivo = autoaprovacao ? motivo : null, semFatias = codigos.Count == 0 },
                 new DadosDoRegistro(entrega.AplicacaoId, CategoriaAuditoria.Liberacao, UsuarioNome: contexto.Nome,
                     Verbo: codigos.Count == 0 ? "concluiu a Entrega sem liberar Fatias" : "decidiu a Liberação",
                     ObjetoCodigo: string.Join(',', codigos)));
