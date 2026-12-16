@@ -12,7 +12,7 @@ namespace Esteira.Domain.Entregas
     public sealed record FlagDeProducao(string CodigoFatia, bool Ligado);
 
     // E7.5: o que o leitor de divergência compara: o valor do banco e se a pipeline de aplicação ainda está em curso.
-    public sealed record FlagParaLeitura(string CodigoFatia, bool Ligado, EstadoDoFlag Estado);
+    public sealed record FlagParaLeitura(string CodigoFatia, bool Ligado, EstadoDoFlag Estado, DateTime AtualizadoEm = default);
 
     // E7 (spec 09, "Dados"): o estado do flag de produção de uma Fatia num Projeto; a fonte da verdade é o banco (ADR-0025).
     // Só `producao` por ora. O token de concorrência é o xmin (configuration); índice único ProjetoId+Ambiente+CodigoFatia.

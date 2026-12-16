@@ -353,6 +353,64 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
             _leitura.Estado.Should().Be(EstadoAcaoBot.Executando);
         }
 
+        [Fact, DisplayName("18: flag atualizado depois do início da leitura (aplicação terminou no meio) não é comparado: sem divergência falsa")]
+        public async Task IgnoraFlagAtualizadoDepoisDoInicioDaLeitura()
+        {
+            _banco[0] = new FlagParaLeitura("B2", true, EstadoDoFlag.Aplicado, Agora.AddMinutes(-1));
+            Artefato("""{"Features__B2":"false","Features__B3":"false"}""");
+
+            await Leitor().ConcluirLeiturasAsync(Ct);
+
+            _adicionadas.Should().BeEmpty();
+            _leitura.Estado.Should().Be(EstadoAcaoBot.Confirmada);
+        }
+
+        [Fact, DisplayName("18: flag atualizado antes do início da leitura continua sendo comparado")]
+        public async Task ComparaFlagAtualizadoAntesDaLeitura()
+        {
+            _banco[0] = new FlagParaLeitura("B2", true, EstadoDoFlag.Aplicado, Agora.AddMinutes(-30));
+            Artefato("""{"Features__B2":"false","Features__B3":"false"}""");
+
+            await Leitor().ConcluirLeiturasAsync(Ct);
+
+            _adicionadas.Should().ContainSingle().Which.CodigoFatia.Should().Be("B2");
+        }
+
+        [Fact, DisplayName("19: leitura executando sem pipeline registrada além do prazo vira incompleta (Projeto volta a receber leituras)")]
+        public async Task SemPipelineAlemDoPrazoFalha()
+        {
+            var velha = Definir(AcaoBotEntity.CriarDeFluxo(AppId, ProjetoId, FluxoId, TipoAcaoBot.LerFlags, AmbienteDeploy.Producao, 1, PessoaId, Agora.AddHours(-3)).Value, 602);
+            velha.Iniciar(Agora.AddHours(-3));
+            _acoes.ListarEmExecucaoPorTipoAsync(TipoAcaoBot.LerFlags, Arg.Any<CancellationToken>()).Returns(_ => (IReadOnlyList<AcaoBotEntity>)[velha]);
+
+            await Leitor().ConcluirLeiturasAsync(Ct);
+
+            (velha.Estado, velha.CodigoErro).Should().Be((EstadoAcaoBot.Falhou, "flag.leitura-incompleta"));
+        }
+
+        [Fact, DisplayName("19: leitura executando sem pipeline registrada ainda dentro do prazo segue executando")]
+        public async Task SemPipelineDentroDoPrazoEspera()
+        {
+            var recente = Definir(AcaoBotEntity.CriarDeFluxo(AppId, ProjetoId, FluxoId, TipoAcaoBot.LerFlags, AmbienteDeploy.Producao, 1, PessoaId, Agora.AddMinutes(-2)).Value, 603);
+            recente.Iniciar(Agora.AddMinutes(-2));
+            _acoes.ListarEmExecucaoPorTipoAsync(TipoAcaoBot.LerFlags, Arg.Any<CancellationToken>()).Returns(_ => (IReadOnlyList<AcaoBotEntity>)[recente]);
+
+            await Leitor().ConcluirLeiturasAsync(Ct);
+
+            recente.Estado.Should().Be(EstadoAcaoBot.Executando);
+        }
+
+        [Fact, DisplayName("19: contexto do GitLab não resolve (Projeto/Aplicação sumiu): a leitura vira incompleta, não fica executando para sempre")]
+        public async Task SemContextoFalha()
+        {
+            _projetos.ProjetosDaAplicacaoAsync(AppId, Arg.Any<CancellationToken>()).Returns([]);
+
+            await Leitor().ConcluirLeiturasAsync(Ct);
+
+            (_leitura.Estado, _leitura.CodigoErro).Should().Be((EstadoAcaoBot.Falhou, "flag.leitura-incompleta"));
+            _adicionadas.Should().BeEmpty();
+        }
+
         [Fact, DisplayName("18: uma passada conclui a leitura em curso e depois pede a próxima")]
         public async Task PassadaConcluiEPede()
         {

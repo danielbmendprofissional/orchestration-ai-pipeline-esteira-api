@@ -56,7 +56,7 @@ namespace Esteira.Data.Entregas
             => await contexto.Set<FlagDoAmbienteEntity>().AsNoTracking()
                 .Where(f => f.ProjetoId == projetoId && f.Ambiente == AmbienteDeploy.Producao)
                 .OrderBy(f => f.CodigoFatia)
-                .Select(f => new FlagParaLeitura(f.CodigoFatia, f.Ligado, f.Estado))
+                .Select(f => new FlagParaLeitura(f.CodigoFatia, f.Ligado, f.Estado, f.AtualizadoEm))
                 .ToListAsync(cancellationToken);
 
         public async Task<IReadOnlyList<long>> ListarProjetosComFlagAsync(CancellationToken cancellationToken = default)

@@ -94,8 +94,20 @@ namespace Esteira.Application.Entregas.Liberacao
 
         private async Task ConcluirAsync(AcaoBotEntity acao, CancellationToken ct)
         {
-            if (acao.PipelineId is not { } pipelineId || await contexto.ResolverAsync(acao, ct) is not { } doGitLab)
+            var agora = relogio.GetUtcNow().UtcDateTime;
+            if (await contexto.ResolverAsync(acao, ct) is not { } doGitLab)
+            {
+                await IncompletaAsync(acao, "o contexto do GitLab não resolve", agora);
                 return;
+            }
+
+            // Pipeline ainda não registrada: dentro do prazo espera o registro; passado o prazo a leitura não pode ficar presa.
+            if (acao.PipelineId is not { } pipelineId)
+            {
+                if (agora - acao.AtualizadaEm > PrazoDaLeitura)
+                    await IncompletaAsync(acao, "a pipeline não foi registrada no prazo", agora);
+                return;
+            }
 
             var pipeline = await gitlab.ObterPipelineAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, pipelineId, ct);
             if (!pipeline.IsSuccess)
@@ -105,7 +117,6 @@ namespace Esteira.Application.Entregas.Liberacao
                 return;
             }
 
-            var agora = relogio.GetUtcNow().UtcDateTime;
             var status = pipeline.Value.Status;
             if (string.Equals(status, "failed", StringComparison.OrdinalIgnoreCase) || string.Equals(status, "canceled", StringComparison.OrdinalIgnoreCase))
             {
@@ -159,7 +170,7 @@ namespace Esteira.Application.Entregas.Liberacao
             foreach (var linha in await liberacoes.ListarFlagsParaLeituraAsync(acao.ProjetoId, ct))
             {
                 // Pipeline de aplicação em curso: o banco já tem a intenção e o cluster ainda não.
-                if (linha.Estado == EstadoDoFlag.Aplicando)
+                if (linha.Estado == EstadoDoFlag.Aplicando || linha.AtualizadoEm > acao.PedidaEm)
                     continue;
 
                 var valorReal = FlagsReais.Valor(real, linha.CodigoFatia);
