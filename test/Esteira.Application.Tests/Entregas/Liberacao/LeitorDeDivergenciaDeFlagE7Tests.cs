@@ -331,6 +331,17 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
             _acoesAdicionadas.Should().ContainSingle().Which.ChaveIdempotencia.Should().Be($"{AppId}:{FluxoId}:ler-flags:producao:1");
         }
 
+        [Fact, DisplayName("E7.5 review A1: a tentativa da chave parte da contagem de leituras do Fluxo: custo constante, sem testar uma chave por leitura antiga")]
+        public async Task TentativaDeCustoConstante()
+        {
+            _acoes.ContarDoFluxoAsync(FluxoId, TipoAcaoBot.LerFlags, Arg.Any<CancellationToken>()).Returns(500);
+
+            await Leitor().PedirLeiturasAsync(Ct);
+
+            _acoesAdicionadas.Should().ContainSingle().Which.ChaveIdempotencia.Should().Be($"{AppId}:{FluxoId}:ler-flags:producao:500");
+            await _acoes.Received(1).ObterPorChaveAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        }
+
         [Fact, DisplayName("18: Projeto sem Fluxo vigente em produção não é lido")]
         public async Task SemFluxoVigente()
         {

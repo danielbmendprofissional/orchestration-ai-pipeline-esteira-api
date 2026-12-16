@@ -59,6 +59,9 @@ namespace Esteira.AcL.GitLab
         private static readonly Erro TagJaExiste = new(
             "gitlab.tag-ja-existe", "A tag já existe no GitLab apontando para outro SHA.", TipoErro.Conflict);
 
+        private const int TetoDoArtefato = 64 * 1024;
+        private static readonly Erro ArtefatoGrande = new(
+            "gitlab.artefato-grande", "O artefato do job passa do tamanho aceito (64 KB).", TipoErro.Failure);
         private static readonly Erro ArtefatoAusente = new(
             "gitlab.artefato-ausente", "O job não tem esse artefato (expirou, foi apagado ou não foi gerado).", TipoErro.NotFound);
 
@@ -514,7 +517,20 @@ namespace Esteira.AcL.GitLab
             if (!mensagem.IsSuccessStatusCode)
                 return Result<string>.Falha(ErroDeEscritaDoProjeto(mensagem.StatusCode));
 
-            return Result<string>.Sucesso(await mensagem.Content.ReadAsStringAsync(cancellationToken));
+            // Artefato de flags é pequeno: acima do teto, recusa sem ler tudo (Content-Length) ou corta na leitura (sem Content-Length).
+            if (mensagem.Content.Headers.ContentLength is > TetoDoArtefato)
+                return Result<string>.Falha(ArtefatoGrande);
+
+            await using var fluxo = await mensagem.Content.ReadAsStreamAsync(cancellationToken);
+            var buffer = new byte[TetoDoArtefato + 1];
+            var lidos = 0;
+            int n;
+            while (lidos < buffer.Length && (n = await fluxo.ReadAsync(buffer.AsMemory(lidos), cancellationToken)) > 0)
+                lidos += n;
+            if (lidos > TetoDoArtefato)
+                return Result<string>.Falha(ArtefatoGrande);
+
+            return Result<string>.Sucesso(Encoding.UTF8.GetString(buffer, 0, lidos));
         }
 
         public async Task<Result> ApagarTagAsync(

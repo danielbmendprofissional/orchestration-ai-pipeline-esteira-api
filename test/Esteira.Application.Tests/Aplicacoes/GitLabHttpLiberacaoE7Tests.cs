@@ -96,6 +96,37 @@ namespace Esteira.Application.Tests.Aplicacoes
             pedido.Headers.GetValues("PRIVATE-TOKEN").Should().ContainSingle().Which.Should().Be(Token);
         }
 
+        // Conteúdo sem Content-Length (chunked): o tamanho só aparece lendo.
+        private sealed class ConteudoSemTamanho(int bytes) : HttpContent
+        {
+            protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+                => await stream.WriteAsync(new byte[bytes]);
+
+            protected override bool TryComputeLength(out long length) { length = 0; return false; }
+        }
+
+        [Fact, DisplayName("E7.5 review A2: artefato acima de 64 KB (Content-Length) é recusado sem ler o corpo: gitlab.artefato-grande")]
+        public async Task ObterArtefato_GrandePeloContentLength()
+        {
+            var (gitlab, _) = Criar(_ => Json(HttpStatusCode.OK, new string('x', 70_000)));
+
+            var r = await gitlab.ObterArtefatoDoJobAsync("valuto", 10, 71, "flags-real.json", Ct);
+
+            r.IsSuccess.Should().BeFalse();
+            r.Errors[0].Code.Should().Be("gitlab.artefato-grande");
+        }
+
+        [Fact, DisplayName("E7.5 review A2: artefato acima de 64 KB sem Content-Length é cortado na leitura: gitlab.artefato-grande")]
+        public async Task ObterArtefato_GrandeSemContentLength()
+        {
+            var (gitlab, _) = Criar(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ConteudoSemTamanho(70_000) });
+
+            var r = await gitlab.ObterArtefatoDoJobAsync("valuto", 10, 71, "flags-real.json", Ct);
+
+            r.IsSuccess.Should().BeFalse();
+            r.Errors[0].Code.Should().Be("gitlab.artefato-grande");
+        }
+
         [Fact, DisplayName("ObterArtefatoDoJob: 404 vira gitlab.artefato-ausente; 5xx vira gitlab.indisponivel")]
         public async Task ObterArtefato_Erros()
         {

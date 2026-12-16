@@ -11,11 +11,13 @@ namespace Esteira.Application.Entregas.Liberacao
     // pelo fim de uma aplicação bem-sucedida. Só adiciona e publica: quem chama confirma a transação.
     internal static class PedidoDeLeituraDeFlags
     {
-        // Chave <app>:<fluxo>:ler-flags:producao:<tentativa>: pega a primeira tentativa livre (cada leitura incompleta deixa a sua).
+        // Chave <app>:<fluxo>:ler-flags:producao:<tentativa>: a primeira tentativa livre a partir da contagem (cada leitura incompleta deixa a sua).
         public static async Task<AcaoBotEntity?> PedirAsync(
             IAcaoBotRepositorio acoes, IPublishEndpoint publicador, long aplicacaoId, long projetoId, long fluxoId, long pessoaId, DateTime agora, CancellationToken ct)
         {
-            var tentativa = 0;
+            // Parte da contagem de leituras do Fluxo (as tentativas são sequenciais): uma consulta e, em geral, uma só checagem da chave;
+            // o laço só anda se a chave já existir (corrida ou lacuna).
+            var tentativa = await acoes.ContarDoFluxoAsync(fluxoId, TipoAcaoBot.LerFlags, ct);
             while (await acoes.ObterPorChaveAsync(
                 AcaoBotEntity.MontarChaveDeFluxo(aplicacaoId, fluxoId, TipoAcaoBot.LerFlags, AmbienteDeploy.Producao, tentativa), ct) is not null)
                 tentativa++;

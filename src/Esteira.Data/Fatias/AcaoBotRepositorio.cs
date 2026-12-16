@@ -29,6 +29,9 @@ namespace Esteira.Data.Fatias
             => contexto.Set<AcaoBotEntity>().AnyAsync(a => a.ProjetoId == projetoId && a.Tipo == tipo
                 && (a.Estado == EstadoAcaoBot.Pedida || a.Estado == EstadoAcaoBot.Executando), cancellationToken);
 
+        public Task<int> ContarDoFluxoAsync(long fluxoId, TipoAcaoBot tipo, CancellationToken cancellationToken = default)
+            => contexto.Set<AcaoBotEntity>().CountAsync(a => a.FluxoId == fluxoId && a.Tipo == tipo, cancellationToken);
+
         public Task<AcaoBotEntity?> ObterReexecucaoConfirmadaPorPipelineAsync(long projetoId, long pipelineId, CancellationToken cancellationToken = default)
             => contexto.Set<AcaoBotEntity>().FirstOrDefaultAsync(a => a.Tipo == TipoAcaoBot.Reexecutar && a.Estado == EstadoAcaoBot.Confirmada
                 && a.ProjetoId == projetoId && a.PipelineId == pipelineId, cancellationToken);
