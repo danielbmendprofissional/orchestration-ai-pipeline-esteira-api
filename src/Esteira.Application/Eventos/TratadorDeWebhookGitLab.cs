@@ -106,7 +106,10 @@ namespace Esteira.Application.Eventos
                 Texto(atributos, "ref") ?? string.Empty, Texto(atributos, "sha") ?? string.Empty), ct);
 
             // E7.3: pipeline da Ação `liberar` (id guardado nela): conclui a Ação e o flag/Fatia; nunca toca Etapa, ocupação nem Deploy.
-            if (await AplicarNaLiberacaoAsync(projeto, pipelineId, status, ct))
+            var liberacao = await AplicarNaLiberacaoAsync(projeto, pipelineId, status, ct);
+            if (!liberacao.IsSuccess)
+                return Result.Falha([.. liberacao.Errors]);
+            if (liberacao.Value)
                 return Result.Sucesso();
 
             // E4b.5: pipeline do `rotulo` (id guardado na Ação `rotular`): só grava o resultado no Fluxo; nunca toca Etapa, ocupação nem Entrega.
@@ -127,11 +130,12 @@ namespace Esteira.Application.Eventos
 
         // E7.3 (critérios 11 e 12): devolve true quando a pipeline é de uma Ação `liberar` (tratada aqui, com ou sem gravação). O fim da pipeline muda o
         // flag, a Fatia e a Entrega (IControleDeFlags) e confirma/falha a Ação na MESMA gravação; reentrega (Ação já fora de executando) não repete.
-        // Perder a corrida para outro webhook descarta tudo e responde sem erro. Nada aqui devolve erro ao webhook.
-        private async Task<bool> AplicarNaLiberacaoAsync(ProjetoDoWebhook projeto, long pipelineId, string status, CancellationToken ct)
+        // Perder a corrida para outro webhook descarta tudo e responde sem erro. Falha inesperada (banco etc.) descarta tudo e devolve 503: o GitLab
+        // reentrega e o tratamento é idempotente (Ação ainda `executando` repete; já concluída não).
+        private async Task<Result<bool>> AplicarNaLiberacaoAsync(ProjetoDoWebhook projeto, long pipelineId, string status, CancellationToken ct)
         {
             if (opcoesDaOrquestracao?.E7Ligada != true || controleDeFlags is null || entregas is null || unitOfWork is null)
-                return false;
+                return Result<bool>.Sucesso(false);
 
             var sucesso = string.Equals(status, "success", StringComparison.OrdinalIgnoreCase);
             var falha = string.Equals(status, "failed", StringComparison.OrdinalIgnoreCase) || string.Equals(status, "canceled", StringComparison.OrdinalIgnoreCase);
@@ -140,16 +144,16 @@ namespace Esteira.Application.Eventos
                 var acao = await acoes.ObterPorPipelineAsync(projeto.ProjetoId, pipelineId, TipoAcaoBot.Liberar, ct)
                     ?? await acoes.ObterPorPipelineAsync(projeto.ProjetoId, pipelineId, TipoAcaoBot.AplicarFlags, ct);
                 if (acao?.FluxoId is not { } fluxoId)
-                    return false;
+                    return Result<bool>.Sucesso(false);
                 if ((!sucesso && !falha) || acao.Estado != EstadoAcaoBot.Executando)
-                    return true;
+                    return Result<bool>.Sucesso(true);
 
                 var fim = await controleDeFlags.AoFimDaPipelineAsync(acao, sucesso, ct);
                 if (!fim.IsSuccess)
                 {
                     log.LogWarning("Pipeline {Pipeline}: o fim da liberação foi recusado ({Codigo}); nada gravado.", pipelineId, fim.Errors.FirstOrDefault()?.Code);
                     unitOfWork.DescartarRastreamento();
-                    return true;
+                    return Result<bool>.Sucesso(true);
                 }
 
                 var concluida = sucesso
@@ -158,7 +162,7 @@ namespace Esteira.Application.Eventos
                 if (concluida.Situacao is not (SituacaoDaExecucao.Concluida or SituacaoDaExecucao.Falhou) || (sucesso && concluida.Situacao != SituacaoDaExecucao.Concluida))
                 {
                     unitOfWork.DescartarRastreamento();
-                    return true;
+                    return Result<bool>.Sucesso(true);
                 }
 
                 var achado = await entregas.ObterFluxoParaDisparoAsync(fluxoId, ct);
@@ -173,11 +177,12 @@ namespace Esteira.Application.Eventos
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                log.LogWarning(ex, "Pipeline {Pipeline}: falha ao concluir a liberação; webhook segue sem erro.", pipelineId);
+                log.LogWarning(ex, "Pipeline {Pipeline}: falha ao concluir a liberação; webhook devolve 503 para reentrega.", pipelineId);
                 unitOfWork.DescartarRastreamento();
+                return Result<bool>.Falha(new Erro("webhook.liberacao-indisponivel", "Não foi possível concluir a liberação agora; reentregue o webhook.", TipoErro.Unavailable));
             }
 
-            return true;
+            return Result<bool>.Sucesso(true);
         }
 
         // E4b.5: devolve true quando a pipeline é de uma Ação `rotular` (tratada aqui, com ou sem gravação). Nada devolve erro ao webhook.

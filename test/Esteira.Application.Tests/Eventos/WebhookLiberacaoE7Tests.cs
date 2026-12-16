@@ -183,6 +183,18 @@ namespace Esteira.Application.Tests.Eventos
             _uow.Received(1).DescartarRastreamento();
         }
 
+        [Fact, DisplayName("E7.3 review B1: falha inesperada ao concluir a liberação descarta o rastreio e o webhook responde 503 (o GitLab reentrega)")]
+        public async Task FalhaInesperadaPedeReentrega()
+        {
+            _uow.SaveChangesAsync().Returns<Task<int>>(_ => throw new InvalidOperationException("banco fora"));
+
+            var r = await Tratador().TratarAsync("Pipeline Hook", Corpo("success"), Ct);
+
+            r.IsSuccess.Should().BeFalse();
+            r.Errors[0].Type.Should().Be(TipoErro.Unavailable);
+            _uow.Received().DescartarRastreamento();
+        }
+
         [Fact, DisplayName("11: recusa do controle não confirma a Ação nem grava")]
         public async Task RecusaDoControle()
         {
