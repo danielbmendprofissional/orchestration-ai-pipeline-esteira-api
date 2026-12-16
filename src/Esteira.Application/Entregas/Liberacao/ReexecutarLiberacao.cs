@@ -69,7 +69,7 @@ namespace Esteira.Application.Entregas.Liberacao
 
             await PublicarAsync(entrega, cancellationToken);
 
-            var estado = entrega.EstadoComLiberacao([EstadoLiberacao.Liberando]).Estado;
+            var estado = entrega.EstadoComLiberacao(entrega.Situacao == SituacaoEntrega.Encerrada ? [] : [EstadoLiberacao.Liberando]).Estado;
             return Result<LiberacaoDecididaDto>.Sucesso(new LiberacaoDecididaDto(entrega.PublicId, EnumKebab.Texto(estado), [codigo]));
         }
 

@@ -85,6 +85,23 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
             });
         }
 
+        [Fact, DisplayName("E7.4 review C1: se a Reexecução encerrou a Entrega (nada pendente), a resposta traz o estado reavaliado, não liberando")]
+        public async Task EstadoDepoisDeEncerrar()
+        {
+            var fluxo = _entrega.Fluxos[0];
+            fluxo.Etapa(EtapaDoFluxo.Prd).IniciarExecucao(1, T0);
+            fluxo.Etapa(EtapaDoFluxo.Prd).AplicarStatusDaPipeline("success", T0.AddMinutes(1));
+            _entrega.RegistrarDecisaoDeLiberacao("sub-9", T0.AddMinutes(2)).IsSuccess.Should().BeTrue();
+            _controle.ReexecutarLiberacaoAsync(Arg.Any<EntregaEntity>(), Arg.Any<string>(), Arg.Any<ContextoDaLiberacao>(), Arg.Any<CancellationToken>())
+                .Returns(_ => { _entrega.EncerrarSeConcluida([EstadoLiberacao.Liberada]); return Result.Sucesso(); });
+
+            var r = await Reexecutar();
+
+            r.IsSuccess.Should().BeTrue();
+            _entrega.Situacao.Should().Be(SituacaoEntrega.Encerrada);
+            r.Value.Estado.Should().Be("concluida");
+        }
+
         [Fact, DisplayName("13: Entrega inexistente e pessoa sem papel respondem o mesmo 404")]
         public async Task NaoEncontradaESemPapel()
         {

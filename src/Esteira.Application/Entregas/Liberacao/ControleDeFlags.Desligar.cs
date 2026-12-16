@@ -10,6 +10,8 @@ namespace Esteira.Application.Entregas.Liberacao
     {
         public static readonly Erro MotivoObrigatorio = new("flag.motivo-obrigatorio", "Informe o motivo de desligar o flag.", TipoErro.Validation);
 
+        public static readonly Erro MotivoInvalido = new("flag.motivo-invalido", "O motivo de desligar o flag deve ter de 10 a 2000 caracteres.", TipoErro.Validation);
+
         public static Erro NaoEstaLigada(string codigo) => new("flag.nao-esta-ligada", $"O flag da Fatia {codigo} não está ligado.", TipoErro.Conflict);
 
         public static Erro SemEstado(string codigo) => new("flag.sem-estado", $"A Fatia {codigo} não tem estado de flag em produção para reaplicar.", TipoErro.Conflict);
@@ -28,6 +30,8 @@ namespace Esteira.Application.Entregas.Liberacao
 
             if (string.IsNullOrWhiteSpace(motivo))
                 return Result.Falha(FlagErros.MotivoObrigatorio);
+            if (motivo.Trim() is not { Length: >= 10 and <= 2000 })
+                return Result.Falha(FlagErros.MotivoInvalido);
 
             var codigo = (codigoFatia ?? string.Empty).Trim().ToUpperInvariant();
             var liberacao = await liberacoes.ObterAsync(contexto.AplicacaoId, codigo, cancellationToken);

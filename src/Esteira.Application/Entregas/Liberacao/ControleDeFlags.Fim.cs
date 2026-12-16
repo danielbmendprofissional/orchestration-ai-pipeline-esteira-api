@@ -116,6 +116,10 @@ namespace Esteira.Application.Entregas.Liberacao
                 var liberada = liberacao.MarcarLiberada(agora);
                 if (!liberada.IsSuccess)
                     return liberada;
+
+                // Nenhuma pipeline vai reavaliar a Entrega: se esta era a última Fatia a esperar, ela conclui agora.
+                var daEntrega = await liberacoes.ListarDaEntregaAsync(entrega.Id, cancellationToken);
+                entrega.EncerrarSeConcluida([.. daEntrega.Where(l => l.DecididaEm is not null).Select(l => l.Estado)]);
             }
             else
             {

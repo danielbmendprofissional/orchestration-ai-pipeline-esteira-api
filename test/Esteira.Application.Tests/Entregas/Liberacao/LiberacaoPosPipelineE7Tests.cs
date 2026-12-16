@@ -258,6 +258,21 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
             Pedidas().Should().Equal(nova.ChaveIdempotencia);
         }
 
+        [Fact, DisplayName("E7.4 review C1: Reexecutar sem Projeto pendente libera a Fatia e reavalia a Entrega (encerra, Concluida)")]
+        public async Task ReexecutaSemPendenteReavaliaAEntrega()
+        {
+            _lib["B2"].MarcarLiberada(T0).IsSuccess.Should().BeTrue();
+            _lib["B3"].MarcarFalhaAoLiberar().IsSuccess.Should().BeTrue();
+            _flags[(Api, "B3")].MarcarAplicado(T0).IsSuccess.Should().BeTrue();
+
+            var r = await Controle().ReexecutarLiberacaoAsync(_entrega, "B3", Contexto(), Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            _lib["B3"].Estado.Should().Be(EstadoLiberacao.Liberada);
+            _acoesAdicionadas.Should().BeEmpty();
+            _entrega.Situacao.Should().Be(SituacaoEntrega.Encerrada);
+        }
+
         [Theory, DisplayName("13: Fatia fora de falha-ao-liberar (liberando, liberada, aguardando) ou de outra Entrega: 409 liberacao.reexecucao-invalida, nada gravado")]
         [InlineData("liberando")]
         [InlineData("liberada")]

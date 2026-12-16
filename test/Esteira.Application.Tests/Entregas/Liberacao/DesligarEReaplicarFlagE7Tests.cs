@@ -193,6 +193,27 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
             (Flag(Api, "B3").Ligado, _lib["B3"].Estado).Should().Be((true, EstadoLiberacao.Liberada));
         }
 
+        [Theory, DisplayName("E7.4 review C2: motivo fora de 10 a 2000 caracteres (após trim) é 400 flag.motivo-invalido e nada é gravado")]
+        [InlineData("curto")]
+        [InlineData("  curto     ")]
+        public async Task MotivoForaDoLimite(string motivo)
+        {
+            var r = await Desligar("B3", motivo);
+
+            (r.Errors[0].Code, r.Errors[0].Type).Should().Be(("flag.motivo-invalido", TipoErro.Validation));
+            Pedidas().Should().BeEmpty();
+            (Flag(Api, "B3").Ligado, _lib["B3"].Estado).Should().Be((true, EstadoLiberacao.Liberada));
+        }
+
+        [Fact, DisplayName("E7.4 review C2: motivo acima de 2000 caracteres é 400 flag.motivo-invalido")]
+        public async Task MotivoGrandeDemais()
+        {
+            var r = await Desligar("B3", new string('a', 2001));
+
+            (r.Errors[0].Code, r.Errors[0].Type).Should().Be(("flag.motivo-invalido", TipoErro.Validation));
+            Pedidas().Should().BeEmpty();
+        }
+
         [Fact, DisplayName("14: Fatia que não está ligada (aguardando) responde 409 flag.nao-esta-ligada e nada é gravado")]
         public async Task FatiaNaoLigada()
         {
