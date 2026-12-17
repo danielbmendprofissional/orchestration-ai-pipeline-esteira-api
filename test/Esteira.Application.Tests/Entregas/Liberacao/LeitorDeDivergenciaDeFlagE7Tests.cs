@@ -411,6 +411,19 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
             recente.Estado.Should().Be(EstadoAcaoBot.Executando);
         }
 
+        [Fact, DisplayName("19: leitura pedida (mensagem perdida) além do prazo vira incompleta; dentro do prazo segue pedida")]
+        public async Task PedidaAlemDoPrazoFalha()
+        {
+            var velha = Definir(AcaoBotEntity.CriarDeFluxo(AppId, ProjetoId, FluxoId, TipoAcaoBot.LerFlags, AmbienteDeploy.Producao, 1, PessoaId, Agora.AddHours(-3)).Value, 604);
+            var recente = Definir(AcaoBotEntity.CriarDeFluxo(AppId, ProjetoId, FluxoId, TipoAcaoBot.LerFlags, AmbienteDeploy.Producao, 2, PessoaId, Agora.AddMinutes(-2)).Value, 605);
+            _acoes.ListarPedidasPorTipoAsync(TipoAcaoBot.LerFlags, Arg.Any<CancellationToken>()).Returns(_ => (IReadOnlyList<AcaoBotEntity>)[velha, recente]);
+
+            await Leitor().ConcluirLeiturasAsync(Ct);
+
+            (velha.Estado, velha.CodigoErro).Should().Be((EstadoAcaoBot.Falhou, "flag.leitura-incompleta"));
+            recente.Estado.Should().Be(EstadoAcaoBot.Pedida);
+        }
+
         [Fact, DisplayName("19: contexto do GitLab não resolve (Projeto/Aplicação sumiu): a leitura vira incompleta, não fica executando para sempre")]
         public async Task SemContextoFalha()
         {

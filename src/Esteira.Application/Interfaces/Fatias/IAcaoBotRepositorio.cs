@@ -18,6 +18,9 @@ namespace Esteira.Application.Interfaces.Fatias
         // Ações de um tipo em `executando` (base da consulta periódica da pipeline do `abrir-review`).
         Task<IReadOnlyList<AcaoBotEntity>> ListarEmExecucaoPorTipoAsync(TipoAcaoBot tipo, CancellationToken cancellationToken = default);
 
+        // Ações de um tipo em `pedida` (E7.5 review: a leitura de flags cuja mensagem se perdeu não pode bloquear o Projeto para sempre).
+        Task<IReadOnlyList<AcaoBotEntity>> ListarPedidasPorTipoAsync(TipoAcaoBot tipo, CancellationToken cancellationToken = default);
+
         // Trava de transação (pg_advisory_xact_lock) por Aplicação+Fatia: serializa os pedidos de Ação da mesma Fatia.
         // Só vale dentro de uma transação aberta; solta no commit/rollback. Chamar antes de reler as Ações da Fatia.
         Task TravarFatiaAsync(long aplicacaoId, string fatiaCodigo, CancellationToken cancellationToken = default);

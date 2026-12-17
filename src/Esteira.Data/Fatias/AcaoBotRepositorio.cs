@@ -25,6 +25,11 @@ namespace Esteira.Data.Fatias
                 .Where(a => a.Tipo == tipo && a.Estado == EstadoAcaoBot.Executando)
                 .OrderBy(a => a.Id).ToListAsync(cancellationToken);
 
+        public async Task<IReadOnlyList<AcaoBotEntity>> ListarPedidasPorTipoAsync(TipoAcaoBot tipo, CancellationToken cancellationToken = default)
+            => await contexto.Set<AcaoBotEntity>()
+                .Where(a => a.Tipo == tipo && a.Estado == EstadoAcaoBot.Pedida)
+                .OrderBy(a => a.Id).ToListAsync(cancellationToken);
+
         public Task<bool> ExisteEmCursoDoProjetoAsync(long projetoId, TipoAcaoBot tipo, CancellationToken cancellationToken = default)
             => contexto.Set<AcaoBotEntity>().AnyAsync(a => a.ProjetoId == projetoId && a.Tipo == tipo
                 && (a.Estado == EstadoAcaoBot.Pedida || a.Estado == EstadoAcaoBot.Executando), cancellationToken);

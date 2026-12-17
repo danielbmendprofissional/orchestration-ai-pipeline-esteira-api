@@ -57,6 +57,31 @@ namespace Esteira.Application.Entregas.Liberacao
                     uow.DescartarRastreamento();
                 }
             }
+
+            // Ação `pedida` cuja mensagem se perdeu nunca vira `executando`: passado o prazo vira incompleta (senão bloqueia o Projeto para sempre).
+            foreach (var acao in await acoes.ListarPedidasPorTipoAsync(TipoAcaoBot.LerFlags, ct))
+            {
+                try
+                {
+                    var agora = relogio.GetUtcNow().UtcDateTime;
+                    if (agora - acao.PedidaEm <= PrazoDaLeitura)
+                        continue;
+
+                    // Pedida -> Falhou não é transição do domínio: passa por executando, como se o executor a tivesse começado.
+                    _ = acao.Iniciar(agora);
+                    await IncompletaAsync(acao, "a ação não foi executada no prazo", agora);
+                }
+                catch (Exception ex) when (ex is ConcorrenciaOtimistaException or ViolacaoDeUnicidadeException)
+                {
+                    log.LogInformation("Leitura de flags {Acao}: outra gravação concluiu antes; o vencedor prevalece.", acao.PublicId);
+                    uow.DescartarRastreamento();
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    log.LogWarning("Leitura de flags {Acao} pedida falhou ({Tipo}); segue na próxima passada.", acao.PublicId, ex.GetType().Name);
+                    uow.DescartarRastreamento();
+                }
+            }
         }
 
         // Pede a leitura de cada Projeto com linha de flag, sem leitura em curso e com Fluxo vigente em produção.
