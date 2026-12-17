@@ -45,6 +45,7 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
         private readonly Dictionary<string, AcaoBotEntity> _porChave = [];
         private readonly List<FlagParaLeitura> _banco = [new("B2", true, EstadoDoFlag.Aplicado), new("B3", false, EstadoDoFlag.Aplicado)];
         private readonly AcaoBotEntity _leitura;
+        private readonly FakeLogger<LeitorDeDivergenciaDeFlag> _log = new();
 
         public LeitorDeDivergenciaDeFlagE7Tests()
         {
@@ -91,7 +92,7 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
 
         private LeitorDeDivergenciaDeFlag Leitor()
             => new(_opcoes, _liberacoes, _acoes, new ContextoGitLabDaAcao(_aplicacoes, _projetos, new FakeLogger<ContextoGitLabDaAcao>()), _gitlab,
-                _uow, _auditoria, _publicador, new RelogioFixo(), new FakeLogger<LeitorDeDivergenciaDeFlag>());
+                _uow, _auditoria, _publicador, new RelogioFixo(), _log);
 
         private void PipelineEm(string status)
             => _gitlab.ObterPipelineAsync(Grupo, ProjetoGitLabId, PipelineId, Arg.Any<CancellationToken>()).Returns(Result<PipelineGitLabDto>.Sucesso(new(PipelineId, status)));
@@ -433,6 +434,58 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
 
             (_leitura.Estado, _leitura.CodigoErro).Should().Be((EstadoAcaoBot.Falhou, "flag.leitura-incompleta"));
             _adicionadas.Should().BeEmpty();
+        }
+
+        // Simula o rastreamento do EF: o que a lista devolve fica anexado; DescartarRastreamento desanexa tudo; ObterAsync(id) recarrega (anexa);
+        // SaveChanges só persiste o que está anexado.
+        [Fact, DisplayName("E7 review: a falha de uma leitura não faz perder a conclusão das outras (descartar o rastreamento não desanexa as demais)")]
+        public async Task FalhaDeUmaLeituraNaoAfetaAsOutras()
+        {
+            var primeira = Definir(AcaoBotEntity.CriarDeFluxo(AppId, ProjetoId, FluxoId, TipoAcaoBot.LerFlags, AmbienteDeploy.Producao, 1, PessoaId, Agora.AddMinutes(-5)).Value, 700);
+            primeira.Iniciar(Agora.AddMinutes(-4));
+            primeira.RegistrarPipeline(9701);
+            _gitlab.ObterPipelineAsync(Grupo, ProjetoGitLabId, 9701, Arg.Any<CancellationToken>()).Returns<Result<PipelineGitLabDto>>(_ => throw new InvalidOperationException("boom"));
+
+            var anexadas = new HashSet<AcaoBotEntity>();
+            var persistidas = new Dictionary<long, EstadoAcaoBot>();
+            _acoes.ListarEmExecucaoPorTipoAsync(TipoAcaoBot.LerFlags, Arg.Any<CancellationToken>()).Returns(_ =>
+            {
+                anexadas.Add(primeira);
+                anexadas.Add(_leitura);
+                return (IReadOnlyList<AcaoBotEntity>)[primeira, _leitura];
+            });
+            _acoes.ObterAsync(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(c =>
+            {
+                var a = c.ArgAt<long>(0) == primeira.Id ? primeira : c.ArgAt<long>(0) == _leitura.Id ? _leitura : null;
+                if (a is not null)
+                    anexadas.Add(a);
+                return a;
+            });
+            _uow.When(u => u.DescartarRastreamento()).Do(_ => anexadas.Clear());
+            _uow.SaveChangesAsync().Returns(_ =>
+            {
+                foreach (var a in anexadas)
+                    persistidas[a.Id] = a.Estado;
+                return 1;
+            });
+
+            await Leitor().ConcluirLeiturasAsync(Ct);
+
+            persistidas.Should().ContainKey(_leitura.Id).WhoseValue.Should().Be(EstadoAcaoBot.Confirmada);
+        }
+
+        [Fact, DisplayName("E7 review: transição recusada ao vencer o prazo da Ação pedida é registrada (warning) e nada é gravado")]
+        public async Task TransicaoRecusadaEhRegistrada()
+        {
+            var cancelada = Definir(AcaoBotEntity.CriarDeFluxo(AppId, ProjetoId, FluxoId, TipoAcaoBot.LerFlags, AmbienteDeploy.Producao, 1, PessoaId, Agora.AddHours(-3)).Value, 710);
+            cancelada.Cancelar(Agora.AddHours(-2)).IsSuccess.Should().BeTrue();
+            _acoes.ListarEmExecucaoPorTipoAsync(TipoAcaoBot.LerFlags, Arg.Any<CancellationToken>()).Returns([]);
+            _acoes.ListarPedidasPorTipoAsync(TipoAcaoBot.LerFlags, Arg.Any<CancellationToken>()).Returns(_ => (IReadOnlyList<AcaoBotEntity>)[cancelada]);
+
+            await Leitor().ConcluirLeiturasAsync(Ct);
+
+            _log.Collector.GetSnapshot().Should().Contain(r => r.Level == Microsoft.Extensions.Logging.LogLevel.Warning && r.Message.Contains("recusad"));
+            await _uow.DidNotReceive().SaveChangesAsync();
         }
 
         [Fact, DisplayName("18: uma passada conclui a leitura em curso e depois pede a próxima")]

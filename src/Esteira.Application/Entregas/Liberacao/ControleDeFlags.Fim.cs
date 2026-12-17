@@ -21,45 +21,15 @@ namespace Esteira.Application.Entregas.Liberacao
             var entrega = await liberacoes.ObterEntregaDoFluxoAsync(fluxoId, cancellationToken);
             var agora = relogio.GetUtcNow().UtcDateTime;
             var codigos = CodigosDaAcao(acao);
-            if (entrega is null)
-            {
-                // Sem a Entrega não há Liberação a atualizar, mas o flag não pode ficar `aplicando` (travaria Desligar/Reaplicar/Reexecutar).
-                foreach (var codigo in codigos)
-                    await ResolverFlagAsync(acao.ProjetoId, codigo, sucesso, agora, cancellationToken);
-                return Result.Sucesso();
-            }
-
-
-            var dependentes = (await acoes.ListarDependentesAsync(acao.Id, cancellationToken)).Where(a => a.Estado == EstadoAcaoBot.Pedida).ToList();
-
+            var afetadas = codigos.ToList();
             foreach (var codigo in codigos)
                 await ResolverFlagAsync(acao.ProjetoId, codigo, sucesso, agora, cancellationToken);
+            await TratarDependentesAsync(acao, sucesso, agora, afetadas, cancellationToken);
 
-            var afetadas = codigos.ToList();
-            for (var i = 0; i < dependentes.Count; i++)
-            {
-                var dependente = dependentes[i];
-                if (sucesso)
-                {
-                    // O Projeto dependente só é pedido ao consumer depois que este confirmou (a Ação confirma na mesma gravação).
-                    await publicador.Publish(
-                        new AcaoBotPedida(dependente.PublicId, EnumKebab.Texto(dependente.Tipo), string.Empty, dependente.ChaveIdempotencia), cancellationToken);
-                    continue;
-                }
-
-                // A Ação de que dependia falhou: nunca vai rodar. O flag dele fica `falhou` (a intenção segue no banco) até a Reexecução.
-                if (!dependente.Cancelar(agora).IsSuccess)
-                    continue;
-                foreach (var codigo in CodigosDaAcao(dependente))
-                {
-                    await ResolverFlagAsync(dependente.ProjetoId, codigo, false, agora, cancellationToken);
-                    if (!afetadas.Contains(codigo))
-                        afetadas.Add(codigo);
-                }
-
-                // Cadeia (Ações que esperam por mais de uma dependência ficam em fila): quem esperava esta também nunca vai rodar.
-                dependentes.AddRange((await acoes.ListarDependentesAsync(dependente.Id, cancellationToken)).Where(a => a.Estado == EstadoAcaoBot.Pedida));
-            }
+            // Sem a Entrega não há Liberação a atualizar, mas o flag não pode ficar `aplicando` (travaria Desligar/Reaplicar/Reexecutar)
+            // e as Ações dependentes seguem o mesmo destino da Ação (resolvidos acima).
+            if (entrega is null)
+                return Result.Sucesso();
 
             // E7.4: AplicarFlags (Desligar e Reaplicar) só aplica o flag; a Fatia já está onde o comando a deixou.
             foreach (var codigo in acao.Tipo == TipoAcaoBot.Liberar ? afetadas : [])
@@ -145,6 +115,39 @@ namespace Esteira.Application.Entregas.Liberacao
                 new DadosDoRegistro(entrega.AplicacaoId, CategoriaAuditoria.Liberacao, UsuarioNome: contexto.Nome,
                     Verbo: "reexecutou a Liberação", ObjetoCodigo: codigo));
             return Result.Sucesso();
+        }
+
+        // Sucesso: pede ao consumer as Ações dependentes. Falha: cancela-as (e as que esperam por elas), marca o flag delas `falhou` e acrescenta os códigos a `afetadas`.
+        private async Task TratarDependentesAsync(AcaoBotEntity acao, bool sucesso, DateTime agora, List<string> afetadas, CancellationToken ct)
+        {
+            if (acoes is null || publicador is null)
+                throw new InvalidOperationException("ControleDeFlags sem as dependências do fim da pipeline.");
+
+            var dependentes = (await acoes.ListarDependentesAsync(acao.Id, ct)).Where(a => a.Estado == EstadoAcaoBot.Pedida).ToList();
+            for (var i = 0; i < dependentes.Count; i++)
+            {
+                var dependente = dependentes[i];
+                if (sucesso)
+                {
+                    // O Projeto dependente só é pedido ao consumer depois que este confirmou (a Ação confirma na mesma gravação).
+                    await publicador.Publish(
+                        new AcaoBotPedida(dependente.PublicId, EnumKebab.Texto(dependente.Tipo), string.Empty, dependente.ChaveIdempotencia), ct);
+                    continue;
+                }
+
+                // A Ação de que dependia falhou: nunca vai rodar. O flag dele fica `falhou` (a intenção segue no banco) até a Reexecução.
+                if (!dependente.Cancelar(agora).IsSuccess)
+                    continue;
+                foreach (var codigo in CodigosDaAcao(dependente))
+                {
+                    await ResolverFlagAsync(dependente.ProjetoId, codigo, false, agora, ct);
+                    if (!afetadas.Contains(codigo))
+                        afetadas.Add(codigo);
+                }
+
+                // Cadeia (Ações que esperam por mais de uma dependência ficam em fila): quem esperava esta também nunca vai rodar.
+                dependentes.AddRange((await acoes.ListarDependentesAsync(dependente.Id, ct)).Where(a => a.Estado == EstadoAcaoBot.Pedida));
+            }
         }
 
         private static List<string> CodigosDaAcao(AcaoBotEntity acao)

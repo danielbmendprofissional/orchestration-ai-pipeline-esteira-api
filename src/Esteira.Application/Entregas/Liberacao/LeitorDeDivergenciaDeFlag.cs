@@ -40,46 +40,76 @@ namespace Esteira.Application.Entregas.Liberacao
             if (!opcoes.E7Ligada)
                 return;
 
-            foreach (var acao in await acoes.ListarEmExecucaoPorTipoAsync(TipoAcaoBot.LerFlags, ct))
+            // DescartarRastreamento desanexa TODAS as entidades da lista: depois de um descarte, cada Ação seguinte é recarregada por Id
+            // (nova instância rastreada), senão o Confirmar/Falhar + SaveChanges dela não persistiria, sem erro.
+            var descartou = false;
+            foreach (var listada in await acoes.ListarEmExecucaoPorTipoAsync(TipoAcaoBot.LerFlags, ct))
             {
+                var acao = listada;
                 try
                 {
+                    if (descartou)
+                    {
+                        if (await acoes.ObterAsync(listada.Id, ct) is not { } recarregada)
+                            continue;
+                        acao = recarregada;
+                    }
+
                     await ConcluirAsync(acao, ct);
                 }
                 catch (Exception ex) when (ex is ConcorrenciaOtimistaException or ViolacaoDeUnicidadeException)
                 {
                     log.LogInformation("Leitura de flags {Acao}: outra gravação concluiu antes; o vencedor prevalece.", acao.PublicId);
                     uow.DescartarRastreamento();
+                    descartou = true;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     log.LogWarning("Leitura de flags {Acao} falhou ({Tipo}); segue na próxima passada.", acao.PublicId, ex.GetType().Name);
                     uow.DescartarRastreamento();
+                    descartou = true;
                 }
             }
 
             // Ação `pedida` cuja mensagem se perdeu nunca vira `executando`: passado o prazo vira incompleta (senão bloqueia o Projeto para sempre).
-            foreach (var acao in await acoes.ListarPedidasPorTipoAsync(TipoAcaoBot.LerFlags, ct))
+            descartou = false;
+            foreach (var listada in await acoes.ListarPedidasPorTipoAsync(TipoAcaoBot.LerFlags, ct))
             {
+                var acao = listada;
                 try
                 {
+                    if (descartou)
+                    {
+                        if (await acoes.ObterAsync(listada.Id, ct) is not { } recarregada)
+                            continue;
+                        acao = recarregada;
+                    }
+
                     var agora = relogio.GetUtcNow().UtcDateTime;
                     if (agora - acao.PedidaEm <= PrazoDaLeitura)
                         continue;
 
                     // Pedida -> Falhou não é transição do domínio: passa por executando, como se o executor a tivesse começado.
-                    _ = acao.Iniciar(agora);
+                    var iniciada = acao.Iniciar(agora);
+                    if (!iniciada.IsSuccess)
+                    {
+                        log.LogWarning("Leitura de flags {Acao} pedida: transição para executando recusada ({Codigo}); nada gravado.", acao.PublicId, iniciada.Errors[0].Code);
+                        continue;
+                    }
+
                     await IncompletaAsync(acao, "a ação não foi executada no prazo", agora);
                 }
                 catch (Exception ex) when (ex is ConcorrenciaOtimistaException or ViolacaoDeUnicidadeException)
                 {
                     log.LogInformation("Leitura de flags {Acao}: outra gravação concluiu antes; o vencedor prevalece.", acao.PublicId);
                     uow.DescartarRastreamento();
+                    descartou = true;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     log.LogWarning("Leitura de flags {Acao} pedida falhou ({Tipo}); segue na próxima passada.", acao.PublicId, ex.GetType().Name);
                     uow.DescartarRastreamento();
+                    descartou = true;
                 }
             }
         }
@@ -186,7 +216,9 @@ namespace Esteira.Application.Entregas.Liberacao
             }
 
             await CompararAsync(acao, real.Value, agora, ct);
-            _ = acao.Confirmar(agora);
+            var confirmada = acao.Confirmar(agora);
+            if (!confirmada.IsSuccess)
+                log.LogWarning("Leitura de flags {Acao}: transição para confirmada recusada ({Codigo}).", acao.PublicId, confirmada.Errors[0].Code);
             await uow.SaveChangesAsync();
         }
 
@@ -227,7 +259,13 @@ namespace Esteira.Application.Entregas.Liberacao
         private async Task IncompletaAsync(AcaoBotEntity acao, string motivo, DateTime agora)
         {
             log.LogWarning("Leitura de flags {Acao} incompleta ({Motivo}); será pedida de novo na próxima passada.", acao.PublicId, motivo);
-            _ = acao.Falhar(CodigoIncompleta, agora);
+            var falhou = acao.Falhar(CodigoIncompleta, agora);
+            if (!falhou.IsSuccess)
+            {
+                log.LogWarning("Leitura de flags {Acao}: transição para falhou recusada ({Codigo}); nada gravado.", acao.PublicId, falhou.Errors[0].Code);
+                return;
+            }
+
             await uow.SaveChangesAsync();
         }
     }

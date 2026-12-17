@@ -154,6 +154,27 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
             _flags[(Api, "B3")].Estado.Should().Be(esperado);
         }
 
+        [Fact, DisplayName("E7 review: Entrega sumida e falha da api: a Ação dependente é cancelada e o flag dela marcado como falhou")]
+        public async Task EntregaSumidaFalhaCancelaDependente()
+        {
+            _liberacoes.ObterEntregaDoFluxoAsync(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns((EntregaEntity?)null);
+
+            await ApiTerminou(false);
+
+            _acaoFront.Estado.Should().Be(EstadoAcaoBot.Cancelada);
+            _flags[(Front, "B2")].Estado.Should().Be(EstadoDoFlag.Falhou);
+        }
+
+        [Fact, DisplayName("E7 review: Entrega sumida e sucesso da api: a Ação dependente é pedida ao consumer")]
+        public async Task EntregaSumidaSucessoPublicaDependente()
+        {
+            _liberacoes.ObterEntregaDoFluxoAsync(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns((EntregaEntity?)null);
+
+            await ApiTerminou(true);
+
+            Pedidas().Should().Equal(_acaoFront.ChaveIdempotencia);
+        }
+
         [Fact, DisplayName("11: pipeline da api success: flags aplicados, B3 (só api) liberada, B2 segue liberando e a Ação do front é pedida ao consumer")]
         public async Task SucessoDaApi()
         {
