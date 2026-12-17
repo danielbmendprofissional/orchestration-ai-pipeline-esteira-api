@@ -530,7 +530,9 @@ namespace Esteira.AcL.GitLab
             if (lidos > TetoDoArtefato)
                 return Result<string>.Falha(ArtefatoGrande);
 
-            return Result<string>.Sucesso(Encoding.UTF8.GetString(buffer, 0, lidos));
+            // O BOM UTF-8 (EF BB BF) vira U+FEFF no GetString e o JsonDocument.Parse não o aceita: descarta antes de interpretar.
+            var inicio = lidos >= 3 && buffer[0] == 0xEF && buffer[1] == 0xBB && buffer[2] == 0xBF ? 3 : 0;
+            return Result<string>.Sucesso(Encoding.UTF8.GetString(buffer, inicio, lidos - inicio));
         }
 
         public async Task<Result> ApagarTagAsync(

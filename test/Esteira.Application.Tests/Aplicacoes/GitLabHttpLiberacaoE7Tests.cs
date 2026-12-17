@@ -96,6 +96,19 @@ namespace Esteira.Application.Tests.Aplicacoes
             pedido.Headers.GetValues("PRIVATE-TOKEN").Should().ContainSingle().Which.Should().Be(Token);
         }
 
+        [Fact, DisplayName("E7 review: artefato que começa com BOM UTF-8 é devolvido sem o BOM (JsonDocument.Parse não aceita U+FEFF)")]
+        public async Task ObterArtefato_DescartaBom()
+        {
+            var bytes = new byte[] { 0xEF, 0xBB, 0xBF }.Concat(System.Text.Encoding.UTF8.GetBytes("""{"Features__B2":"true"}""")).ToArray();
+            var (gitlab, _) = Criar(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) });
+
+            var r = await gitlab.ObterArtefatoDoJobAsync("valuto", 10, 71, "flags-real.json", Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            r.Value.Should().Be("""{"Features__B2":"true"}""");
+            System.Text.Json.JsonDocument.Parse(r.Value).Dispose();
+        }
+
         // Conteúdo sem Content-Length (chunked): o tamanho só aparece lendo.
         private sealed class ConteudoSemTamanho(int bytes) : HttpContent
         {
