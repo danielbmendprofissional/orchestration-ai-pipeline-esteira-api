@@ -19,19 +19,26 @@ namespace Esteira.Application.Entregas.Liberacao
                 throw new InvalidOperationException("ControleDeFlags sem as dependências do fim da pipeline.");
 
             var entrega = await liberacoes.ObterEntregaDoFluxoAsync(fluxoId, cancellationToken);
-            if (entrega is null)
-                return Result.Sucesso();
-
             var agora = relogio.GetUtcNow().UtcDateTime;
             var codigos = CodigosDaAcao(acao);
+            if (entrega is null)
+            {
+                // Sem a Entrega não há Liberação a atualizar, mas o flag não pode ficar `aplicando` (travaria Desligar/Reaplicar/Reexecutar).
+                foreach (var codigo in codigos)
+                    await ResolverFlagAsync(acao.ProjetoId, codigo, sucesso, agora, cancellationToken);
+                return Result.Sucesso();
+            }
+
+
             var dependentes = (await acoes.ListarDependentesAsync(acao.Id, cancellationToken)).Where(a => a.Estado == EstadoAcaoBot.Pedida).ToList();
 
             foreach (var codigo in codigos)
                 await ResolverFlagAsync(acao.ProjetoId, codigo, sucesso, agora, cancellationToken);
 
             var afetadas = codigos.ToList();
-            foreach (var dependente in dependentes)
+            for (var i = 0; i < dependentes.Count; i++)
             {
+                var dependente = dependentes[i];
                 if (sucesso)
                 {
                     // O Projeto dependente só é pedido ao consumer depois que este confirmou (a Ação confirma na mesma gravação).
@@ -49,6 +56,9 @@ namespace Esteira.Application.Entregas.Liberacao
                     if (!afetadas.Contains(codigo))
                         afetadas.Add(codigo);
                 }
+
+                // Cadeia (Ações que esperam por mais de uma dependência ficam em fila): quem esperava esta também nunca vai rodar.
+                dependentes.AddRange((await acoes.ListarDependentesAsync(dependente.Id, cancellationToken)).Where(a => a.Estado == EstadoAcaoBot.Pedida));
             }
 
             // E7.4: AplicarFlags (Desligar e Reaplicar) só aplica o flag; a Fatia já está onde o comando a deixou.

@@ -127,6 +127,33 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
         private async Task ApiTerminou(bool sucesso)
             => (await Controle().AoFimDaPipelineAsync(_acaoApi, sucesso, Ct)).IsSuccess.Should().BeTrue();
 
+        [Fact, DisplayName("E7: falha da api cancela também a Ação que espera pela do front (cadeia transitiva) e marca o flag dela como falhou")]
+        public async Task FalhaCancelaACadeia()
+        {
+            var acaoB3 = Id(AcaoBotEntity.CriarDeFluxo(AppId, 12, 32, TipoAcaoBot.Liberar, AmbienteDeploy.Producao, 0, 3, T0, "B3", dependeDeAcaoId: 501).Value, 502);
+            _flags[(12, "B3")] = FlagDoAmbienteEntity.Criar(12, "B3", true, "sub-9", T0.AddMinutes(5));
+            _acoes.ListarDependentesAsync(501, Arg.Any<CancellationToken>()).Returns(_ => (IReadOnlyList<AcaoBotEntity>)[acaoB3]);
+
+            await ApiTerminou(false);
+
+            _acaoFront.Estado.Should().Be(EstadoAcaoBot.Cancelada);
+            acaoB3.Estado.Should().Be(EstadoAcaoBot.Cancelada);
+            _flags[(12, "B3")].Estado.Should().Be(EstadoDoFlag.Falhou);
+        }
+
+        [Theory, DisplayName("E7: Entrega do Fluxo não encontrada: os flags da Ação são resolvidos mesmo assim (não ficam aplicando para sempre)")]
+        [InlineData(true, EstadoDoFlag.Aplicado)]
+        [InlineData(false, EstadoDoFlag.Falhou)]
+        public async Task EntregaSumidaResolveFlag(bool sucesso, EstadoDoFlag esperado)
+        {
+            _liberacoes.ObterEntregaDoFluxoAsync(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns((EntregaEntity?)null);
+
+            await ApiTerminou(sucesso);
+
+            _flags[(Api, "B2")].Estado.Should().Be(esperado);
+            _flags[(Api, "B3")].Estado.Should().Be(esperado);
+        }
+
         [Fact, DisplayName("11: pipeline da api success: flags aplicados, B3 (só api) liberada, B2 segue liberando e a Ação do front é pedida ao consumer")]
         public async Task SucessoDaApi()
         {

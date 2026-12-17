@@ -168,13 +168,17 @@ namespace Esteira.Application.Entregas.Liberacao
             int Nivel(long projeto) => nivel.TryGetValue(projeto, out var n) ? n : nivel[projeto] =
                 arestas.Where(a => a.ProjetoId == projeto && porProjeto.ContainsKey(a.DependeDeProjetoId)).Select(a => Nivel(a.DependeDeProjetoId) + 1).DefaultIfEmpty(0).Max();
 
+            // A Ação guarda uma só dependência. Se algum Projeto depende de 2+ selecionados, as Ações viram uma cadeia na ordem (nível, Projeto):
+            // cada uma espera a anterior, e a espera por todas as dependências fica transitiva.
+            var serializar = porProjeto.Keys.Any(p => arestas.Count(a => a.ProjetoId == p && porProjeto.ContainsKey(a.DependeDeProjetoId)) >= 2);
+            AcaoBotEntity? anterior = null;
             var criadas = new Dictionary<long, AcaoBotEntity>();
             foreach (var grupoDeNivel in porProjeto.Keys.GroupBy(Nivel).OrderBy(g => g.Key))
             {
                 foreach (var projetoId in grupoDeNivel.OrderBy(p => p))
                 {
                     var itens = porProjeto[projetoId];
-                    var dependencia = arestas.Where(a => a.ProjetoId == projetoId && criadas.ContainsKey(a.DependeDeProjetoId))
+                    var dependencia = serializar ? anterior : arestas.Where(a => a.ProjetoId == projetoId && criadas.ContainsKey(a.DependeDeProjetoId))
                         .Select(a => criadas[a.DependeDeProjetoId]).OrderByDescending(a => nivel[a.ProjetoId]).ThenBy(a => a.ProjetoId).FirstOrDefault();
                     var lista = string.Join(',', itens.Select(i => i.Alvo.CodigoFatia).OrderBy(c => c, StringComparer.Ordinal));
 
@@ -192,13 +196,18 @@ namespace Esteira.Application.Entregas.Liberacao
 
                     await acoes!.AdicionarAsync(acao.Value, ct);
                     criadas[projetoId] = acao.Value;
+                    anterior = acao.Value;
                     if (dependencia is null)
                         await publicador!.Publish(
                             new AcaoBotPedida(acao.Value.PublicId, EnumKebab.Texto(tipo), string.Empty, acao.Value.ChaveIdempotencia), ct);
+
+                    // Cadeia: a próxima aponta para o Id desta, que o banco só dá no SaveChanges.
+                    if (serializar && criadas.Count < porProjeto.Count)
+                        await uow!.SaveChangesAsync();
                 }
 
                 // A Ação seguinte aponta para o Id desta: o banco o dá no SaveChanges, ainda dentro da transação de quem chamou.
-                if (grupoDeNivel.Key < nivel.Values.DefaultIfEmpty(0).Max())
+                if (!serializar && grupoDeNivel.Key < nivel.Values.DefaultIfEmpty(0).Max())
                     await uow!.SaveChangesAsync();
             }
 
