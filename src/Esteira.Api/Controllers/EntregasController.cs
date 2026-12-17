@@ -202,6 +202,7 @@ namespace Esteira.Api.Controllers
 
         // E7.2 (Features:E7): decide a Liberação da Entrega publicada. Aprovador de negócio ou MOR; 404 igual para sem papel e inexistente.
         [HttpPost("{entregaId:guid}/liberacao")]
+        [FeatureFlag("E4")]
         [FeatureFlag("E7")]
         [ProducesResponseType<LiberacaoDecididaDto>(StatusCodes.Status202Accepted)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
@@ -217,6 +218,7 @@ namespace Esteira.Api.Controllers
 
         // E7.3 (Features:E7): reexecuta a Liberação da Fatia em falha-ao-liberar (nova Ação Liberar, tentativa +1). Mesmo papel da decisão.
         [HttpPost("{entregaId:guid}/fatias/{codigoFatia}/liberacao/reexecutar")]
+        [FeatureFlag("E4")]
         [FeatureFlag("E7")]
         [ProducesResponseType<LiberacaoDecididaDto>(StatusCodes.Status202Accepted)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
