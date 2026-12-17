@@ -172,8 +172,16 @@ namespace Esteira.Application.Eventos
             }
             catch (Exception ex) when (ex is ConcorrenciaOtimistaException or ViolacaoDeUnicidadeException)
             {
-                log.LogInformation("Pipeline {Pipeline}: outra gravação concluiu a liberação antes; o vencedor prevalece.", pipelineId);
                 unitOfWork.DescartarRastreamento();
+                // O conflito pode vir de outra gravação que não é o fim desta pipeline (ex.: o pedido de ler-flags): só é vencedor quem tirou a Ação de executando.
+                var atual = await acoes.ObterPorPipelineAsync(projeto.ProjetoId, pipelineId, TipoAcaoBot.Liberar, ct)
+                    ?? await acoes.ObterPorPipelineAsync(projeto.ProjetoId, pipelineId, TipoAcaoBot.AplicarFlags, ct);
+                if (atual is null || atual.Estado == EstadoAcaoBot.Executando)
+                {
+                    log.LogWarning("Pipeline {Pipeline}: conflito sem vencedor; webhook devolve 503 para reentrega.", pipelineId);
+                    return Result<bool>.Falha(new Erro("webhook.liberacao-indisponivel", "Não foi possível concluir a liberação agora; reentregue o webhook.", TipoErro.Unavailable));
+                }
+                log.LogInformation("Pipeline {Pipeline}: outra gravação concluiu a liberação antes; o vencedor prevalece.", pipelineId);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

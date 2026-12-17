@@ -183,6 +183,38 @@ namespace Esteira.Application.Tests.Eventos
             _uow.Received(1).DescartarRastreamento();
         }
 
+        private AcaoBotEntity NovaAcaoExecutando()
+        {
+            var a = Id(AcaoBotEntity.CriarDeFluxo(7, ProjetoId, 30, TipoAcaoBot.Liberar, AmbienteDeploy.Producao, 0, 3, T0, "B3").Value, 1);
+            a.Iniciar(T0);
+            a.RegistrarPipeline(PipelineLiberacao);
+            return a;
+        }
+
+        [Fact, DisplayName("E7.3 review R3: unicidade de outra gravação (ler-flags) com a Ação ainda executando não é vencedor: 503 para o GitLab reentregar")]
+        public async Task UnicidadeSemVencedorPedeReentrega()
+        {
+            _uow.SaveChangesAsync().Returns<Task<int>>(_ => throw new ViolacaoDeUnicidadeException("ix_acao_bot_chave"));
+            _acoes.ObterPorPipelineAsync(ProjetoId, PipelineLiberacao, TipoAcaoBot.Liberar, Arg.Any<CancellationToken>()).Returns(_acao, NovaAcaoExecutando());
+
+            var r = await Tratador().TratarAsync("Pipeline Hook", Corpo("success"), Ct);
+
+            r.IsSuccess.Should().BeFalse();
+            r.Errors[0].Type.Should().Be(TipoErro.Unavailable);
+            _uow.Received().DescartarRastreamento();
+        }
+
+        [Fact, DisplayName("E7.3 review R3: unicidade com a Ação já concluída pelo outro webhook (vencedor) responde sem erro")]
+        public async Task UnicidadeComVencedorResponde()
+        {
+            _uow.SaveChangesAsync().Returns<Task<int>>(_ => throw new ViolacaoDeUnicidadeException("ix_acao_bot_chave"));
+            var vencedora = NovaAcaoExecutando();
+            vencedora.Confirmar(T0.AddMinutes(10));
+            _acoes.ObterPorPipelineAsync(ProjetoId, PipelineLiberacao, TipoAcaoBot.Liberar, Arg.Any<CancellationToken>()).Returns(_acao, vencedora);
+
+            await Tratar("success");
+        }
+
         [Fact, DisplayName("E7.3 review B1: falha inesperada ao concluir a liberação descarta o rastreio e o webhook responde 503 (o GitLab reentrega)")]
         public async Task FalhaInesperadaPedeReentrega()
         {
