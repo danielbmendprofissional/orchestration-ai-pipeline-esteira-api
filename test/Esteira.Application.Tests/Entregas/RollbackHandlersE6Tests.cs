@@ -123,18 +123,18 @@ namespace Esteira.Application.Tests.Entregas
 
             var r = await HandlerFluxo().Handle(CmdFluxo(), Ct);
 
-            r.Errors[0].Code.Should().Be("rollback.projeto-em-rollback");
+            r.Errors[0].Code.Should().Be("rollback.ja-em-rollback");
             _ordem.Should().Equal("begin", "rollback");
         }
 
-        [Fact, DisplayName("6: dois pedidos no mesmo Projeto: a violação do índice único vira 409 rollback.projeto-em-rollback, nunca exceção")]
+        [Fact, DisplayName("6: dois pedidos no mesmo Projeto: a violação do índice único vira 409 rollback.ja-em-rollback, nunca exceção")]
         public async Task UnicidadeVira409()
         {
             _uow.SaveChangesAsync().Returns<int>(_ => throw new ViolacaoDeUnicidadeException("IX_RollbackDoProjeto_ProjetoId_Aberto"));
 
             var r = await HandlerFluxo().Handle(CmdFluxo(), Ct);
 
-            (r.Errors[0].Code, r.Errors[0].Type).Should().Be(("rollback.projeto-em-rollback", TipoErro.Conflict));
+            (r.Errors[0].Code, r.Errors[0].Type).Should().Be(("rollback.ja-em-rollback", TipoErro.Conflict));
             _ordem.Should().Contain("rollback").And.NotContain("commit");
         }
 

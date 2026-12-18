@@ -60,7 +60,7 @@ namespace Esteira.Application.Fatias
             return new FatiaLida(linha.Codigo, linha.Titulo, linha.Status, linha.StatusReconhecido, linha.Repositorios,
                 spec?.Risco, spec is not null, linha.CaminhoSpec, mae?.Iid, estado,
                 estado.FormatoAnterior || spec?.FormatoAnterior == true,
-                MontarDetalhe(linha, mae, bloco, issues, mrs));
+                MontarDetalhe(linha, mae, bloco, issues, mrs), spec?.Contract == true);
         }
 
         // Só leitura do que já veio: filhas pelo título <código>.<N> — …, tasks do bloco, MRs casadas pelo título da Fatia.

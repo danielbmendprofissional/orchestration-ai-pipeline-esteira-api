@@ -245,7 +245,7 @@ namespace Esteira.Application.Tests.Entregas
             NadaGravado();
         }
 
-        [Fact, DisplayName("6: Projeto com rollback aberto recusa novo pedido (409 rollback.projeto-em-rollback)")]
+        [Fact, DisplayName("6: Projeto com rollback aberto recusa novo pedido (409 rollback.ja-em-rollback)")]
         public async Task ProjetoJaEmRollback()
         {
             Publicado(_api, 10, 'a');
@@ -255,7 +255,7 @@ namespace Esteira.Application.Tests.Entregas
 
             var r = await Servico().PedirAsync(Publicador, api, Motivo, false, null, Ct);
 
-            (r.Errors[0].Code, r.Errors[0].Type).Should().Be(("rollback.projeto-em-rollback", TipoErro.Conflict));
+            (r.Errors[0].Code, r.Errors[0].Type).Should().Be(("rollback.ja-em-rollback", TipoErro.Conflict));
             (api.Revertido, _rollbacks.Linhas.Count, _pedidas.Count).Should().Be((false, antes, 0));
         }
 

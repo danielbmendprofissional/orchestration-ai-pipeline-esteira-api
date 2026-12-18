@@ -88,7 +88,7 @@ namespace Esteira.Application.Entregas.Liberacao
             try
             {
                 var aplicacao = await acesso.ObterPublicIdAsync(entrega.AplicacaoId, ct);
-                var fluxo = entrega.Fluxos.FirstOrDefault(f => !f.Superado);
+                var fluxo = entrega.Fluxos.FirstOrDefault(f => f.Vivo);
                 if (aplicacao is null || fluxo is null)
                     return;
                 await eventos.PublicarAsync(new EntregaAtualizada(aplicacao.Value, entrega.PublicId, fluxo.PublicId, "prd", EnumKebab.Texto(fluxo.Etapa(EtapaDoFluxo.Prd).Estado)), ct);

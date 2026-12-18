@@ -54,7 +54,7 @@ namespace Esteira.Application.Fatias
     public sealed record FatiaLida(
         string Codigo, string Titulo, string Status, bool StatusReconhecido,
         IReadOnlyList<RepositorioFatia> Repositorios, string? Risco, bool SpecDisponivel, string? CaminhoSpec,
-        long? IssueMae, ResultadoDeEstado Estado, bool FormatoAnterior, DetalheDaFatia? Detalhe = null);
+        long? IssueMae, ResultadoDeEstado Estado, bool FormatoAnterior, DetalheDaFatia? Detalhe = null, bool Contract = false);
 
     // Filha da mãe (`<código>.<N> — …`); `Repositorio` vem da label `backend`/`frontend` (null se não diz).
     public sealed record FilhaDaFatia(long Iid, int NumeroTask, string Titulo, string Estado, RepositorioFatia? Repositorio);

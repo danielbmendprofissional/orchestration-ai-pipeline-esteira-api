@@ -206,10 +206,10 @@ namespace Esteira.Application.Eventos
         // E6.4 (critério 13): devolve true quando a pipeline é de uma Ação `reverter` (tratada aqui, com ou sem gravação). O fim da pipeline muda o Rollback,
         // o flag e a cadeia (IRollbackDeProducao) e confirma/falha a Ação na MESMA gravação; reentrega (Ação já fora de executando) não repete. Perder a
         // corrida para outro webhook descarta tudo e responde sem erro; falha inesperada descarta tudo e devolve 503 (o GitLab reentrega, idempotente).
-        // Nunca toca Etapa, ocupação nem Deploy. Até a E6.5 trazer `Features:E6`, vale com Features:E7.
+        // Nunca toca Etapa, ocupação nem Deploy. Só com Features:E6.
         private async Task<Result<bool>> AplicarNoRollbackAsync(ProjetoDoWebhook projeto, long pipelineId, string status, CancellationToken ct)
         {
-            if (opcoesDaOrquestracao?.E7Ligada != true || rollbackDeProducao is null || entregas is null || unitOfWork is null)
+            if (opcoesDaOrquestracao?.E6Ligada != true || rollbackDeProducao is null || entregas is null || unitOfWork is null)
                 return Result<bool>.Sucesso(false);
 
             var sucesso = string.Equals(status, "success", StringComparison.OrdinalIgnoreCase);

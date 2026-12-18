@@ -12,7 +12,7 @@ using MediatR;
 namespace Esteira.Application.Entregas.Rollback
 {
     // E6.3. Motivo e `ignorarContract` chegam anuláveis: a ausência cai nos erros de domínio (400), não no binding. Só Publicador ou MOR
-    // (a mesma operação do Substituir, E4); a Aplicação do registro decide (inexistente e sem papel = 404; papel sem a ação = 403).
+    // (`CancelarFluxo`/`ReverterProducao`, E6.5); a Aplicação do registro decide (inexistente e sem papel = 404; papel sem a ação = 403).
     // A regra de autoaprovação da E3 não se aplica: reverter é socorro.
     public sealed record PedirRollbackCommand(Guid EntregaId, Guid FluxoId, string? Motivo, bool? IgnorarContract, string? MotivoContract) : IRequest<Result>;
 
@@ -30,7 +30,7 @@ namespace Esteira.Application.Entregas.Rollback
             if (!permissao.Pode(OperacaoAplicacao.Ver))
                 return Result<bool>.Falha(EntregaErros.NaoEncontrada);
 
-            return permissao.Pode(OperacaoAplicacao.Substituir) ? Result<bool>.Sucesso(permissao.EhMor) : Result<bool>.Falha(AprovacaoErros.SemPermissao);
+            return permissao.Pode(OperacaoAplicacao.ReverterProducao) ? Result<bool>.Sucesso(permissao.EhMor) : Result<bool>.Falha(AprovacaoErros.SemPermissao);
         }
 
         // Tudo numa transação: o que o rollback gravou (Rollback, Fluxo, flags, Liberações, Ação do bot) sai junto ou não sai. Dois pedidos no mesmo
@@ -72,7 +72,8 @@ namespace Esteira.Application.Entregas.Rollback
 
     public sealed class PedirRollbackHandler(
         IEntregaRepositorio entregas, IAutorizacaoAplicacao autorizacao, IPessoaRepositorio pessoas, IRollbackDeProducao rollback,
-        IUnitOfWork uow, IUsuarioAtual usuario) : IRequestHandler<PedirRollbackCommand, Result>
+        IUnitOfWork uow, IUsuarioAtual usuario, Esteira.Application.Eventos.IPublicadorDeEventos? eventos = null,
+        IAcessoAplicacaoQuery? acessoQuery = null) : IRequestHandler<PedirRollbackCommand, Result>
     {
         public async Task<Result> Handle(PedirRollbackCommand request, CancellationToken cancellationToken)
         {
@@ -88,14 +89,18 @@ namespace Esteira.Application.Entregas.Rollback
 
             // Texto de pessoa (motivo) nunca vai ao log.
             var contexto = new ContextoDoRollback(entrega!.AplicacaoId, pessoa.Id, usuario.Id, pessoa.Nome, autorizado.Value);
-            return await RollbackComum.NaTransacaoAsync(uow, () => rollback.PedirAsync(
+            var feito = await RollbackComum.NaTransacaoAsync(uow, () => rollback.PedirAsync(
                 contexto, fluxo!, request.Motivo, request.IgnorarContract ?? false, request.MotivoContract, cancellationToken));
+            if (feito.IsSuccess)
+                await Esteira.Application.Entregas.Cancelamento.EventoDaEntregaE6.PublicarAsync(eventos, acessoQuery, entrega, fluxo, "em-rollback", cancellationToken);
+            return feito;
         }
     }
 
     public sealed class VoltarEntregaHandler(
         IEntregaRepositorio entregas, IAutorizacaoAplicacao autorizacao, IPessoaRepositorio pessoas, IRollbackDeProducao rollback,
-        IUnitOfWork uow, IUsuarioAtual usuario) : IRequestHandler<VoltarEntregaCommand, Result>
+        IUnitOfWork uow, IUsuarioAtual usuario, Esteira.Application.Eventos.IPublicadorDeEventos? eventos = null,
+        IAcessoAplicacaoQuery? acessoQuery = null) : IRequestHandler<VoltarEntregaCommand, Result>
     {
         public async Task<Result> Handle(VoltarEntregaCommand request, CancellationToken cancellationToken)
         {
@@ -109,8 +114,11 @@ namespace Esteira.Application.Entregas.Rollback
                 return Result.Falha(DecisaoErros.PessoaNaoRegistrada);
 
             var contexto = new ContextoDoRollback(entrega!.AplicacaoId, pessoa.Id, usuario.Id, pessoa.Nome, autorizado.Value);
-            return await RollbackComum.NaTransacaoAsync(uow, () => rollback.VoltarEntregaAsync(
+            var feito = await RollbackComum.NaTransacaoAsync(uow, () => rollback.VoltarEntregaAsync(
                 contexto, entrega, request.Motivo, request.IgnorarContract ?? false, request.MotivoContract, cancellationToken));
+            if (feito.IsSuccess)
+                await Esteira.Application.Entregas.Cancelamento.EventoDaEntregaE6.PublicarAsync(eventos, acessoQuery, entrega, null, "em-rollback", cancellationToken);
+            return feito;
         }
     }
 
@@ -119,7 +127,8 @@ namespace Esteira.Application.Entregas.Rollback
 
     public sealed class ReexecutarRollbackHandler(
         IEntregaRepositorio entregas, IAutorizacaoAplicacao autorizacao, IPessoaRepositorio pessoas, IRollbackDeProducao rollback,
-        IUnitOfWork uow, IUsuarioAtual usuario) : IRequestHandler<ReexecutarRollbackCommand, Result>
+        IUnitOfWork uow, IUsuarioAtual usuario, Esteira.Application.Eventos.IPublicadorDeEventos? eventos = null,
+        IAcessoAplicacaoQuery? acessoQuery = null) : IRequestHandler<ReexecutarRollbackCommand, Result>
     {
         public async Task<Result> Handle(ReexecutarRollbackCommand request, CancellationToken cancellationToken)
         {

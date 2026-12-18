@@ -35,6 +35,9 @@ namespace Esteira.Application.Entregas
         // `Features:E7` (só `true` liga; ausente = desligado): Liberação e flags de produção. Só vale com `Features:E4` ligada.
         bool E7Ligada => false;
 
+        // `Features:E6` (só `true` liga; ausente = desligado): Cancelamento e Rollback. Só vale com `Features:E4` ligada. Desligada, a Esteira se comporta como na E7.
+        bool E6Ligada => false;
+
         // `Flags:IntervaloDeLeituraMinutos` (padrão 15): de quanto em quanto tempo o leitor de divergência lê o estado real dos flags de produção.
         int IntervaloDeLeituraDeFlagsMinutos => 15;
     }

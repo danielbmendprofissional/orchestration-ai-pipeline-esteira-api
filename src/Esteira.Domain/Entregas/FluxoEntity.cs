@@ -121,7 +121,7 @@ namespace Esteira.Domain.Entregas
         // E4: no qa, o Fluxo mais velho do mesmo Projeto, ainda vivo e com o qa não aprovado (concluido/pulada seguem), é Superado.
         public bool ElegivelParaSuperarNoQa(FluxoEntity novo)
         {
-            if (!Vivo || novo.ProjetoId != ProjetoId || Id >= novo.Id)
+            if (!Operavel || novo.ProjetoId != ProjetoId || Id >= novo.Id)
                 return false;
 
             return Etapa(EtapaDoFluxo.Qa).Estado is not (EstadoEtapa.Concluido or EstadoEtapa.Pulada);

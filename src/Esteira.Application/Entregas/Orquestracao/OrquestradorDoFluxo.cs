@@ -92,7 +92,7 @@ namespace Esteira.Application.Entregas.Orquestracao
 
             var alvo = await entregas.ObterFluxoParaDisparoAsync(fluxoId, cancellationToken);
             var fluxo = alvo?.Fluxo;
-            if (fluxo is null || fluxo.Superado || fluxo.Versao is null || fluxo.RotuladoEm is not null
+            if (fluxo is null || !fluxo.Vivo || fluxo.Versao is null || fluxo.RotuladoEm is not null
                 || await DaPropriaEsteiraAsync(fluxo.ProjetoId, cancellationToken))
                 return semPedido;
 
@@ -156,7 +156,7 @@ namespace Esteira.Application.Entregas.Orquestracao
         // liberação de um nunca promove outro que também está sendo Superado agora.
         public async Task<Result> AoSuperarAsync(ContextoDaOrquestracao contexto, FluxoEntity novoFluxo, CancellationToken cancellationToken = default)
         {
-            if (!Ativo || consultas is null || novoFluxo.Superado || await DaPropriaEsteiraAsync(novoFluxo.ProjetoId, cancellationToken))
+            if (!Ativo || consultas is null || !novoFluxo.Vivo || await DaPropriaEsteiraAsync(novoFluxo.ProjetoId, cancellationToken))
                 return Result.Sucesso();
 
             var agora = relogio.GetUtcNow().UtcDateTime;
@@ -452,7 +452,7 @@ namespace Esteira.Application.Entregas.Orquestracao
         // (ProjetoId, Versao) é a defesa final: a perdedora da corrida sobe ViolacaoDeUnicidade no commit de quem decide.
         private async Task<Result> AtribuirVersaoAsync(FluxoEntity fluxo, CancellationToken ct)
         {
-            if (!opcoes.E4bLigada || fluxo.Versao is not null || fluxo.Superado || await DaPropriaEsteiraAsync(fluxo.ProjetoId, ct))
+            if (!opcoes.E4bLigada || fluxo.Versao is not null || !fluxo.Vivo || await DaPropriaEsteiraAsync(fluxo.ProjetoId, ct))
                 return Result.Sucesso();
 
             VersaoPublicada? maior = null;
@@ -466,14 +466,14 @@ namespace Esteira.Application.Entregas.Orquestracao
             return fluxo.AtribuirVersao(VersaoPublicada.Proxima(fluxo.TipoMudanca, maior));
         }
 
-        // O primeiro da fila (FIFO) que ainda vale entra: sai da fila, reserva e Ação, na mesma transação. Superado é descartado.
+        // O primeiro da fila (FIFO) que ainda vale entra: sai da fila, reserva e Ação, na mesma transação. Superado, cancelado e revertido são descartados.
         private async Task<Result> PromoverProximoAsync(ContextoDaOrquestracao contexto, long projetoId, AmbienteDeploy ambiente, CancellationToken ct)
         {
             foreach (var entrada in await fila.ListarAsync(projetoId, ambiente, ct))
             {
                 fila.Remover(entrada);
                 var alvo = await entregas.ObterFluxoParaDisparoAsync(entrada.FluxoId, ct);
-                if (alvo is null || alvo.Fluxo.Superado)
+                if (alvo is null || !alvo.Fluxo.Operavel)
                     continue;
 
                 // Descarrega a liberação e a saída da fila antes da reserva seguinte (mesma transação).
@@ -486,7 +486,7 @@ namespace Esteira.Application.Entregas.Orquestracao
         }
 
         private async Task<bool> InertoAsync(FluxoEntity fluxo, CancellationToken ct)
-            => !Ativo || fluxo.Superado || await DaPropriaEsteiraAsync(fluxo.ProjetoId, ct);
+            => !Ativo || !fluxo.Operavel || await DaPropriaEsteiraAsync(fluxo.ProjetoId, ct);
 
         // ADR-0025: os repositórios da própria Esteira ficam fora do esquema.
         private async Task<bool> DaPropriaEsteiraAsync(long projetoId, CancellationToken ct)

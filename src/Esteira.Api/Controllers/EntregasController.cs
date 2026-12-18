@@ -85,10 +85,11 @@ namespace Esteira.Api.Controllers
         public sealed record CancelarEntregaRequest(string? Destino, string? Motivo);
 
         // E6.2: Cancelar Fluxo (Publicador ou MOR; 404 igual para sem papel e inexistente, 403 só com papel sem a ação). `escopo` (`entrega-inteira`|`desvincular`)
-        // é obrigatório só se a Entrega tem outro Fluxo vivo (422 cancelamento.escopo-obrigatorio). 409 cancelamento.fluxo-invalido, cancelamento.prd-em-execucao
-        // e cancelamento.dependente. A flag `Features:E6` entra na E6.5; até lá a rota vale com `Features:E4`.
+        // é obrigatório só se a Entrega tem outro Fluxo vivo (422 cancelamento.escopo-obrigatorio). 409 cancelamento.fluxo-invalido (inclui prd em execução)
+        // e cancelamento.dependente. Sob `Features:E6` (e `Features:E4`).
         [HttpPost("{entregaId:guid}/fluxos/{fluxoId:guid}/cancelar")]
         [FeatureFlag("E4")]
+        [FeatureFlag("E6")]
         [ProducesResponseType(StatusCodes.Status202Accepted)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status400BadRequest)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
@@ -105,6 +106,7 @@ namespace Esteira.Api.Controllers
         // E6.2: cancela a Entrega inteira (todos os Fluxos vivos, mesmo destino e motivo). Mesmas permissões e erros do Cancelar Fluxo, sem escopo.
         [HttpPost("{entregaId:guid}/cancelar")]
         [FeatureFlag("E4")]
+        [FeatureFlag("E6")]
         [ProducesResponseType(StatusCodes.Status202Accepted)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status400BadRequest)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
@@ -122,10 +124,11 @@ namespace Esteira.Api.Controllers
 
         // E6.3: Rollback de produção de um Fluxo (só `producao`, prd concluida ou falhou, não revertido) para o Artefato anterior do Projeto.
         // Publicador ou MOR (404 igual para sem papel e inexistente, 403 só com papel sem a ação); motivo 10 a 2000. 409: rollback.fluxo-invalido,
-        // rollback.sem-versao-anterior, rollback.projeto-em-rollback, rollback.contract-aplicado (cita Fatia e Fluxo), rollback.dependente-ligado.
-        // `ignorarContract` + `motivoContract` só para o MOR (403 rollback.ignorar-contract-so-mor). A flag `Features:E6` entra na E6.5; até lá vale com `Features:E4`.
+        // rollback.sem-versao-anterior, rollback.ja-em-rollback, rollback.contract-aplicado (cita Fatia e Fluxo), rollback.dependente-ligado.
+        // `ignorarContract` + `motivoContract` só para o MOR (403 rollback.ignorar-contract-so-mor). Sob `Features:E6` (e `Features:E4`).
         [HttpPost("{entregaId:guid}/fluxos/{fluxoId:guid}/rollback")]
         [FeatureFlag("E4")]
+        [FeatureFlag("E6")]
         [ProducesResponseType(StatusCodes.Status202Accepted)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status400BadRequest)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
@@ -141,6 +144,7 @@ namespace Esteira.Api.Controllers
         // E6.3: Voltar a Entrega: um Rollback por Fluxo publicado, o front antes da API. Mesmo corpo, permissões e erros; se algum Projeto não pode, 409 e nada é gravado.
         [HttpPost("{entregaId:guid}/rollback")]
         [FeatureFlag("E4")]
+        [FeatureFlag("E6")]
         [ProducesResponseType(StatusCodes.Status202Accepted)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status400BadRequest)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
@@ -154,9 +158,10 @@ namespace Esteira.Api.Controllers
         }
 
         // E6.4: Reexecutar o rollback que falhou (tentativa + 1, Ação nova com chave nova). Sem corpo. Publicador ou MOR (404 igual para sem papel e
-        // inexistente, 403 só com papel sem a ação). 409 rollback.reexecucao-invalida se o rollback do Fluxo não está `falhou`. A flag `Features:E6` entra na E6.5.
+        // inexistente, 403 só com papel sem a ação). 409 rollback.reexecucao-invalida se o rollback do Fluxo não está `falhou`. Sob `Features:E6` (e `Features:E4`).
         [HttpPost("{entregaId:guid}/fluxos/{fluxoId:guid}/rollback/reexecutar")]
         [FeatureFlag("E4")]
+        [FeatureFlag("E6")]
         [ProducesResponseType(StatusCodes.Status202Accepted)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]

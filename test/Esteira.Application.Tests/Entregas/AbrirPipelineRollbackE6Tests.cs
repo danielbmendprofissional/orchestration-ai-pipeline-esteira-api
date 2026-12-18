@@ -53,6 +53,7 @@ namespace Esteira.Application.Tests.Entregas
             _fluxo.RegistrarReversao(500, T0.AddMinutes(5)).IsSuccess.Should().BeTrue();
 
             _opcoes.E7Ligada.Returns(true);
+            _opcoes.E6Ligada.Returns(true);
             _porCaminho.ObterIdAtivoAsync(Caminho, Arg.Any<CancellationToken>()).Returns(10L);
             _entregas.ObterPorPublicIdAsync(_entrega.PublicId, Arg.Any<CancellationToken>()).Returns(_entrega);
             _projetos.ObterAmbienteAsync(10, AmbienteDeploy.Producao, Arg.Any<CancellationToken>())
@@ -128,10 +129,10 @@ namespace Esteira.Application.Tests.Entregas
             r.Errors[0].Code.Should().Be("pipeline.sha-diferente");
         }
 
-        [Fact, DisplayName("12: com a flag desligada (sem Features:E7), rollback é recusado como na E7 (pipeline.processo-nao-suportado)")]
+        [Fact, DisplayName("12: com a flag desligada (sem Features:E6, com E7), rollback é recusado como na E7 (pipeline.processo-nao-suportado)")]
         public async Task FlagDesligadaRecusa()
         {
-            _opcoes.E7Ligada.Returns(false);
+            _opcoes.E6Ligada.Returns(false);
             AcaoExecutando();
 
             var r = await Handler().ExecutarAsync(Entrada(), Ct);

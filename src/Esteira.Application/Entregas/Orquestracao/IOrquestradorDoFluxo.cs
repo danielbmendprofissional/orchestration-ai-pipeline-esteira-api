@@ -61,6 +61,13 @@ namespace Esteira.Application.Entregas.Orquestracao
         public static readonly Erro NaoEstaNaFila = new("fluxo.nao-esta-na-fila", "O Fluxo não está na fila do hml.", TipoErro.Conflict);
         // Fluxo Superado nunca volta: nenhuma decisão humana (aprovar, reprovar, confirmar produção, Atalho) vale mais.
         public static readonly Erro FluxoSuperado = new("fluxo.superado", "O Fluxo foi Superado por outro mais novo; não aceita mais decisões.", TipoErro.Conflict);
+        public static readonly Erro FluxoCancelado = new("fluxo.cancelado", "O Fluxo foi cancelado; não aceita mais decisões.", TipoErro.Conflict);
+        public static readonly Erro FluxoRevertido = new("fluxo.revertido", "O Fluxo foi revertido (rollback); não aceita mais decisões.", TipoErro.Conflict);
+
+        // E6.5: por que o Fluxo não aceita decisão humana (Superado, cancelado ou revertido); nulo se aceita.
+        public static Erro? RecusaDecisao(FluxoEntity fluxo)
+            => fluxo.Superado ? FluxoSuperado : fluxo.Cancelado ? FluxoCancelado : fluxo.Revertido ? FluxoRevertido : null;
+
         public static readonly Erro ReexecucaoInvalida = new("etapa.reexecucao-invalida", "Só uma Etapa que falhou pode ser reexecutada.", TipoErro.Conflict);
         // E4b.2: dois Fluxos do Projeto disputaram o mesmo número X.Y.Z; o índice único (ProjetoId, Versao) decide e o perdedor tenta de novo.
         public static readonly Erro RotuloReaplicacaoInvalida = new("rotulo.reaplicacao-invalida", "Só um rótulo que falhou pode ser reaplicado.", TipoErro.Conflict);

@@ -48,7 +48,9 @@ namespace Esteira.Application.Entregas.Rollback
     public static class RollbackErros
     {
         public static readonly Erro ProjetoEmRollback = new(
-            "rollback.projeto-em-rollback", "O Projeto já está em rollback: espere a correção ser publicada.", TipoErro.Conflict);
+            "rollback.ja-em-rollback", "O Projeto já está em rollback: espere a correção ser publicada.", TipoErro.Conflict);
+        public static readonly Erro ProjetoDaEsteira = new(
+            "rollback.projeto-da-esteira", "O Projeto da própria Esteira fica fora do esquema de Entrega e Fluxo: não há rollback por aqui.", TipoErro.Conflict);
         public static readonly Erro IgnorarContractSoMor = new(
             "rollback.ignorar-contract-so-mor", "Só o MOR pode seguir com o rollback apesar do `contract` aplicado.", TipoErro.Forbidden);
         public static readonly Erro EntregaSemFluxoPublicado = new(

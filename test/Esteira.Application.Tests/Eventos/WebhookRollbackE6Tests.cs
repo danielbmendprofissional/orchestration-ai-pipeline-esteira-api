@@ -56,6 +56,7 @@ namespace Esteira.Application.Tests.Eventos
 
             _opcoes.E1bLigada.Returns(true);
             _opcoesOrq.E7Ligada.Returns(true);
+            _opcoesOrq.E6Ligada.Returns(true);
             _projetos.ObterAtivoAsync(Caminho, Arg.Any<CancellationToken>()).Returns(new ProjetoDoWebhook(ProjetoId, Guid.NewGuid(), 7, Guid.NewGuid()));
             _acoes.ListarEmExecucaoPorTipoAsync(Arg.Any<TipoAcaoBot>(), Arg.Any<CancellationToken>()).Returns([]);
 
@@ -148,10 +149,10 @@ namespace Esteira.Application.Tests.Eventos
             await _uow.DidNotReceive().SaveChangesAsync();
         }
 
-        [Fact, DisplayName("13: com a flag desligada (sem Features:E7) o webhook não trata a pipeline de rollback")]
+        [Fact, DisplayName("13: com a flag desligada (sem Features:E6, com E7) o webhook não trata a pipeline de rollback")]
         public async Task SemFlag()
         {
-            _opcoesOrq.E7Ligada.Returns(false);
+            _opcoesOrq.E6Ligada.Returns(false);
 
             await Tratar("success");
 

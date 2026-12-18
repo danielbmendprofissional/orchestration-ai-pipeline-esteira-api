@@ -39,7 +39,10 @@ namespace Esteira.Data.Entregas
 
             var liberacao = await LerLiberacaoAsync(entrega, ids, cancellationToken);
 
-            return new EntregaParaLeitura(entrega, aplicacao.PublicId, aplicacao.Nome, pessoa ?? string.Empty, projetos, orquestracao, liberacao);
+            // E6.5: os rollbacks (qualquer estado) dos Projetos dos Fluxos; a leitura decide o que é "em rollback" e o que só mostra.
+            var rollbacks = await contexto.Set<RollbackDoProjetoEntity>().Where(r => ids.Contains(r.ProjetoId)).OrderBy(r => r.Id).ToListAsync(cancellationToken);
+
+            return new EntregaParaLeitura(entrega, aplicacao.PublicId, aplicacao.Nome, pessoa ?? string.Empty, projetos, orquestracao, liberacao, rollbacks);
         }
 
         // E7.6: a Liberação da Entrega, os flags de produção dos Projetos dos Fluxos e as divergências abertas deles.

@@ -78,7 +78,7 @@ namespace Esteira.Application.Entregas.Liberacao
 
             // Só o Projeto que ainda não aplicou a Fatia ganha nova Ação; o que aplicou fica como está.
             var pendentes = new List<(FluxoEntity Fluxo, AlvoDeFlag Alvo)>();
-            foreach (var fluxo in entrega.Fluxos.Where(f => !f.Superado && !daEsteira.Contains(f.ProjetoId) && f.Fatias.Any(x => x.CodigoFatia == codigo && x.ComFlag)))
+            foreach (var fluxo in entrega.Fluxos.Where(f => f.Vivo && !daEsteira.Contains(f.ProjetoId) && f.Fatias.Any(x => x.CodigoFatia == codigo && x.ComFlag)))
             {
                 var flag = await liberacoes.ObterFlagAsync(fluxo.ProjetoId, codigo, cancellationToken);
                 if (flag is null || flag.Estado == EstadoDoFlag.Aplicado)
@@ -166,7 +166,7 @@ namespace Esteira.Application.Entregas.Liberacao
         // A Fatia só fica liberada quando o flag aplicou em todos os Projetos controlados que a levam (o do front espera o da api).
         private async Task<bool> TodosOsFlagsAplicadosAsync(EntregaEntity entrega, string codigo, CancellationToken ct)
         {
-            foreach (var fluxo in entrega.Fluxos.Where(f => !f.Superado && f.Fatias.Any(x => x.CodigoFatia == codigo && x.ComFlag)))
+            foreach (var fluxo in entrega.Fluxos.Where(f => f.Vivo && f.Fatias.Any(x => x.CodigoFatia == codigo && x.ComFlag)))
             {
                 var flag = await liberacoes.ObterFlagAsync(fluxo.ProjetoId, codigo, ct);
                 if (flag is not null && flag.Estado != EstadoDoFlag.Aplicado)

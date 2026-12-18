@@ -175,6 +175,16 @@ namespace Esteira.Application.Entregas.Rollback
                 return Result<List<Plano>>.Falha(RollbackErros.IgnorarContractSoMor);
 
             var projetosDaAplicacao = await projetos.ProjetosDaAplicacaoAsync(contexto.AplicacaoId, ct);
+            // E6.5 (critério 19, ADR-0025): o Projeto da própria Esteira fica fora do esquema; nunca recebe Ação de rollback. Voltar a Entrega só o ignora.
+            var daEsteira = projetosDaAplicacao.Where(p => p.DaPropriaEsteira).Select(p => p.Id).ToHashSet();
+            if (!daEntrega && fluxos.Any(f => daEsteira.Contains(f.ProjetoId)))
+                return Result<List<Plano>>.Falha(RollbackErros.ProjetoDaEsteira);
+            if (daEntrega)
+            {
+                fluxos = [.. fluxos.Where(f => !daEsteira.Contains(f.ProjetoId))];
+                if (fluxos.Count == 0)
+                    return Result<List<Plano>>.Falha(RollbackErros.EntregaSemFluxoPublicado);
+            }
             var nomes = projetosDaAplicacao.ToDictionary(p => p.Id, p => p.Nome);
             string Nome(long id) => nomes.GetValueOrDefault(id, id.ToString());
             var arestas = (await projetos.DependenciasDaAplicacaoAsync(contexto.AplicacaoId, ct)).Select(d => (d.ProjetoId, d.DependeDeProjetoId)).ToList();

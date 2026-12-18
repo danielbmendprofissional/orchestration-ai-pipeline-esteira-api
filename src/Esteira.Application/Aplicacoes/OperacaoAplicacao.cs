@@ -47,6 +47,10 @@ namespace Esteira.Application.Aplicacoes
         // Aprovador de negócio ou MOR (E7): decidir a Liberação das Fatias de uma Entrega publicada.
         LiberarFatia,
         // Aprovador de negócio, Publicador ou MOR (E7): Desligar e Reaplicar o flag de uma Fatia em produção (resposta a um alerta).
-        AlterarFlag
+        AlterarFlag,
+        // Publicador ou MOR (E6): cancelar Fluxo ou Entrega (socorro; a regra de autoaprovação da E3 não se aplica).
+        CancelarFluxo,
+        // Publicador ou MOR (E6): Rollback de produção, Voltar a Entrega e Reexecutar o rollback.
+        ReverterProducao
     }
 }

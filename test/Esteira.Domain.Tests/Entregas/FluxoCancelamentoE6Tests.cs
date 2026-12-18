@@ -77,7 +77,7 @@ namespace Esteira.Domain.Tests.Entregas
 
             var r = fluxo.Cancelar(DestinoDoCodigo.Absorver, Motivo, "s", "n", T0.AddMinutes(5));
 
-            r.Errors[0].Code.Should().Be("cancelamento.prd-em-execucao");
+            r.Errors[0].Code.Should().Be("cancelamento.fluxo-invalido");
             fluxo.Cancelado.Should().BeFalse();
         }
 

@@ -42,7 +42,8 @@ namespace Esteira.Application.Entregas.Commands.Abrir
         IPublishEndpoint? publicador = null,
         IOpcoesDaOrquestracao? orquestracao = null,
         IConsultasDaOrquestracao? consultas = null,
-        Esteira.Application.Entregas.Cancelamento.ICancelamentoDeFatiaRepositorio? cancelamentos = null) : IRequestHandler<AbrirEntregaCommand, Result<Guid>>
+        Esteira.Application.Entregas.Cancelamento.ICancelamentoDeFatiaRepositorio? cancelamentos = null,
+        Esteira.Application.Entregas.Rollback.IRollbackRepositorio? rollbacks = null) : IRequestHandler<AbrirEntregaCommand, Result<Guid>>
     {
         private static readonly Erro SemPermissao = new(
             "entrega.sem-permissao", "Só Membro da Aplicação ou MOR abre uma Entrega.", TipoErro.Forbidden);
@@ -104,6 +105,13 @@ namespace Esteira.Application.Entregas.Commands.Abrir
                         $"A Fatia {string.Join(", ", abertos.OrderBy(c => c, StringComparer.Ordinal))} foi cancelada com destino `reverter` e a limpeza dela ainda não terminou.",
                         TipoErro.Conflict));
             }
+
+            // E6.5 (critério 14): Projeto em rollback (do pedido até a correção concluir a prd) não recebe Entrega nova. A exceção do hotfix é da E3c.
+            if (orquestracao?.E6Ligada == true && rollbacks is not null)
+                foreach (var projeto in fluxos.Select(f => f.Projeto).Where(p => !p.DaPropriaEsteira).DistinctBy(p => p.Id))
+                    if (await rollbacks.ObterAbertoDoProjetoAsync(projeto.Id, cancellationToken) is not null)
+                        return Result<Guid>.Falha(new Erro("entrega.projeto-em-rollback",
+                            $"O Projeto {projeto.Nome} está em rollback: a correção precisa ser publicada antes de uma Entrega nova tocá-lo.", TipoErro.Conflict));
 
             // E4.2: com Features:E4, a `main` de cada Projeto do esquema precisa de pipeline verde ANTES de gravar qualquer coisa.
             var disparos = new List<(FluxoEntity Fluxo, ProjetoEntity Projeto)>();

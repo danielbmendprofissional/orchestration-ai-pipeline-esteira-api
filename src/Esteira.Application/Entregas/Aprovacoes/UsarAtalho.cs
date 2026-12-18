@@ -55,8 +55,8 @@ namespace Esteira.Application.Entregas.Aprovacoes
             if (!permissao.Pode(OperacaoAplicacao.UsarAtalho))
                 return AprovacaoErros.SemPermissao;
 
-            if (fluxo.Superado)
-                return OrquestracaoErros.FluxoSuperado;
+            if (OrquestracaoErros.RecusaDecisao(fluxo) is { } recusa)
+                return recusa;
 
             var em = relogio.GetUtcNow().UtcDateTime;
             var ordenadoPor = request.OrdenadoPor;

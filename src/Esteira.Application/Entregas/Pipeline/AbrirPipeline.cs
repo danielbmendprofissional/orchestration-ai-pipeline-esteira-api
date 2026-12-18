@@ -74,7 +74,8 @@ namespace Esteira.Application.Entregas.Pipeline
         IOpcoesDaOrquestracao? opcoesDaOrquestracao = null,
         Esteira.Application.Entregas.Notas.IGeradorDeNotas? geradorDeNotas = null,
         ILiberacaoRepositorio? liberacoes = null,
-        Esteira.Application.Interfaces.Fatias.IAcaoBotRepositorio? acoes = null) : IAbrirPipeline
+        Esteira.Application.Interfaces.Fatias.IAcaoBotRepositorio? acoes = null,
+        Esteira.Application.Entregas.Rollback.IRollbackRepositorio? rollbacks = null) : IAbrirPipeline
     {
         private static readonly Erro NaoSuportado = new("pipeline.processo-nao-suportado", "O processo não é suportado por esta versão da Esteira.", TipoErro.Failure);
         private static readonly Erro SemEntrega = new("pipeline.sem-entrega-aberta", "Não há Entrega aberta para este Fluxo.", TipoErro.Conflict);
@@ -90,6 +91,7 @@ namespace Esteira.Application.Entregas.Pipeline
         private static readonly Erro ProducaoNaoConcluida = new("pipeline.producao-nao-concluida", "A produção do Fluxo ainda não concluiu.", TipoErro.Conflict);
         private static readonly Erro SemAcaoDeFlag = new("pipeline.sem-acao-de-flag", "Não há Ação de liberação ou de flag em execução para este Fluxo.", TipoErro.Conflict);
         private static readonly Erro SemAcaoDeRollback = new("pipeline.sem-acao-de-rollback", "Não há Ação de rollback em execução para este Fluxo.", TipoErro.Conflict);
+        private static readonly Erro ProjetoEmRollback = new("pipeline.projeto-em-rollback", "O Projeto está em rollback: a correção precisa concluir a produção antes de outro Fluxo ser promovido.", TipoErro.Conflict);
         private const int TentativasDeReserva = 3;
         private static readonly Erro ConflitoDeGravacao = new("pipeline.conflito-de-gravacao", "Outra gravação concorrente no mesmo Fluxo; tente de novo.", TipoErro.Conflict);
         private static readonly Erro CorpoInvalido = new("pipeline.corpo-invalido", "O corpo da requisição é inválido.", TipoErro.Failure);
@@ -110,9 +112,9 @@ namespace Esteira.Application.Entregas.Pipeline
             // E7.3: `liberacao` e `flag` (production) só com Features:E7; sem ela recusa como na E5.
             else if (entrada.Process is "liberacao" or "flag" && entrada.Env == "production" && opcoesDaOrquestracao?.E7Ligada == true)
                 return await AbrirLiberacaoAsync(entrada, cancellationToken);
-            // E6.4: `rollback` (production) do Fluxo revertido, com a Ação `reverter` executando. Até a E6.5 trazer `Features:E6`, vale com Features:E7
+            // E6.4: `rollback` (production) do Fluxo revertido, com a Ação `reverter` executando. Só com Features:E6
             // (o feature_flags completo do banco é da E7); sem ela recusa como na E7.
-            else if (entrada.Process == "rollback" && entrada.Env == "production" && opcoesDaOrquestracao?.E7Ligada == true)
+            else if (entrada.Process == "rollback" && entrada.Env == "production" && opcoesDaOrquestracao?.E6Ligada == true)
                 return await AbrirRollbackAsync(entrada, cancellationToken);
             else return NaoSuportado;
 
@@ -135,6 +137,11 @@ namespace Esteira.Application.Entregas.Pipeline
             var cadastro = await projetos.ObterAmbienteAsync(fluxo.ProjetoId, ambiente, cancellationToken);
             if (cadastro is null || !cadastro.Habilitado)
                 return Desabilitado;
+
+            // E6.5 (critério 14): Projeto em rollback não promove Fluxo para a produção (`promocao` e `fluxo`, o Atalho não pula). A exceção do hotfix é da E3c.
+            if (ambiente == AmbienteDeploy.Producao && opcoesDaOrquestracao?.E6Ligada == true && rollbacks is not null
+                && await rollbacks.ObterAbertoDoProjetoAsync(fluxo.ProjetoId, cancellationToken) is not null)
+                return ProjetoEmRollback;
 
             // 6. SHA.
             if (promocao)

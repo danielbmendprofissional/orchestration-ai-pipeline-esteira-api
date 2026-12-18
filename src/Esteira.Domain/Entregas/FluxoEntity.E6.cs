@@ -28,6 +28,10 @@ namespace Esteira.Domain.Entregas
         // Vivo = conta para ocupação, fila, Superado, Substituir e estado da Entrega.
         public bool Vivo => !Superado && !Cancelado;
 
+        // Operável = Vivo e não revertido: aceita decisão humana, entra na fila, ocupa Ambiente e pode ser Superado/Reexecutado. O Revertido continua "vivo"
+        // para o estado da Entrega (a versão dele foi publicada), mas nada mais se decide sobre ele.
+        public bool Operavel => Vivo && !Revertido;
+
         // Guarda de onde o Fluxo saiu ao desvincular; o EntregaId novo vem do relacionamento (a Entrega nova ainda não tem Id).
         public void RegistrarOrigemDoDesvinculo(long entregaOriginalId) => DesvinculadaDeEntregaId = entregaOriginalId;
 
@@ -42,7 +46,7 @@ namespace Esteira.Domain.Entregas
                 return Result.Falha(new Erro("cancelamento.fluxo-invalido", "A prd já foi concluída: o caminho é o Rollback.", TipoErro.Conflict));
             // Executando, ou confirmada e esperando o bot (a versão pode já estar reservada).
             if (prd.Estado == EstadoEtapa.Executando || (prd.Estado == EstadoEtapa.AguardandoAprovacao && prd.ConfirmadaEm is not null) || Versao is not null)
-                return Result.Falha(new Erro("cancelamento.prd-em-execucao", "A prd está em execução: espere terminar ou falhar.", TipoErro.Conflict));
+                return Result.Falha(new Erro("cancelamento.fluxo-invalido", "A prd está em execução: espere terminar ou falhar.", TipoErro.Conflict));
 
             return Result.Sucesso();
         }
