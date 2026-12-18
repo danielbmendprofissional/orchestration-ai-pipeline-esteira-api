@@ -40,6 +40,133 @@ namespace Esteira.Application.Entregas.Rollback
             return planos.IsSuccess ? await GravarAsync(contexto, planos.Value, cancellationToken) : Result.Falha([.. planos.Errors]);
         }
 
+        // E6.4. Idempotente: a reentrega do webhook (rollback já no destino) não repete nada. Quem chama grava tudo num SaveChanges.
+        public async Task<Result> AoFimDaPipelineAsync(AcaoBotEntity acao, bool sucesso, CancellationToken cancellationToken = default)
+        {
+            if (acao.Tipo != TipoAcaoBot.Reverter || acao.FluxoId is not { } fluxoId)
+                return Result.Sucesso();
+
+            var rollback = await rollbacks.ObterAbertoDoProjetoAsync(acao.ProjetoId, cancellationToken);
+            if (rollback is null || rollback.FluxoRevertidoId != fluxoId)
+                return Result.Sucesso();
+            if (rollback.Estado == (sucesso ? EstadoDoRollback.Concluido : EstadoDoRollback.Falhou))
+                return Result.Sucesso();
+
+            var agora = relogio.GetUtcNow().UtcDateTime;
+            // O consumer normalmente já levou a `executando`; se a gravação dele se perdeu, o fim da pipeline vale como o início.
+            var iniciado = rollback.Estado == EstadoDoRollback.Pedido ? rollback.Iniciar(agora) : Result.Sucesso();
+            var fim = !iniciado.IsSuccess ? iniciado : sucesso ? rollback.Concluir(agora) : rollback.Falhar(agora);
+            if (!fim.IsSuccess)
+                return fim;
+
+            var fluxo = await FluxoDoProjetoAsync(acao.ProjetoId, fluxoId, cancellationToken);
+            await ResolverFlagsAsync(acao.ProjetoId, fluxo, sucesso, agora, cancellationToken);
+
+            if (sucesso)
+            {
+                // O rollback seguinte da cadeia só é pedido ao consumer depois que este concluiu.
+                foreach (var seguinte in (await acoes.ListarDependentesAsync(acao.Id, cancellationToken)).Where(a => a.Estado == EstadoAcaoBot.Pedida))
+                    await publicador.Publish(
+                        new AcaoBotPedida(seguinte.PublicId, EnumKebab.Texto(seguinte.Tipo), string.Empty, seguinte.ChaveIdempotencia), cancellationToken);
+
+                // A Esteira lê o cluster (divergência) pelo Fluxo alvo: a prd dele está concluida, a do revertido pode ter falhado.
+                var daEsteira = (await projetos.ProjetosDaAplicacaoAsync(acao.AplicacaoId, cancellationToken)).Any(p => p.Id == acao.ProjetoId && p.DaPropriaEsteira);
+                if (!daEsteira && !await acoes.ExisteEmCursoDoProjetoAsync(acao.ProjetoId, TipoAcaoBot.LerFlags, cancellationToken))
+                    await Liberacao.PedidoDeLeituraDeFlags.PedirAsync(
+                        acoes, publicador, acao.AplicacaoId, acao.ProjetoId, rollback.FluxoAlvoId, acao.PedidaPorPessoaId, agora, cancellationToken);
+            }
+            else
+            {
+                await PararACadeiaAsync(acao, agora, cancellationToken);
+            }
+
+            if (fluxo is not null)
+                auditoria.Registrar("Fluxo", fluxo.PublicId, AcaoAuditoria.Alterou, null,
+                    new { acao = sucesso ? "rollback-concluido" : "rollback-falhou", shaAlvo = rollback.ShaAlvo },
+                    new DadosDoRegistro(acao.AplicacaoId, CategoriaAuditoria.Entrega, OrigemAuditoria.Pipeline,
+                        Verbo: sucesso ? "concluiu o rollback em produção" : "falhou o rollback em produção", ObjetoCodigo: rollback.ShaAlvo));
+            return Result.Sucesso();
+        }
+
+        // Falha: o rollback seguinte (e os que esperam por ele) nunca vai rodar. A Ação dele é cancelada, o rollback vira `falhou` (o humano o reexecuta)
+        // e o flag dele fica `falhou`. Nada é restaurado.
+        private async Task PararACadeiaAsync(AcaoBotEntity acao, DateTime agora, CancellationToken ct)
+        {
+            var seguintes = (await acoes.ListarDependentesAsync(acao.Id, ct)).Where(a => a.Estado == EstadoAcaoBot.Pedida).ToList();
+            for (var i = 0; i < seguintes.Count; i++)
+            {
+                var seguinte = seguintes[i];
+                if (!seguinte.Cancelar(agora).IsSuccess || seguinte.FluxoId is not { } fluxoId)
+                    continue;
+
+                if (await rollbacks.ObterAbertoDoProjetoAsync(seguinte.ProjetoId, ct) is { } rollback && rollback.FluxoRevertidoId == fluxoId)
+                    _ = rollback.CancelarNaCadeia();
+                await ResolverFlagsAsync(seguinte.ProjetoId, await FluxoDoProjetoAsync(seguinte.ProjetoId, fluxoId, ct), false, agora, ct);
+                seguintes.AddRange((await acoes.ListarDependentesAsync(seguinte.Id, ct)).Where(a => a.Estado == EstadoAcaoBot.Pedida));
+            }
+        }
+
+        private async Task<FluxoEntity?> FluxoDoProjetoAsync(long projetoId, long fluxoId, CancellationToken ct)
+            => (await rollbacks.ListarFluxosDoProjetoAsync(projetoId, ct)).FirstOrDefault(f => f.Id == fluxoId);
+
+        // `aplicado` (a pipeline aplicou o estado completo) ou `falhou` nas linhas de flag das Fatias com flag do Fluxo revertido; o valor (desligado) não muda.
+        private async Task ResolverFlagsAsync(long projetoId, FluxoEntity? fluxo, bool sucesso, DateTime agora, CancellationToken ct)
+        {
+            foreach (var fatia in fluxo?.Fatias.Where(f => f.ComFlag) ?? [])
+                if (await liberacoes.ObterFlagAsync(projetoId, fatia.CodigoFatia, ct) is { } flag)
+                    _ = sucesso ? flag.MarcarAplicado(agora) : flag.MarcarFalhou(agora);
+        }
+
+        // E6.4: só rollback `falhou` do Fluxo; tentativa + 1 e Ação nova (chave nova). O flag que a falha deixou `falhou` volta a `aplicando`.
+        public async Task<Result> ReexecutarAsync(ContextoDoRollback contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default)
+        {
+            var rollback = await rollbacks.ObterAbertoDoProjetoAsync(fluxo.ProjetoId, cancellationToken);
+            if (rollback is null || rollback.FluxoRevertidoId != fluxo.Id || rollback.Estado != EstadoDoRollback.Falhou)
+                return Result.Falha(RollbackErros.ReexecucaoInvalida);
+
+            var agora = relogio.GetUtcNow().UtcDateTime;
+            var reexecutado = rollback.Reexecutar();
+            if (!reexecutado.IsSuccess)
+                return reexecutado;
+
+            foreach (var fatia in fluxo.Fatias.Where(f => f.ComFlag))
+                if (await liberacoes.ObterFlagAsync(fluxo.ProjetoId, fatia.CodigoFatia, cancellationToken) is { Estado: EstadoDoFlag.Falhou } flag)
+                    flag.DesligarPorRollback(contexto.Sub, agora);
+
+            var acao = AcaoBotEntity.CriarDeFluxo(
+                contexto.AplicacaoId, fluxo.ProjetoId, fluxo.Id, TipoAcaoBot.Reverter, AmbienteDeploy.Producao, rollback.Tentativa,
+                contexto.PessoaId, agora, rollback.Motivo, shaAlvo: rollback.ShaAlvo);
+            if (!acao.IsSuccess)
+                return Result.Falha([.. acao.Errors]);
+
+            await acoes.AdicionarAsync(acao.Value, cancellationToken);
+            await publicador.Publish(new AcaoBotPedida(acao.Value.PublicId, EnumKebab.Texto(TipoAcaoBot.Reverter), string.Empty, acao.Value.ChaveIdempotencia), cancellationToken);
+            auditoria.Registrar("Fluxo", fluxo.PublicId, AcaoAuditoria.Alterou, null,
+                new { acao = "reexecutou-rollback", shaAlvo = rollback.ShaAlvo, tentativa = rollback.Tentativa },
+                new DadosDoRegistro(contexto.AplicacaoId, CategoriaAuditoria.Entrega, UsuarioNome: contexto.Nome,
+                    Verbo: "Reexecutou o rollback do Fluxo", ObjetoCodigo: rollback.ShaAlvo));
+            return Result.Sucesso();
+        }
+
+        // E6.4 (critério 15): a correção (Fluxo posterior ao revertido) concluiu a prd depois do rollback `concluido`: a trava "em rollback" termina.
+        public async Task<Result> AoConcluirCorrecaoAsync(
+            Esteira.Application.Entregas.Orquestracao.ContextoDaOrquestracao contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default)
+        {
+            var rollback = await rollbacks.ObterAbertoDoProjetoAsync(fluxo.ProjetoId, cancellationToken);
+            if (rollback is null || rollback.Estado != EstadoDoRollback.Concluido || fluxo.Id <= rollback.FluxoRevertidoId)
+                return Result.Sucesso();
+
+            var encerrado = rollback.Encerrar(fluxo.Id, relogio.GetUtcNow().UtcDateTime);
+            if (!encerrado.IsSuccess)
+                return encerrado;
+
+            auditoria.Registrar("Fluxo", fluxo.PublicId, AcaoAuditoria.Alterou, null,
+                new { acao = "encerrou-rollback", shaAlvo = rollback.ShaAlvo },
+                new DadosDoRegistro(contexto.AplicacaoId, CategoriaAuditoria.Entrega, contexto.Origem,
+                    Verbo: "A correção publicou: o Projeto saiu de rollback", ObjetoCodigo: rollback.ShaAlvo));
+            return Result.Sucesso();
+        }
+
         private async Task<Result<List<Plano>>> PlanejarAsync(
             ContextoDoRollback contexto, IReadOnlyList<FluxoEntity> fluxos, string? motivo, bool ignorarContract, string? motivoContract,
             bool daEntrega, CancellationToken ct)

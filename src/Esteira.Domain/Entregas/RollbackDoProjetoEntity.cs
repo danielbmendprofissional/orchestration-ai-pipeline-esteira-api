@@ -95,6 +95,10 @@ namespace Esteira.Domain.Entregas
         public Result Falhar(DateTime em)
             => Estado == EstadoDoRollback.Falhou ? Result.Sucesso() : Transitar(EstadoDoRollback.Executando, EstadoDoRollback.Falhou, em);
 
+        // E6.4: o seguinte da cadeia que nunca rodou porque o anterior falhou: pedido -> falhou. Repetir é idempotente.
+        public Result CancelarNaCadeia()
+            => Estado == EstadoDoRollback.Falhou ? Result.Sucesso() : Transitar(EstadoDoRollback.Pedido, EstadoDoRollback.Falhou, default);
+
         // falhou -> pedido, tentativa + 1 (a Ação nova leva chave nova).
         public Result Reexecutar()
         {

@@ -47,7 +47,8 @@ namespace Esteira.Application.Eventos
         IConsultasDaOrquestracao? consultas = null,
         IOcupacaoAmbienteRepositorio? ocupacoes = null,
         IOpcoesDaOrquestracao? opcoesDaOrquestracao = null,
-        Esteira.Application.Entregas.Liberacao.IControleDeFlags? controleDeFlags = null) : ITratadorDeWebhookGitLab
+        Esteira.Application.Entregas.Liberacao.IControleDeFlags? controleDeFlags = null,
+        Esteira.Application.Entregas.Rollback.IRollbackDeProducao? rollbackDeProducao = null) : ITratadorDeWebhookGitLab
     {
         public const string EventoPipeline = "Pipeline Hook";
         public const string EventoMergeRequest = "Merge Request Hook";
@@ -110,6 +111,13 @@ namespace Esteira.Application.Eventos
             if (!liberacao.IsSuccess)
                 return Result.Falha([.. liberacao.Errors]);
             if (liberacao.Value)
+                return Result.Sucesso();
+
+            // E6.4: pipeline da Ação `reverter` (id guardado nela): conclui a Ação e o Rollback; nunca toca Etapa, ocupação nem Deploy.
+            var rollback = await AplicarNoRollbackAsync(projeto, pipelineId, status, ct);
+            if (!rollback.IsSuccess)
+                return Result.Falha([.. rollback.Errors]);
+            if (rollback.Value)
                 return Result.Sucesso();
 
             // E4b.5: pipeline do `rotulo` (id guardado na Ação `rotular`): só grava o resultado no Fluxo; nunca toca Etapa, ocupação nem Entrega.
@@ -188,6 +196,71 @@ namespace Esteira.Application.Eventos
                 log.LogWarning(ex, "Pipeline {Pipeline}: falha ao concluir a liberação; webhook devolve 503 para reentrega.", pipelineId);
                 unitOfWork.DescartarRastreamento();
                 return Result<bool>.Falha(new Erro("webhook.liberacao-indisponivel", "Não foi possível concluir a liberação agora; reentregue o webhook.", TipoErro.Unavailable));
+            }
+
+            return Result<bool>.Sucesso(true);
+        }
+
+        private const string CodigoRollbackFalhou = "rollback.pipeline-falhou";
+
+        // E6.4 (critério 13): devolve true quando a pipeline é de uma Ação `reverter` (tratada aqui, com ou sem gravação). O fim da pipeline muda o Rollback,
+        // o flag e a cadeia (IRollbackDeProducao) e confirma/falha a Ação na MESMA gravação; reentrega (Ação já fora de executando) não repete. Perder a
+        // corrida para outro webhook descarta tudo e responde sem erro; falha inesperada descarta tudo e devolve 503 (o GitLab reentrega, idempotente).
+        // Nunca toca Etapa, ocupação nem Deploy. Até a E6.5 trazer `Features:E6`, vale com Features:E7.
+        private async Task<Result<bool>> AplicarNoRollbackAsync(ProjetoDoWebhook projeto, long pipelineId, string status, CancellationToken ct)
+        {
+            if (opcoesDaOrquestracao?.E7Ligada != true || rollbackDeProducao is null || entregas is null || unitOfWork is null)
+                return Result<bool>.Sucesso(false);
+
+            var sucesso = string.Equals(status, "success", StringComparison.OrdinalIgnoreCase);
+            var falha = string.Equals(status, "failed", StringComparison.OrdinalIgnoreCase) || string.Equals(status, "canceled", StringComparison.OrdinalIgnoreCase);
+            try
+            {
+                var acao = await acoes.ObterPorPipelineAsync(projeto.ProjetoId, pipelineId, TipoAcaoBot.Reverter, ct);
+                if (acao?.FluxoId is not { } fluxoId)
+                    return Result<bool>.Sucesso(false);
+                if ((!sucesso && !falha) || acao.Estado != EstadoAcaoBot.Executando)
+                    return Result<bool>.Sucesso(true);
+
+                var fim = await rollbackDeProducao.AoFimDaPipelineAsync(acao, sucesso, ct);
+                if (!fim.IsSuccess)
+                {
+                    log.LogWarning("Pipeline {Pipeline}: o fim do rollback foi recusado ({Codigo}); nada gravado.", pipelineId, fim.Errors.FirstOrDefault()?.Code);
+                    unitOfWork.DescartarRastreamento();
+                    return Result<bool>.Sucesso(true);
+                }
+
+                var concluida = sucesso
+                    ? await conclusao.ConfirmarAsync(acao, ct, OrigemAuditoria.Pipeline)
+                    : await conclusao.FalharAsync(acao, CodigoRollbackFalhou, ct, OrigemAuditoria.Pipeline);
+                if (concluida.Situacao is not (SituacaoDaExecucao.Concluida or SituacaoDaExecucao.Falhou) || (sucesso && concluida.Situacao != SituacaoDaExecucao.Concluida))
+                {
+                    unitOfWork.DescartarRastreamento();
+                    return Result<bool>.Sucesso(true);
+                }
+
+                var achado = await entregas.ObterFluxoParaDisparoAsync(fluxoId, ct);
+                if (achado is not null)
+                    await eventos.PublicarAsync(new EntregaAtualizada(projeto.AplicacaoPublicId, achado.EntregaPublicId, achado.Fluxo.PublicId,
+                        EnumKebab.Texto(EtapaDoFluxo.Prd), EnumKebab.Texto(achado.Fluxo.Etapa(EtapaDoFluxo.Prd).Estado)), ct);
+            }
+            catch (Exception ex) when (ex is ConcorrenciaOtimistaException or ViolacaoDeUnicidadeException)
+            {
+                unitOfWork.DescartarRastreamento();
+                // Só é vencedor quem tirou a Ação de executando; conflito de outra gravação (sem vencedor) pede reentrega.
+                var atual = await acoes.ObterPorPipelineAsync(projeto.ProjetoId, pipelineId, TipoAcaoBot.Reverter, ct);
+                if (atual is null || atual.Estado == EstadoAcaoBot.Executando)
+                {
+                    log.LogWarning("Pipeline {Pipeline}: conflito sem vencedor no rollback; webhook devolve 503 para reentrega.", pipelineId);
+                    return Result<bool>.Falha(new Erro("webhook.rollback-indisponivel", "Não foi possível concluir o rollback agora; reentregue o webhook.", TipoErro.Unavailable));
+                }
+                log.LogInformation("Pipeline {Pipeline}: outra gravação concluiu o rollback antes; o vencedor prevalece.", pipelineId);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogWarning(ex, "Pipeline {Pipeline}: falha ao concluir o rollback; webhook devolve 503 para reentrega.", pipelineId);
+                unitOfWork.DescartarRastreamento();
+                return Result<bool>.Falha(new Erro("webhook.rollback-indisponivel", "Não foi possível concluir o rollback agora; reentregue o webhook.", TipoErro.Unavailable));
             }
 
             return Result<bool>.Sucesso(true);

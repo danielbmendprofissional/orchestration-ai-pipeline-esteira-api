@@ -89,6 +89,7 @@ namespace Esteira.Application.Entregas.Pipeline
         private static readonly Erro VersaoDiferente = new("pipeline.versao-diferente", "A versão difere da gravada no Fluxo.", TipoErro.Conflict);
         private static readonly Erro ProducaoNaoConcluida = new("pipeline.producao-nao-concluida", "A produção do Fluxo ainda não concluiu.", TipoErro.Conflict);
         private static readonly Erro SemAcaoDeFlag = new("pipeline.sem-acao-de-flag", "Não há Ação de liberação ou de flag em execução para este Fluxo.", TipoErro.Conflict);
+        private static readonly Erro SemAcaoDeRollback = new("pipeline.sem-acao-de-rollback", "Não há Ação de rollback em execução para este Fluxo.", TipoErro.Conflict);
         private const int TentativasDeReserva = 3;
         private static readonly Erro ConflitoDeGravacao = new("pipeline.conflito-de-gravacao", "Outra gravação concorrente no mesmo Fluxo; tente de novo.", TipoErro.Conflict);
         private static readonly Erro CorpoInvalido = new("pipeline.corpo-invalido", "O corpo da requisição é inválido.", TipoErro.Failure);
@@ -109,6 +110,10 @@ namespace Esteira.Application.Entregas.Pipeline
             // E7.3: `liberacao` e `flag` (production) só com Features:E7; sem ela recusa como na E5.
             else if (entrada.Process is "liberacao" or "flag" && entrada.Env == "production" && opcoesDaOrquestracao?.E7Ligada == true)
                 return await AbrirLiberacaoAsync(entrada, cancellationToken);
+            // E6.4: `rollback` (production) do Fluxo revertido, com a Ação `reverter` executando. Até a E6.5 trazer `Features:E6`, vale com Features:E7
+            // (o feature_flags completo do banco é da E7); sem ela recusa como na E7.
+            else if (entrada.Process == "rollback" && entrada.Env == "production" && opcoesDaOrquestracao?.E7Ligada == true)
+                return await AbrirRollbackAsync(entrada, cancellationToken);
             else return NaoSuportado;
 
             // 4. Entrega aberta e Fluxo dela, do Projeto do token.
@@ -345,6 +350,29 @@ namespace Esteira.Application.Entregas.Pipeline
                 : entrada.FlagSomenteLeitura ? Esteira.Domain.Fatias.TipoAcaoBot.LerFlags : Esteira.Domain.Fatias.TipoAcaoBot.AplicarFlags;
             if (acoes is null || liberacoes is null || await acoes.ObterEmExecucaoDoFluxoAsync(fluxo.Id, tipo, ct) is null)
                 return SemAcaoDeFlag;
+
+            var lista = await destinos.ListarAsync(fluxo.ProjetoId, AmbienteDeploy.Producao, ct);
+            var teto = await tetoCusto.ObterAsync(entrega.AplicacaoId, ct) ?? opcoesAgentes.TetoCustoPadraoUsd;
+            var featureFlags = fluxo.FeatureFlags(AmbienteDeploy.Producao, await liberacoes.ListarFlagsDeProducaoAsync(fluxo.ProjetoId, ct));
+            return Result<AbrirPipelineResposta>.Sucesso(new AbrirPipelineResposta(featureFlags, lista, teto));
+        }
+
+        // E6.4: o `rollback` confere o Fluxo revertido (Entrega e Projeto do token), a Ação `reverter` executando e o `sha` igual ao ShaAlvo dela (nunca
+        // o SHA do próprio Fluxo: a pipeline publica o Artefato anterior), e responde com os Destinos de produção e o feature_flags completo do
+        // Projeto vindo do banco; nunca grava. Não exige a Entrega aberta: o rollback roda depois de ela concluir.
+        private async Task<Result<AbrirPipelineResposta>> AbrirRollbackAsync(AbrirPipelineEntrada entrada, CancellationToken ct)
+        {
+            var projetoId = await projetosPorCaminho.ObterIdAtivoAsync(entrada.Projeto, ct);
+            var entrega = projetoId is null ? null : await entregas.ObterPorPublicIdAsync(entrada.EntregaId, ct);
+            var fluxo = entrega?.Fluxos.FirstOrDefault(f => f.PublicId == entrada.FluxoId);
+            if (entrega is null || fluxo is null || fluxo.ProjetoId != projetoId)
+                return SemEntrega;
+
+            var acao = acoes is null ? null : await acoes.ObterEmExecucaoDoFluxoAsync(fluxo.Id, Esteira.Domain.Fatias.TipoAcaoBot.Reverter, ct);
+            if (acao is null || liberacoes is null)
+                return SemAcaoDeRollback;
+            if (acao.ShaAlvo != entrada.Sha)
+                return ShaDiferente;
 
             var lista = await destinos.ListarAsync(fluxo.ProjetoId, AmbienteDeploy.Producao, ct);
             var teto = await tetoCusto.ObterAsync(entrega.AplicacaoId, ct) ?? opcoesAgentes.TetoCustoPadraoUsd;

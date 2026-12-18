@@ -35,7 +35,7 @@ namespace Esteira.Application.Entregas.Rollback
 
         // Tudo numa transação: o que o rollback gravou (Rollback, Fluxo, flags, Liberações, Ação do bot) sai junto ou não sai. Dois pedidos no mesmo
         // Projeto (índice único) ou outra decisão sobre o mesmo Fluxo/flag (token de concorrência) perdem para o vencedor: 409, nunca 500.
-        public static async Task<Result> NaTransacaoAsync(IUnitOfWork uow, Func<Task<Result>> pedir)
+        public static async Task<Result> NaTransacaoAsync(IUnitOfWork uow, Func<Task<Result>> pedir, Erro? aoViolarUnicidade = null)
         {
             await uow.BeginTransactionAsync();
             try
@@ -53,7 +53,7 @@ namespace Esteira.Application.Entregas.Rollback
             catch (ViolacaoDeUnicidadeException)
             {
                 await uow.RollbackAsync();
-                return Result.Falha(RollbackErros.ProjetoEmRollback);
+                return Result.Falha(aoViolarUnicidade ?? RollbackErros.ProjetoEmRollback);
             }
             catch (ConcorrenciaOtimistaException)
             {
@@ -111,6 +111,31 @@ namespace Esteira.Application.Entregas.Rollback
             var contexto = new ContextoDoRollback(entrega!.AplicacaoId, pessoa.Id, usuario.Id, pessoa.Nome, autorizado.Value);
             return await RollbackComum.NaTransacaoAsync(uow, () => rollback.VoltarEntregaAsync(
                 contexto, entrega, request.Motivo, request.IgnorarContract ?? false, request.MotivoContract, cancellationToken));
+        }
+    }
+
+    // E6.4: Reexecutar o rollback `falhou` do Fluxo. Mesma autorização do pedido (Publicador ou MOR).
+    public sealed record ReexecutarRollbackCommand(Guid EntregaId, Guid FluxoId) : IRequest<Result>;
+
+    public sealed class ReexecutarRollbackHandler(
+        IEntregaRepositorio entregas, IAutorizacaoAplicacao autorizacao, IPessoaRepositorio pessoas, IRollbackDeProducao rollback,
+        IUnitOfWork uow, IUsuarioAtual usuario) : IRequestHandler<ReexecutarRollbackCommand, Result>
+    {
+        public async Task<Result> Handle(ReexecutarRollbackCommand request, CancellationToken cancellationToken)
+        {
+            var entrega = await entregas.ObterPorPublicIdAsync(request.EntregaId, cancellationToken);
+            var fluxo = entrega?.Fluxos.FirstOrDefault(f => f.PublicId == request.FluxoId);
+            var autorizado = await RollbackComum.AutorizarAsync(fluxo is null ? null : entrega, autorizacao, cancellationToken);
+            if (!autorizado.IsSuccess)
+                return Result.Falha([.. autorizado.Errors]);
+
+            var pessoa = await pessoas.ObterPorSubAsync(usuario.Id, cancellationToken);
+            if (pessoa is null)
+                return Result.Falha(DecisaoErros.PessoaNaoRegistrada);
+
+            var contexto = new ContextoDoRollback(entrega!.AplicacaoId, pessoa.Id, usuario.Id, pessoa.Nome, autorizado.Value);
+            // Dois Reexecutar do mesmo rollback disputam a mesma chave da Ação (índice único) e o token do rollback: quem perde recebe 409.
+            return await RollbackComum.NaTransacaoAsync(uow, () => rollback.ReexecutarAsync(contexto, fluxo!, cancellationToken), RollbackErros.ReexecucaoInvalida);
         }
     }
 }

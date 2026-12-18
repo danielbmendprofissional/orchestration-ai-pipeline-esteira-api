@@ -153,6 +153,21 @@ namespace Esteira.Api.Controllers
             return resultado.IsSuccess ? Accepted() : new ObjectResult(resultado);
         }
 
+        // E6.4: Reexecutar o rollback que falhou (tentativa + 1, Ação nova com chave nova). Sem corpo. Publicador ou MOR (404 igual para sem papel e
+        // inexistente, 403 só com papel sem a ação). 409 rollback.reexecucao-invalida se o rollback do Fluxo não está `falhou`. A flag `Features:E6` entra na E6.5.
+        [HttpPost("{entregaId:guid}/fluxos/{fluxoId:guid}/rollback/reexecutar")]
+        [FeatureFlag("E4")]
+        [ProducesResponseType(StatusCodes.Status202Accepted)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        public async Task<IActionResult> ReexecutarRollback(Guid entregaId, Guid fluxoId, CancellationToken cancellationToken)
+        {
+            var resultado = await mediator.Send(new ReexecutarRollbackCommand(entregaId, fluxoId), cancellationToken);
+            return resultado.IsSuccess ? Accepted() : new ObjectResult(resultado);
+        }
+
         // Corpo opcional do Reexecutar (E4.8): `reconstruir: true` pede "Reexecutar reconstruindo a imagem" (Aprovador técnico ou MOR).
         public sealed record ReexecutarRequest(bool? Reconstruir);
 

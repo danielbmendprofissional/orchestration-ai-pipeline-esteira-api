@@ -20,7 +20,8 @@ namespace Esteira.Application.Entregas.Orquestracao
         IOpcoesDaOrquestracao opcoes, IOcupacaoAmbienteRepositorio ocupacoes, IFilaAmbienteRepositorio fila, IAcaoBotRepositorio acoes,
         IEntregaRepositorio entregas, IProjetoRepositorio projetos, IUnitOfWork uow, IAuditoria auditoria, IPublishEndpoint publicador,
         TimeProvider relogio, IConsultasDaOrquestracao? consultas = null,
-        Esteira.Application.Entregas.Liberacao.IControleDeFlags? controleDeFlags = null) : IOrquestradorDoFluxo
+        Esteira.Application.Entregas.Liberacao.IControleDeFlags? controleDeFlags = null,
+        Esteira.Application.Entregas.Rollback.IRollbackDeProducao? rollbackDeProducao = null) : IOrquestradorDoFluxo
     {
         public bool Ativo => opcoes.E4Ligada;
 
@@ -63,6 +64,16 @@ namespace Esteira.Application.Entregas.Orquestracao
             var semPedido = exigirPedido ? Result.Falha(OrquestracaoErros.RotuloReaplicacaoInvalida) : Result.Sucesso();
             if (!Ativo)
                 return semPedido;
+
+            // E6.4: a prd concluiu; se o Projeto está em rollback concluido e este Fluxo é a correção (posterior ao revertido), a trava termina.
+            // Mesma transação de quem concluiu. A versão deste Fluxo (AtribuirVersaoAsync) já saiu da maior publicada, inclusive a revertida.
+            if (rollbackDeProducao is not null
+                && (await entregas.ObterFluxoParaDisparoAsync(fluxoId, cancellationToken))?.Fluxo is { } concluido)
+            {
+                var encerrada = await rollbackDeProducao.AoConcluirCorrecaoAsync(contexto, concluido, cancellationToken);
+                if (!encerrada.IsSuccess)
+                    return encerrada;
+            }
 
             // E7: a prd concluiu; cria a Liberação da Fatia quando este era o último Fluxo dela. Mesma transação de quem concluiu.
             if (opcoes.E7Ligada && controleDeFlags is not null)

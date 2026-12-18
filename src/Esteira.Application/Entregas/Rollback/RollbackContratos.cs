@@ -1,3 +1,4 @@
+using Esteira.Domain.Fatias;
 using Esteira.Domain.Common.Resultados;
 using Esteira.Domain.Entregas;
 
@@ -16,6 +17,19 @@ namespace Esteira.Application.Entregas.Rollback
         // Voltar a Entrega: um Rollback por Fluxo publicado, em ordem inversa à dependência (o front antes da API); cada Ação espera a anterior `confirmada`.
         Task<Result> VoltarEntregaAsync(
             ContextoDoRollback contexto, EntregaEntity entrega, string? motivo, bool ignorarContract, string? motivoContract, CancellationToken cancellationToken = default);
+
+        // E6.4: fim da pipeline `rollback` (webhook). success: Rollback `concluido`, flag `aplicado`, Ação seguinte da cadeia pedida ao consumer e uma
+        // `LerFlags`; failed/canceled: Rollback `falhou`, flag `falhou`, a cadeia para e o Projeto continua em rollback (nada é restaurado). Só muda
+        // entidades e publica no outbox: quem chama grava tudo num SaveChanges. Idempotente (reentrega do webhook não repete).
+        Task<Result> AoFimDaPipelineAsync(AcaoBotEntity acao, bool sucesso, CancellationToken cancellationToken = default);
+
+        // E6.4: Reexecutar o rollback `falhou` (tentativa + 1): Ação nova com chave nova. Senão 409 `rollback.reexecucao-invalida`. Dentro da transação de quem chama.
+        Task<Result> ReexecutarAsync(ContextoDoRollback contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default);
+
+        // E6.4: chamado por AoConcluirProducaoAsync: o Fluxo concluiu a prd; se o Projeto tem rollback `concluido` não encerrado e o Fluxo é posterior ao
+        // revertido (Id maior), encerra a trava "em rollback" (EncerradoEm, EncerradoPorFluxoId).
+        Task<Result> AoConcluirCorrecaoAsync(
+            Esteira.Application.Entregas.Orquestracao.ContextoDaOrquestracao contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default);
     }
 
     // Escrita do RollbackDoProjeto (EsteiraContext; o SaveChanges é do IUnitOfWork) e a leitura dos Fluxos do Projeto que o alvo precisa.
@@ -39,6 +53,8 @@ namespace Esteira.Application.Entregas.Rollback
             "rollback.ignorar-contract-so-mor", "Só o MOR pode seguir com o rollback apesar do `contract` aplicado.", TipoErro.Forbidden);
         public static readonly Erro EntregaSemFluxoPublicado = new(
             "rollback.entrega-sem-fluxo-publicado", "A Entrega não tem Fluxo publicado em produção para voltar.", TipoErro.Conflict);
+        public static readonly Erro ReexecucaoInvalida = new(
+            "rollback.reexecucao-invalida", "Só um rollback que falhou pode ser reexecutado.", TipoErro.Conflict);
         public static readonly Erro Conflito = new(
             "rollback.conflito", "Outra decisão aconteceu agora sobre este Projeto ou Fluxo; recarregue e tente de novo.", TipoErro.Conflict);
     }
