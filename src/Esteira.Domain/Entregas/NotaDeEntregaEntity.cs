@@ -13,6 +13,9 @@ namespace Esteira.Domain.Entregas
         public const int LimiteDoTitulo = 200;
         public const int LimiteDoTexto = 4000;
 
+        // E7: a Nota da Fatia selecionada para liberar deixa de ser editável e regenerável.
+        public static readonly Erro Travada = new("nota.travada", "A Nota foi travada pela Liberação e não aceita mais edição.", TipoErro.Conflict);
+
         private NotaDeEntregaEntity() { }
 
         public long FluxoId { get; private set; }
@@ -26,6 +29,15 @@ namespace Esteira.Domain.Entregas
         public string? EditadaPorSub { get; private set; }
         public string? EditadaPorNome { get; private set; }
         public int Versao { get; private set; }
+        // E7: preenchido quando a Fatia é selecionada para liberar; nunca volta.
+        public DateTime? TravadaEm { get; private set; }
+
+        // Idempotente (mantém a primeira data).
+        public Result Travar(DateTime em)
+        {
+            TravadaEm ??= em;
+            return Result.Sucesso();
+        }
 
         public static Result<NotaDeEntregaEntity> Criar(long fluxoId, string codigoFatia, string titulo, string texto, DateTime geradaEm)
         {
@@ -50,6 +62,9 @@ namespace Esteira.Domain.Entregas
         // Critério 9: texto vazio ou > 4000 -> notas.texto-invalido, nada muda.
         public Result Editar(string texto, string sub, string nome, DateTime em)
         {
+            if (TravadaEm is not null)
+                return Result.Falha(Travada);
+
             var invalido = ValidarTexto(texto);
             if (invalido is not null)
                 return Result.Falha(invalido);
@@ -66,6 +81,9 @@ namespace Esteira.Domain.Entregas
         // Descarta a edição e volta ao título e texto montados pela Esteira.
         public Result Regenerar(string tituloMontado, string textoMontado)
         {
+            if (TravadaEm is not null)
+                return Result.Falha(Travada);
+
             var invalido = Validar(tituloMontado, textoMontado);
             if (invalido is not null)
                 return Result.Falha(invalido);

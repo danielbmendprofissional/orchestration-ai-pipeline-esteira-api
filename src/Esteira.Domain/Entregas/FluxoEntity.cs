@@ -205,6 +205,21 @@ namespace Esteira.Domain.Entregas
                 .Select(f => f.CodigoFatia).OrderBy(c => c, StringComparer.Ordinal).Select(c => $"{c}={valor}"));
         }
 
+        // E7: com o estado do banco, produção devolve o estado completo do Projeto (toda linha, true ou false) e as Fatias com flag deste Fluxo
+        // sem linha como false, para um deploy novo nunca desligar Fatia já liberada. qa e hml seguem derivados do Fluxo.
+        public string FeatureFlags(AmbienteDeploy ambiente, IEnumerable<FlagDeProducao> doBanco)
+        {
+            Guard.AgainstNull(doBanco, nameof(doBanco));
+            if (ambiente != AmbienteDeploy.Producao)
+                return FeatureFlags(ambiente);
+
+            var valores = _fatias.Where(f => f.ComFlag).ToDictionary(f => f.CodigoFatia, _ => false, StringComparer.Ordinal);
+            foreach (var linha in doBanco)
+                valores[linha.CodigoFatia] = linha.Ligado;
+
+            return string.Join(',', valores.OrderBy(v => v.Key, StringComparer.Ordinal).Select(v => $"{v.Key}={(v.Value ? "true" : "false")}"));
+        }
+
         [GeneratedRegex("^[0-9a-f]{40}$")]
         private static partial Regex ShaValido();
     }

@@ -31,5 +31,11 @@ namespace Esteira.Application.Entregas
 
         // `Features:E5` (só `true` liga; ausente = desligado): Notas de entrega. Só vale com `Features:E4` ligada.
         bool E5Ligada => false;
+
+        // `Features:E7` (só `true` liga; ausente = desligado): Liberação e flags de produção. Só vale com `Features:E4` ligada.
+        bool E7Ligada => false;
+
+        // `Flags:IntervaloDeLeituraMinutos` (padrão 15): de quanto em quanto tempo o leitor de divergência lê o estado real dos flags de produção.
+        int IntervaloDeLeituraDeFlagsMinutos => 15;
     }
 }

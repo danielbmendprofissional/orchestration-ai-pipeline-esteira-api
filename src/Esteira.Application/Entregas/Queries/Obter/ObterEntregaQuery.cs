@@ -1,7 +1,9 @@
 using System.Text;
 using Esteira.Application.Aplicacoes;
 using Esteira.Application.Common.Extensions;
+using System.Text.Json.Serialization;
 using Esteira.Application.Entregas.Aprovacoes;
+using Esteira.Application.Entregas.Liberacao;
 using Esteira.Application.Entregas.Orquestracao;
 using Esteira.Application.Interfaces.Aplicacoes;
 using Esteira.Application.Interfaces.Usuario;
@@ -30,7 +32,12 @@ namespace Esteira.Application.Entregas.Queries.Obter
     // A Entrega (com Fluxos, Fatias e Etapas) e os nomes que a resposta precisa; AplicacaoId vem de Entrega.AplicacaoId.
     public sealed record EntregaParaLeitura(
         EntregaEntity Entrega, Guid AplicacaoPublicId, string AplicacaoNome, string AbertaPorNome, IReadOnlyList<ProjetoDoFluxo> Projetos,
-        OrquestracaoDaLeitura? Orquestracao = null);
+        OrquestracaoDaLeitura? Orquestracao = null, LiberacaoDaLeitura? Liberacao = null);
+
+    // E7.6: o que a Liberação tem sobre a Entrega. Fatias = as LiberacaoDaFatia da Entrega; Flags = as linhas de flag de produção dos Projetos dos
+    // Fluxos; Divergentes = (Projeto, Fatia) com DivergenciaDeFlag aberta.
+    public sealed record LiberacaoDaLeitura(
+        IReadOnlyList<LiberacaoDaFatiaEntity> Fatias, IReadOnlyList<FlagDoAmbienteEntity> Flags, IReadOnlyList<(long ProjetoId, string Codigo)> Divergentes);
 
     // E4.5: o que a orquestração tem sobre os Fluxos da Entrega. Fila na ordem FIFO por Projeto×Ambiente (Posicao = 1 é o próximo);
     // Ocupacoes do Projeto×Ambiente; Deploys por Etapa; PublicIds dos Fluxos citados (ocupante, quem superou, vizinhos de fila).
@@ -58,7 +65,16 @@ namespace Esteira.Application.Entregas.Queries.Obter
     public sealed record NomeDto(string Nome);
 
     // E4.8: FlagLigadoNoQaAteOProximoDeploy só vale na Fatia de Fluxo Superado cujo flag estava ligado no qa.
-    public sealed record FatiaDaEntregaDto(string Codigo, bool ComFlag, bool FlagLigadoNoQaAteOProximoDeploy = false);
+    // E7.6: `Liberacao` só com Features:E7 e a Fatia já com Liberação (o Fluxo chegou à produção); senão sai omitido.
+    public sealed record FatiaDaEntregaDto(
+        string Codigo, bool ComFlag, bool FlagLigadoNoQaAteOProximoDeploy = false,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LiberacaoDaFatiaDto? Liberacao = null);
+
+    // E7.6: Estado em kebab-case (aguardando, liberando, liberada, falha-ao-liberar); DecididaPor nulo sem decisão.
+    public sealed record LiberacaoDaFatiaDto(string Estado, bool SemFlag, string? DecididaPor, bool Autoaprovacao);
+
+    // E7.6: o flag de produção da Fatia no Projeto do Fluxo. Estado: aplicado, aplicando ou falhou; Divergente: o cluster difere do banco.
+    public sealed record FlagDeProducaoDto(string Fatia, bool Ligado, string Estado, bool Divergente);
 
     public sealed record PuladaDto(string? Por, string? Motivo);
 
@@ -78,7 +94,8 @@ namespace Esteira.Application.Entregas.Queries.Obter
 
     public sealed record FluxoDaEntregaDto(
         Guid Id, IdNomeDto Projeto, string TipoMudanca, string? Sha, IReadOnlyList<FatiaDaEntregaDto> Fatias, IReadOnlyList<EtapaDto> Etapas,
-        PermissoesDoFluxoDto Permissoes, string Estado, int? PosicaoNaFila, Guid? OcupadoPor, Guid? SuperadoPor, VersaoDoFluxoDto? Versao = null);
+        PermissoesDoFluxoDto Permissoes, string Estado, int? PosicaoNaFila, Guid? OcupadoPor, Guid? SuperadoPor, VersaoDoFluxoDto? Versao = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<FlagDeProducaoDto>? FlagsDeProducao = null);
 
     public sealed record EntregaDto(
         Guid Id, IdNomeDto Aplicacao, NomeDto AbertaPor, DateTime AbertaEm, string Estado, string? VezDe, IReadOnlyList<FluxoDaEntregaDto> Fluxos);
@@ -103,12 +120,17 @@ namespace Esteira.Application.Entregas.Queries.Obter
                 return EntregaErros.NaoEncontrada;
 
             var entrega = leitura.Entrega;
-            var estado = entrega.Estado;
             var projetos = leitura.Projetos.ToDictionary(p => p.Id);
 
             var e3 = opcoes?.E3Ligada ?? false;
+            // E7 só vale com a E4 (a Liberação parte da produção concluída pelo bot); desligada, a leitura é a da E5.
+            var e7 = (orquestracao?.E4Ligada ?? false) && (orquestracao?.E7Ligada ?? false);
+            var dadosE7 = e7 ? leitura.Liberacao ?? new LiberacaoDaLeitura([], [], []) : null;
+            var estado = dadosE7 is null
+                ? entrega.Estado
+                : entrega.EstadoComLiberacao([.. dadosE7.Fatias.Where(l => l.DecididaEm is not null).Select(l => l.Estado)]);
             var abriu = false;
-            if (e3 && pessoas is not null && usuario is not null)
+            if ((e3 || e7) && pessoas is not null && usuario is not null)
                 abriu = (await pessoas.ObterPorSubAsync(usuario.Id, cancellationToken))?.Id == entrega.AbertaPorPessoaId;
 
             // E4 desligada: leitura como a da E3 (sem fila, ocupação, Deploys nem botões novos).
@@ -129,7 +151,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
                     new IdNomeDto(projeto?.PublicId ?? Guid.Empty, projeto?.Nome ?? string.Empty),
                     EnumKebab.Texto(f.TipoMudanca),
                     f.Sha,
-                    f.Fatias.Select(x => new FatiaDaEntregaDto(x.CodigoFatia, x.ComFlag, x.ComFlag && FlagLigadoNoQa(o, f))).ToList(),
+                    f.Fatias.Select(x => new FatiaDaEntregaDto(x.CodigoFatia, x.ComFlag, x.ComFlag && FlagLigadoNoQa(o, f), LiberacaoDaFatia(dadosE7, x.CodigoFatia))).ToList(),
                     f.Etapas.OrderBy(e => e.Etapa).Select(e => new EtapaDto(
                         EnumKebab.Texto(e.Etapa),
                         EnumKebab.Texto(e.Estado),
@@ -145,12 +167,15 @@ namespace Esteira.Application.Entregas.Queries.Obter
                         e4 ? e.TentativasDeDisparo : 0,
                         DeploysDaEtapa(o, e),
                         e4 && PermissoesDoFluxo.PodeReexecutar(f, e, acesso))).ToList(),
-                    PermissoesDaVersao(PermissoesDoFluxo.Calcular(f, acesso, abriu, e3, e4, naFilaDoHml: naFila?.Ambiente == AmbienteDeploy.Hml), e4b, entrega, f, acesso, o, agora, prazo),
+                    PermissoesDaLiberacao(
+                        PermissoesDaVersao(PermissoesDoFluxo.Calcular(f, acesso, abriu, e3, e4, naFilaDoHml: naFila?.Ambiente == AmbienteDeploy.Hml), e4b, entrega, f, acesso, o, agora, prazo),
+                        dadosE7, estado, f, acesso, abriu),
                     EnumKebab.Texto(estadoDoFluxo.Estado),
                     naFila?.Posicao,
                     OcupadoPor(o, naFila, f),
                     PublicIdDoFluxo(o, f.SuperadoPorFluxoId),
-                    e4b ? VersaoDoFluxo(f, projeto, o) : null);
+                    e4b ? VersaoDoFluxo(f, projeto, o) : null,
+                    FlagsDeProducao(dadosE7, f));
             }).ToList();
 
             return Result<EntregaDto>.Sucesso(new EntregaDto(
@@ -162,6 +187,28 @@ namespace Esteira.Application.Entregas.Queries.Obter
                 estado.VezDe is null ? null : EnumKebab.Texto(estado.VezDe.Value),
                 fluxos));
         }
+
+        // E7.6: as três permissões novas saem dos predicados das rotas (RegrasDaLiberacao); sem Features:E7 ficam nulas (campo omitido).
+        private static PermissoesDoFluxoDto PermissoesDaLiberacao(
+            PermissoesDoFluxoDto basica, LiberacaoDaLeitura? dados, EstadoDaEntrega estado, FluxoEntity fluxo, AcessoAplicacao acesso, bool abriu)
+            => dados is null
+                ? basica
+                : basica with
+                {
+                    PodeLiberar = RegrasDaLiberacao.PodeLiberar(fluxo, estado, acesso, abriu),
+                    PodeDesligar = RegrasDaLiberacao.PodeDesligar(fluxo, acesso, dados.Fatias, dados.Flags),
+                    PodeReaplicar = RegrasDaLiberacao.PodeReaplicar(fluxo, acesso, dados.Fatias, dados.Flags)
+                };
+
+        private static LiberacaoDaFatiaDto? LiberacaoDaFatia(LiberacaoDaLeitura? dados, string codigo)
+            => dados?.Fatias.FirstOrDefault(l => l.CodigoFatia == codigo.ToUpperInvariant()) is { } l
+                ? new LiberacaoDaFatiaDto(EnumKebab.Texto(l.Estado), l.SemFlag, l.DecididaPorNome, l.Autoaprovacao)
+                : null;
+
+        private static IReadOnlyList<FlagDeProducaoDto>? FlagsDeProducao(LiberacaoDaLeitura? dados, FluxoEntity fluxo)
+            => dados?.Flags.Where(x => x.ProjetoId == fluxo.ProjetoId && fluxo.Fatias.Any(f => f.ComFlag && f.CodigoFatia.Equals(x.CodigoFatia, StringComparison.OrdinalIgnoreCase)))
+                .OrderBy(x => x.CodigoFatia, StringComparer.Ordinal)
+                .Select(x => new FlagDeProducaoDto(x.CodigoFatia, x.Ligado, EnumKebab.Texto(x.Estado), dados.Divergentes.Contains((x.ProjetoId, x.CodigoFatia)))).ToList();
 
         // E4b: as duas permissões novas saem do predicado único das rotas (RegrasDaVersao).
         private static PermissoesDoFluxoDto PermissoesDaVersao(

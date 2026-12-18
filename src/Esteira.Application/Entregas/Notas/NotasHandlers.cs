@@ -100,7 +100,10 @@ namespace Esteira.Application.Entregas.Notas
 
             var codigo = (codigoFatia ?? string.Empty).Trim().ToUpperInvariant();
             var nota = await notas.ObterPorCodigoAsync(fluxo.Id, codigo, ct);
-            return nota is null ? (null, Result.Falha(NotasErros.NaoEncontrada)) : (new Contexto(entrega, fluxo, nota), null);
+            if (nota is null)
+                return (null, Result.Falha(NotasErros.NaoEncontrada));
+            // E7: a Nota da Fatia selecionada para liberar não aceita mais escrita (antes de gastar a leitura do GitLab na regeneração).
+            return nota.TravadaEm is not null ? (null, Result.Falha(NotaDeEntregaEntity.Travada)) : (new Contexto(entrega, fluxo, nota), null);
         }
 
         // Só metadados: o texto (editado ou montado) nunca vai à auditoria nem ao log.

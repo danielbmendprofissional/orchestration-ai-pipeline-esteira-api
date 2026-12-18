@@ -1,3 +1,4 @@
+using Esteira.Integration.Tests.Entregas;
 using System.ComponentModel;
 using System.Net;
 using System.Text;
@@ -100,7 +101,7 @@ namespace Esteira.Integration.Tests.Eventos
 
         private static IGitLab GitLabCom(Cenario app, long projetoGitLabId)
         {
-            var gitlab = Substitute.For<IGitLab>();
+            var gitlab = GitLabDaLiberacaoFalso.Novo();
             gitlab.ListarProjetosDoGrupoAsync(Arg.Any<string>(), app.GrupoId, Arg.Any<CancellationToken>())
                 .Returns(Result<IReadOnlyList<ProjetoGitLabDto>>.Sucesso([new ProjetoGitLabDto(projetoGitLabId, "grupo/api", "api", "main")]));
             return gitlab;
@@ -211,7 +212,7 @@ namespace Esteira.Integration.Tests.Eventos
             }
 
             var hooks = HooksFalso();
-            using var api = Com(Substitute.For<IGitLab>(), hooks, partida: true);
+            using var api = Com(GitLabDaLiberacaoFalso.Novo(), hooks, partida: true);
             _ = api.Services;
 
             var webhook = await AguardarEstadoAsync(projetoId, EstadoWebhookProjeto.Registrado);

@@ -72,7 +72,9 @@ namespace Esteira.Application.Entregas.Pipeline
         Esteira.Application.Entregas.Orquestracao.IOrquestradorDoFluxo? orquestrador = null,
         IDeployRepositorio? deploys = null,
         IOpcoesDaOrquestracao? opcoesDaOrquestracao = null,
-        Esteira.Application.Entregas.Notas.IGeradorDeNotas? geradorDeNotas = null) : IAbrirPipeline
+        Esteira.Application.Entregas.Notas.IGeradorDeNotas? geradorDeNotas = null,
+        ILiberacaoRepositorio? liberacoes = null,
+        Esteira.Application.Interfaces.Fatias.IAcaoBotRepositorio? acoes = null) : IAbrirPipeline
     {
         private static readonly Erro NaoSuportado = new("pipeline.processo-nao-suportado", "O processo não é suportado por esta versão da Esteira.", TipoErro.Failure);
         private static readonly Erro SemEntrega = new("pipeline.sem-entrega-aberta", "Não há Entrega aberta para este Fluxo.", TipoErro.Conflict);
@@ -86,6 +88,7 @@ namespace Esteira.Application.Entregas.Pipeline
         private static readonly Erro SemVersao = new("pipeline.sem-versao", "O Fluxo ainda não tem versão.", TipoErro.Conflict);
         private static readonly Erro VersaoDiferente = new("pipeline.versao-diferente", "A versão difere da gravada no Fluxo.", TipoErro.Conflict);
         private static readonly Erro ProducaoNaoConcluida = new("pipeline.producao-nao-concluida", "A produção do Fluxo ainda não concluiu.", TipoErro.Conflict);
+        private static readonly Erro SemAcaoDeFlag = new("pipeline.sem-acao-de-flag", "Não há Ação de liberação ou de flag em execução para este Fluxo.", TipoErro.Conflict);
         private const int TentativasDeReserva = 3;
         private static readonly Erro ConflitoDeGravacao = new("pipeline.conflito-de-gravacao", "Outra gravação concorrente no mesmo Fluxo; tente de novo.", TipoErro.Conflict);
         private static readonly Erro CorpoInvalido = new("pipeline.corpo-invalido", "O corpo da requisição é inválido.", TipoErro.Failure);
@@ -103,6 +106,9 @@ namespace Esteira.Application.Entregas.Pipeline
             // E4b.5: `rotulo` (pós-produção, sem ambiente) só com Features:E4b e env vazio.
             else if (entrada.Process == "rotulo" && string.IsNullOrEmpty(entrada.Env) && opcoesDaOrquestracao?.E4bLigada == true)
                 return await AbrirRotuloAsync(entrada, cancellationToken);
+            // E7.3: `liberacao` e `flag` (production) só com Features:E7; sem ela recusa como na E5.
+            else if (entrada.Process is "liberacao" or "flag" && entrada.Env == "production" && opcoesDaOrquestracao?.E7Ligada == true)
+                return await AbrirLiberacaoAsync(entrada, cancellationToken);
             else return NaoSuportado;
 
             // 4. Entrega aberta e Fluxo dela, do Projeto do token.
@@ -290,7 +296,11 @@ namespace Esteira.Application.Entregas.Pipeline
 
             // 9. Resposta.
             var teto = await tetoCusto.ObterAsync(entrega.AplicacaoId, cancellationToken) ?? opcoesAgentes.TetoCustoPadraoUsd;
-            return Result<AbrirPipelineResposta>.Sucesso(new AbrirPipelineResposta(fluxo.FeatureFlags(ambiente), lista, teto));
+            // E7: com Features:E7 a produção devolve o estado completo do Projeto vindo do banco (um deploy novo não desliga Fatia já liberada).
+            var featureFlags = ambiente == AmbienteDeploy.Producao && opcoesDaOrquestracao?.E7Ligada == true && liberacoes is not null
+                ? fluxo.FeatureFlags(ambiente, await liberacoes.ListarFlagsDeProducaoAsync(fluxo.ProjetoId, cancellationToken))
+                : fluxo.FeatureFlags(ambiente);
+            return Result<AbrirPipelineResposta>.Sucesso(new AbrirPipelineResposta(featureFlags, lista, teto));
         }
 
         private async Task GerarNotasAsync(EntregaEntity entrega, FluxoEntity fluxo, CancellationToken ct)
@@ -311,6 +321,35 @@ namespace Esteira.Application.Entregas.Pipeline
             {
                 log?.LogWarning("esteira-abrir: geração das Notas falhou ({Tipo}); ficam pendentes", ex.GetType().Name);
             }
+        }
+
+        // E7.3: `liberacao` e `flag` conferem o Fluxo (Entrega, Superado, SHA, prd concluida) e a Ação correspondente `executando`, e respondem com o
+        // feature_flags completo de produção; nunca gravam. Sem exigir a Entrega aberta: o desligar e o reaplicar rodam depois de ela concluir.
+        private async Task<Result<AbrirPipelineResposta>> AbrirLiberacaoAsync(AbrirPipelineEntrada entrada, CancellationToken ct)
+        {
+            var projetoId = await projetosPorCaminho.ObterIdAtivoAsync(entrada.Projeto, ct);
+            var entrega = projetoId is null ? null : await entregas.ObterPorPublicIdAsync(entrada.EntregaId, ct);
+            var fluxo = entrega?.Fluxos.FirstOrDefault(f => f.PublicId == entrada.FluxoId);
+            if (entrega is null || fluxo is null || fluxo.ProjetoId != projetoId)
+                return SemEntrega;
+            if (fluxo.Superado)
+                return FluxoSuperado;
+            if (fluxo.Sha is null)
+                return SemArtefato;
+            if (fluxo.Sha != entrada.Sha)
+                return ShaDiferente;
+            if (fluxo.Etapa(EtapaDoFluxo.Prd).Estado != EstadoEtapa.Concluido)
+                return ProducaoNaoConcluida;
+
+            var tipo = entrada.Process == "liberacao" ? Esteira.Domain.Fatias.TipoAcaoBot.Liberar
+                : entrada.FlagSomenteLeitura ? Esteira.Domain.Fatias.TipoAcaoBot.LerFlags : Esteira.Domain.Fatias.TipoAcaoBot.AplicarFlags;
+            if (acoes is null || liberacoes is null || await acoes.ObterEmExecucaoDoFluxoAsync(fluxo.Id, tipo, ct) is null)
+                return SemAcaoDeFlag;
+
+            var lista = await destinos.ListarAsync(fluxo.ProjetoId, AmbienteDeploy.Producao, ct);
+            var teto = await tetoCusto.ObterAsync(entrega.AplicacaoId, ct) ?? opcoesAgentes.TetoCustoPadraoUsd;
+            var featureFlags = fluxo.FeatureFlags(AmbienteDeploy.Producao, await liberacoes.ListarFlagsDeProducaoAsync(fluxo.ProjetoId, ct));
+            return Result<AbrirPipelineResposta>.Sucesso(new AbrirPipelineResposta(featureFlags, lista, teto));
         }
 
         // E4b.5: o `rotulo` só confere o Fluxo (Entrega, Superado, SHA, versão, prd concluida) e responde 200 mínimo; nunca grava.

@@ -8,7 +8,11 @@ namespace Esteira.Application.Entregas.Aprovacoes
     public sealed record PermissoesDoFluxoDto(
         bool PodeAprovar, bool PodeReprovar, bool PodeConfirmarProducao, bool PodeUsarAtalho, bool SeraAutoaprovacao,
         bool PodeSubstituir = false, bool PodeReexecutar = false,
-        bool? PodeAlterarTipo = null, bool? PodeReaplicarRotulo = null);
+        bool? PodeAlterarTipo = null, bool? PodeReaplicarRotulo = null,
+        // E7.6: só com Features:E7 (omitidos da resposta quando nulos).
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? PodeLiberar = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? PodeDesligar = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? PodeReaplicar = null);
 
     // Permissões do Fluxo na leitura da Entrega (spec 05). Mesmas regras das rotas de DecidirEtapaHandler: o papel vem de
     // AcessoAplicacao.Pode(operação), o estado é o que a transição do domínio exige e "quem abriu" só barra aprovar/confirmar

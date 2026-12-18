@@ -56,11 +56,15 @@ namespace Esteira.IoC
             services.AddScoped<Esteira.Application.Entregas.Orquestracao.IOrquestradorDoFluxo, Esteira.Application.Entregas.Orquestracao.OrquestradorDoFluxo>();
             // E5: Notas de entrega (`Features:E5`, lida pelo OpcoesDaOrquestracao).
             services.AddScoped<Esteira.Domain.Entregas.INotasRepositorio, Esteira.Data.Entregas.NotasRepositorio>();
+            services.AddScoped<Esteira.Domain.Entregas.ILiberacaoRepositorio, Esteira.Data.Entregas.LiberacaoRepositorio>();
+            services.AddScoped<Esteira.Application.Entregas.Liberacao.IControleDeFlags, Esteira.Application.Entregas.Liberacao.ControleDeFlags>();
             services.AddScoped<Esteira.Domain.Entregas.IInsumoDasNotasRepositorio, Esteira.Data.Entregas.InsumoDasNotasRepositorio>();
             services.AddScoped<Esteira.Application.Entregas.Notas.INotasQuery, Esteira.Data.Entregas.NotasQuery>();
             services.AddScoped<Esteira.Application.Entregas.Notas.IGeradorDeNotas, Esteira.Application.Entregas.Notas.GeradorDeNotas>();
             services.AddScoped<Esteira.Application.Entregas.Orquestracao.IComentadorDoAtalho, Esteira.Application.Entregas.Orquestracao.ComentadorDoAtalho>();
             services.AddScoped<Esteira.Application.Entregas.Orquestracao.ReconciliadorDaProducao>();
+            // E7.5: leitor de divergência dos flags de produção (o serviço hospedado só roda com Features:E7).
+            services.AddScoped<Esteira.Application.Entregas.Liberacao.LeitorDeDivergenciaDeFlag>();
             // X3: `Pipeline:TetoCustoPadraoUsd` (X3.3 consolida o uso no esteira-abrir e no detalhe).
             services.AddScoped<Esteira.Application.Aplicacoes.IOpcoesDosAgentes, OpcoesDosAgentes>();
             // E2b: Excecoes vigentes (sem flag: sem Excecao gravada o conjunto e vazio). Reavaliacao da Etapa depois de ativar Excecao.

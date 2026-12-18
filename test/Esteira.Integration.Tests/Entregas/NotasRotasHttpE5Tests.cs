@@ -31,7 +31,7 @@ namespace Esteira.Integration.Tests.Entregas
         private const string SpecB2 = "# B2 — Result\n\n## Ideia\nErros viram Result.\n\n## Dados\nx\n";
 
         private readonly InfraestruturaFixture _infra;
-        private readonly IGitLab _gitlab = Substitute.For<IGitLab>();
+        private readonly IGitLab _gitlab = GitLabDaLiberacaoFalso.Novo();
         private readonly WebApplicationFactory<Program> _ligada;
         private readonly WebApplicationFactory<Program> _desligada;
 

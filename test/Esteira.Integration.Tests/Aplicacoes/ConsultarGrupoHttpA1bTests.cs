@@ -1,3 +1,4 @@
+using Esteira.Integration.Tests.Entregas;
 using System.ComponentModel;
 using System.Net;
 using System.Text.Json;
@@ -22,7 +23,7 @@ namespace Esteira.Integration.Tests.Aplicacoes
         private const string Rota = "/api/v1/aplicacoes/gitlab/grupo?caminho=valuto%2Fsub";
 
         private readonly ApiDeTeste _api;
-        private readonly IGitLab _gitlab = Substitute.For<IGitLab>();
+        private readonly IGitLab _gitlab = GitLabDaLiberacaoFalso.Novo();
 
         public ConsultarGrupoHttpA1bTests(ApiDeTeste api)
         {

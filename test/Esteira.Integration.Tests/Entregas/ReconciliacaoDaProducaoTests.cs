@@ -58,7 +58,7 @@ namespace Esteira.Integration.Tests.Entregas
             {
                 s.AddDbContext<EsteiraReadContext>(o => o.UsarPostgres(_infra.ConnectionString));
                 s.AddScoped<IUsuarioAtual, UsuarioDeTeste>();
-                s.AddSingleton(Substitute.For<IGitLab>());
+                s.AddSingleton(GitLabDaLiberacaoFalso.Novo());
                 s.AddSingleton(Substitute.For<IDescarteDoPainel>());
                 s.AddSingleton(Substitute.For<IPublicadorDeEventos>());
                 s.AddScoped<IOpcoesDaEntrega, OpcoesLigadas>();

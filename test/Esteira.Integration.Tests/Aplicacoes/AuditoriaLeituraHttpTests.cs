@@ -253,7 +253,7 @@ namespace Esteira.Integration.Tests.Aplicacoes
             item.GetProperty("categoria").GetString().Should().Be("cadastro");
         }
 
-        [Fact, DisplayName("7: /categorias conta com os mesmos filtros exceto categoria, todas as oito categorias presentes")]
+        [Fact, DisplayName("7: /categorias conta com os mesmos filtros exceto categoria, todas as nove categorias presentes")]
         public async Task Categorias_ContamSemOFiltroDeCategoria()
         {
             var sub = SubUnico("membro");
@@ -267,7 +267,7 @@ namespace Esteira.Integration.Tests.Aplicacoes
             var corpo = await CorpoAsync(await GetAsync(_ligada, "/api/v1/auditoria/categorias?quem=sub-ana&categoria=fatias", sessao));
 
             var mapa = corpo.EnumerateArray().ToDictionary(c => c.GetProperty("categoria").GetString()!, c => c.GetProperty("total").GetInt32());
-            mapa.Should().HaveCount(8);
+            mapa.Should().HaveCount(9);
             mapa["aprovacao"].Should().Be(2);
             mapa["fatias"].Should().Be(1);
             mapa["cadastro"].Should().Be(0);
