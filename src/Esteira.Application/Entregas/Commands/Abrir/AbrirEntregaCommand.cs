@@ -17,7 +17,7 @@ using MediatR;
 
 namespace Esteira.Application.Entregas.Commands.Abrir
 {
-    public sealed record FatiaParaAbrir(string Codigo, bool ComFlag);
+    public sealed record FatiaParaAbrir(string Codigo, bool ComFlag, bool ComContract = false);
 
     public sealed record FluxoParaAbrir(Guid ProjetoId, TipoMudanca TipoMudanca, IReadOnlyList<FatiaParaAbrir> Fatias);
 
@@ -86,7 +86,7 @@ namespace Esteira.Application.Entregas.Commands.Abrir
                 var qa = await projetos.ObterAmbienteAsync(projeto.Id, AmbienteDeploy.Qa, cancellationToken);
                 fluxos.Add(new FluxoDaEntrega(
                     projeto, qa?.Habilitado ?? false, item.TipoMudanca,
-                    (item.Fatias ?? []).Select(f => new FatiaDaEntrega(f.Codigo, f.ComFlag)).ToList()));
+                    (item.Fatias ?? []).Select(f => new FatiaDaEntrega(f.Codigo, f.ComFlag, f.ComContract)).ToList()));
             }
 
             var entrega = EntregaEntity.Abrir(aplicacao, pessoa, fluxos, relogio.GetUtcNow().UtcDateTime);

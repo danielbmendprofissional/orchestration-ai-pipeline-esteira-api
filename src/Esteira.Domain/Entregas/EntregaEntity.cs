@@ -5,7 +5,7 @@ using Esteira.Domain.Common.Validations;
 
 namespace Esteira.Domain.Entregas
 {
-    public sealed record FatiaDaEntrega(string Codigo, bool ComFlag);
+    public sealed record FatiaDaEntrega(string Codigo, bool ComFlag, bool ComContract = false);
 
     // Um Projeto tocado pela Entrega. QaHabilitado: o Ambiente qa do Projeto está habilitado no cadastro.
     public sealed record FluxoDaEntrega(ProjetoEntity Projeto, bool QaHabilitado, TipoMudanca TipoMudanca, IReadOnlyList<FatiaDaEntrega> Fatias);
@@ -30,8 +30,8 @@ namespace Esteira.Domain.Entregas
         public EstadoDaEntrega Estado => EstadoDaEntrega.Calcular(_fluxos);
 
         // E7: estado com a Liberação (só com Features:E7). `selecionadas` são os estados das Fatias escolhidas na decisão.
-        public EstadoDaEntrega EstadoComLiberacao(IReadOnlyCollection<EstadoLiberacao> selecionadas)
-            => EstadoDaEntrega.Calcular(_fluxos, new LiberacaoDaEntrega(LiberacaoDecididaEm, selecionadas));
+        public EstadoDaEntrega EstadoComLiberacao(IReadOnlyCollection<EstadoLiberacao> selecionadas, IReadOnlyCollection<long>? fluxosEmRollback = null)
+            => EstadoDaEntrega.Calcular(_fluxos, new LiberacaoDaEntrega(LiberacaoDecididaEm, selecionadas), fluxosEmRollback);
 
         // E7: confere sem gravar se a decisão da Liberação cabe agora: Entrega publicada (todos os Fluxos vivos com a prd concluida) e ainda não decidida.
         public Result PodeDecidirLiberacao()
@@ -65,6 +65,16 @@ namespace Esteira.Domain.Entregas
                 return false;
 
             Situacao = SituacaoEntrega.Encerrada;
+            return true;
+        }
+
+        // E6: sem Fluxo vivo e com algum cancelado, a Entrega acaba cancelada (encerrada pelo humano). Devolve se encerrou agora.
+        public bool EncerrarSeCancelada()
+        {
+            if (Situacao != SituacaoEntrega.Aberta || _fluxos.Any(f => f.Vivo) || !_fluxos.Any(f => f.Cancelado))
+                return false;
+
+            Situacao = SituacaoEntrega.Cancelada;
             return true;
         }
 

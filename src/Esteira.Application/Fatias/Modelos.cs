@@ -17,7 +17,7 @@ namespace Esteira.Application.Fatias
         string RepositorioTexto, bool FormatoAnterior);
 
     // Cabeçalho da spec. `Flag` ausente conta como sim (contrato); `FormatoAnterior` = falta `risco:`, `flag:` ou `base:`.
-    public sealed record CabecalhoDaSpec(string? Titulo, string? Risco, bool Flag, string? Base, bool FormatoAnterior);
+    public sealed record CabecalhoDaSpec(string? Titulo, string? Risco, bool Flag, string? Base, bool FormatoAnterior, bool Contract = false);
 
     // `<código> — <título>` ou `<código>.<N> — <título>` (filha, `NumeroTask` preenchido).
     public sealed record TituloDeFatia(string Codigo, int? NumeroTask, string Titulo);

@@ -20,6 +20,8 @@ namespace Esteira.Data.Fatias.Write
             b.Property(x => x.Estado).HasConversion(new EnumKebabConverter<EstadoAcaoBot>());
             b.Property(x => x.ChaveIdempotencia).IsRequired();
             b.Property(x => x.Comentario).HasMaxLength(AcaoBotEntity.ComentarioMaximo);
+            // E6: SHA alvo da Ação `reverter`.
+            b.Property(x => x.ShaAlvo).HasMaxLength(40);
             b.HasIndex(x => x.ChaveIdempotencia).IsUnique();
             b.HasIndex(x => new { x.AplicacaoId, x.FatiaCodigo });
             b.HasOne<AplicacaoEntity>().WithMany().HasForeignKey(x => x.AplicacaoId).OnDelete(DeleteBehavior.Cascade);

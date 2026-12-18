@@ -121,7 +121,7 @@ namespace Esteira.Domain.Entregas
         // E4: no qa, o Fluxo mais velho do mesmo Projeto, ainda vivo e com o qa não aprovado (concluido/pulada seguem), é Superado.
         public bool ElegivelParaSuperarNoQa(FluxoEntity novo)
         {
-            if (Superado || novo.ProjetoId != ProjetoId || Id >= novo.Id)
+            if (!Vivo || novo.ProjetoId != ProjetoId || Id >= novo.Id)
                 return false;
 
             return Etapa(EtapaDoFluxo.Qa).Estado is not (EstadoEtapa.Concluido or EstadoEtapa.Pulada);
@@ -135,9 +135,9 @@ namespace Esteira.Domain.Entregas
 
             return ambiente switch
             {
-                AmbienteDeploy.Hml => Superado || reservouProducao
+                AmbienteDeploy.Hml => Superado || Cancelado || reservouProducao
                     || Etapa(EtapaDoFluxo.Hml).Estado is EstadoEtapa.Reprovada or EstadoEtapa.Pulada,
-                AmbienteDeploy.Producao => Superado || Etapa(EtapaDoFluxo.Prd).Estado == EstadoEtapa.Concluido,
+                AmbienteDeploy.Producao => Superado || Cancelado || Etapa(EtapaDoFluxo.Prd).Estado == EstadoEtapa.Concluido,
                 _ => false
             };
         }
@@ -155,7 +155,7 @@ namespace Esteira.Domain.Entregas
                 if (fluxo._fatias.Any(f => f.CodigoFatia == codigo))
                     return new Erro("entrega.fatia-duplicada", $"A Fatia {codigo} aparece mais de uma vez no mesmo Projeto.", TipoErro.Validation);
 
-                fluxo._fatias.Add(new FluxoFatiaEntity(codigo, fatia.ComFlag));
+                fluxo._fatias.Add(new FluxoFatiaEntity(codigo, fatia.ComFlag, fatia.ComContract));
             }
 
             fluxo._etapas.Add(new EtapaFluxoEntity(EtapaDoFluxo.Abertura, EstadoEtapa.Concluido, abertaEm));
@@ -228,10 +228,11 @@ namespace Esteira.Domain.Entregas
     {
         private FluxoFatiaEntity() { }
 
-        internal FluxoFatiaEntity(string codigoFatia, bool comFlag)
+        internal FluxoFatiaEntity(string codigoFatia, bool comFlag, bool comContract = false)
         {
             CodigoFatia = codigoFatia;
             ComFlag = comFlag;
+            ComContract = comContract;
         }
 
         public long FluxoId { get; private set; }
@@ -239,5 +240,7 @@ namespace Esteira.Domain.Entregas
         public string CodigoFatia { get; private set; } = default!;
         // Espelha `flag: sim|não` da spec no momento da abertura.
         public bool ComFlag { get; private set; }
+        // E6: espelha `contract: sim|não` da spec da Fatia na abertura (a Fatia roda migração `contract`); ausente = false.
+        public bool ComContract { get; private set; }
     }
 }
