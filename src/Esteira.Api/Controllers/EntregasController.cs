@@ -1,6 +1,7 @@
 using Esteira.Api.Erros;
 using Esteira.Api.Features;
 using Esteira.Application.Entregas.Aprovacoes;
+using Esteira.Application.Entregas.Cancelamento;
 using Esteira.Application.Entregas.Liberacao;
 using Esteira.Application.Entregas.Notas;
 using Esteira.Application.Entregas.Orquestracao;
@@ -76,6 +77,44 @@ namespace Esteira.Api.Controllers
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
         public async Task<Result> Substituir(Guid entregaId, Guid fluxoId, [FromBody] MotivoRequest? corpo, CancellationToken cancellationToken)
             => await mediator.Send(new SubstituirFluxoCommand(entregaId, fluxoId, corpo?.Motivo), cancellationToken);
+
+        // E6.2: corpos anuláveis de propósito (a ausência cai em 400 cancelamento.destino-invalido / cancelamento.motivo-invalido, não em 400 de binding).
+        public sealed record CancelarFluxoRequest(string? Destino, string? Motivo, string? Escopo);
+
+        public sealed record CancelarEntregaRequest(string? Destino, string? Motivo);
+
+        // E6.2: Cancelar Fluxo (Publicador ou MOR; 404 igual para sem papel e inexistente, 403 só com papel sem a ação). `escopo` (`entrega-inteira`|`desvincular`)
+        // é obrigatório só se a Entrega tem outro Fluxo vivo (422 cancelamento.escopo-obrigatorio). 409 cancelamento.fluxo-invalido, cancelamento.prd-em-execucao
+        // e cancelamento.dependente. A flag `Features:E6` entra na E6.5; até lá a rota vale com `Features:E4`.
+        [HttpPost("{entregaId:guid}/fluxos/{fluxoId:guid}/cancelar")]
+        [FeatureFlag("E4")]
+        [ProducesResponseType(StatusCodes.Status202Accepted)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status422UnprocessableEntity)]
+        public async Task<IActionResult> CancelarFluxo(Guid entregaId, Guid fluxoId, [FromBody] CancelarFluxoRequest? corpo, CancellationToken cancellationToken)
+        {
+            var resultado = await mediator.Send(new CancelarFluxoCommand(entregaId, fluxoId, corpo?.Destino, corpo?.Motivo, corpo?.Escopo), cancellationToken);
+            return resultado.IsSuccess ? Accepted() : new ObjectResult(resultado);
+        }
+
+        // E6.2: cancela a Entrega inteira (todos os Fluxos vivos, mesmo destino e motivo). Mesmas permissões e erros do Cancelar Fluxo, sem escopo.
+        [HttpPost("{entregaId:guid}/cancelar")]
+        [FeatureFlag("E4")]
+        [ProducesResponseType(StatusCodes.Status202Accepted)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        public async Task<IActionResult> CancelarEntrega(Guid entregaId, [FromBody] CancelarEntregaRequest? corpo, CancellationToken cancellationToken)
+        {
+            var resultado = await mediator.Send(new CancelarEntregaCommand(entregaId, corpo?.Destino, corpo?.Motivo), cancellationToken);
+            return resultado.IsSuccess ? Accepted() : new ObjectResult(resultado);
+        }
 
         // Corpo opcional do Reexecutar (E4.8): `reconstruir: true` pede "Reexecutar reconstruindo a imagem" (Aprovador técnico ou MOR).
         public sealed record ReexecutarRequest(bool? Reconstruir);

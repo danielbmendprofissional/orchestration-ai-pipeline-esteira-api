@@ -41,7 +41,8 @@ namespace Esteira.Application.Entregas.Commands.Abrir
         IUnitOfWork? uow = null,
         IPublishEndpoint? publicador = null,
         IOpcoesDaOrquestracao? orquestracao = null,
-        IConsultasDaOrquestracao? consultas = null) : IRequestHandler<AbrirEntregaCommand, Result<Guid>>
+        IConsultasDaOrquestracao? consultas = null,
+        Esteira.Application.Entregas.Cancelamento.ICancelamentoDeFatiaRepositorio? cancelamentos = null) : IRequestHandler<AbrirEntregaCommand, Result<Guid>>
     {
         private static readonly Erro SemPermissao = new(
             "entrega.sem-permissao", "Só Membro da Aplicação ou MOR abre uma Entrega.", TipoErro.Forbidden);
@@ -92,6 +93,17 @@ namespace Esteira.Application.Entregas.Commands.Abrir
             var entrega = EntregaEntity.Abrir(aplicacao, pessoa, fluxos, relogio.GetUtcNow().UtcDateTime);
             if (!entrega.IsSuccess)
                 return Result<Guid>.Falha(entrega.Errors.ToArray());
+
+            // E6.2 (critério 3): Fatia cancelada com destino `reverter` espera a limpeza (E8/E8b): fora da seleção de Entrega nova.
+            if (cancelamentos is not null)
+            {
+                var codigos = request.Fluxos.SelectMany(f => f.Fatias ?? []).Select(f => f.Codigo.Trim().ToUpperInvariant()).Distinct().ToList();
+                var abertos = codigos.Count == 0 ? [] : await cancelamentos.CodigosAbertosAsync(id.Value, codigos, cancellationToken);
+                if (abertos.Count > 0)
+                    return Result<Guid>.Falha(new Erro("entrega.fatia-a-limpar",
+                        $"A Fatia {string.Join(", ", abertos.OrderBy(c => c, StringComparer.Ordinal))} foi cancelada com destino `reverter` e a limpeza dela ainda não terminou.",
+                        TipoErro.Conflict));
+            }
 
             // E4.2: com Features:E4, a `main` de cada Projeto do esquema precisa de pipeline verde ANTES de gravar qualquer coisa.
             var disparos = new List<(FluxoEntity Fluxo, ProjetoEntity Projeto)>();

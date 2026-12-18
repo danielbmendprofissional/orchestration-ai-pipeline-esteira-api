@@ -54,6 +54,9 @@ namespace Esteira.IoC
             services.AddScoped<Esteira.Application.Entregas.IOpcoesDeAprovacao, OpcoesDeAprovacao>();
             services.AddScoped<Esteira.Application.Entregas.IOpcoesDaOrquestracao, OpcoesDaOrquestracao>();
             services.AddScoped<Esteira.Application.Entregas.Orquestracao.IOrquestradorDoFluxo, Esteira.Application.Entregas.Orquestracao.OrquestradorDoFluxo>();
+            // E6.2: Cancelamento de Fluxo e de Entrega.
+            services.AddScoped<Esteira.Application.Entregas.Cancelamento.ICancelamentoDeFatiaRepositorio, Esteira.Data.Entregas.CancelamentoDeFatiaRepositorio>();
+            services.AddScoped<Esteira.Application.Entregas.Cancelamento.ICancelamentoDeFluxo, Esteira.Application.Entregas.Cancelamento.CancelamentoDeFluxo>();
             // E5: Notas de entrega (`Features:E5`, lida pelo OpcoesDaOrquestracao).
             services.AddScoped<Esteira.Domain.Entregas.INotasRepositorio, Esteira.Data.Entregas.NotasRepositorio>();
             services.AddScoped<Esteira.Domain.Entregas.ILiberacaoRepositorio, Esteira.Data.Entregas.LiberacaoRepositorio>();

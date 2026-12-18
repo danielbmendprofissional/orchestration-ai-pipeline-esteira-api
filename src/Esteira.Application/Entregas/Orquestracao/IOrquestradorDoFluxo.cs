@@ -50,6 +50,10 @@ namespace Esteira.Application.Entregas.Orquestracao
         // E4.8 (critério 27): com Artefato registrado (Sha) reaproveita a imagem (processo `promocao`); sem ele, ou com `reconstruir`, reconstrói
         // (processo `fluxo`). No qa o reaproveitamento exige `Orquestracao:ReaproveitarArtefatoNoQa`. A escolha vai na Ação e na auditoria.
         Task<Result> ReexecutarAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, EtapaFluxoEntity etapa, CancellationToken cancellationToken = default, bool reconstruir = false);
+
+        // E6.2 (Cancelamento): o Fluxo foi cancelado. Pede a Ação `cancelar-pipeline` (pipeline em curso e, no executor, a tag `fluxo/<id>`), tira o Fluxo
+        // das filas e libera o que ele ocupa no hml e na produção, promovendo o primeiro de cada fila. Inerte sem Features:E4 e no Projeto da própria Esteira.
+        Task<Result> AoCancelarAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default);
     }
 
     public static class OrquestracaoErros

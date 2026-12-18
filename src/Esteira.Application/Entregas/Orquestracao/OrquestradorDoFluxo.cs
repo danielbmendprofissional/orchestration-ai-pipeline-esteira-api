@@ -197,6 +197,43 @@ namespace Esteira.Application.Entregas.Orquestracao
             return Result.Sucesso();
         }
 
+        // E6.2: Ação `cancelar-pipeline` (chave com a tentativa 1, para não colidir com a do Atalho/Superado, que usam a 0) para a pipeline da
+        // Etapa em execução (a mais adiantada; sem nenhuma, só a tag), depois tira o Fluxo das filas e solta o que ele ocupa, promovendo a fila.
+        public async Task<Result> AoCancelarAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default)
+        {
+            if (!Ativo || await DaPropriaEsteiraAsync(fluxo.ProjetoId, cancellationToken))
+                return Result.Sucesso();
+
+            var agora = relogio.GetUtcNow().UtcDateTime;
+            var emCurso = new[] { EtapaDoFluxo.Prd, EtapaDoFluxo.Hml, EtapaDoFluxo.Qa }
+                .Select(fluxo.Etapa).FirstOrDefault(e => e.Estado == EstadoEtapa.Executando && e.PipelineGitLabId is not null)
+                ?? fluxo.Etapa(EtapaDoFluxo.Qa);
+            var ambienteDaAcao = emCurso.Etapa switch { EtapaDoFluxo.Hml => AmbienteDeploy.Hml, EtapaDoFluxo.Prd => AmbienteDeploy.Producao, _ => AmbienteDeploy.Qa };
+            var pedido = await PedirCancelamentoAsync(contexto, contexto.AplicacaoId, fluxo, ambienteDaAcao, emCurso.Etapa, agora, cancellationToken, tentativa: 1);
+            if (!pedido.IsSuccess)
+                return pedido;
+
+            Auditar(contexto, fluxo, ambienteDaAcao, "cancelou a pipeline (Cancelamento)");
+            foreach (var ambiente in new[] { AmbienteDeploy.Hml, AmbienteDeploy.Producao })
+            {
+                var naFila = (await fila.ListarAsync(fluxo.ProjetoId, ambiente, cancellationToken)).FirstOrDefault(f => f.FluxoId == fluxo.Id);
+                if (naFila is not null)
+                {
+                    fila.Remover(naFila);
+                    Auditar(contexto, fluxo, ambiente, "saiu da fila");
+                }
+
+                var ocupante = await ocupacoes.ObterAsync(fluxo.ProjetoId, ambiente, cancellationToken);
+                if (ocupante?.FluxoId == fluxo.Id)
+                {
+                    var liberada = await AoLiberarAsync(contexto, fluxo.ProjetoId, ambiente, cancellationToken);
+                    if (!liberada.IsSuccess)
+                        return liberada;
+                }
+            }
+
+            return Result.Sucesso();
+        }
         public async Task<Result> SubstituirAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default)
         {
             if (await InertoAsync(fluxo, cancellationToken))
@@ -252,9 +289,9 @@ namespace Esteira.Application.Entregas.Orquestracao
 
         // Ação `cancelar-pipeline` do Fluxo Superado: leva o PipelineGitLabId da Etapa (se houver); o executor também apaga a tag `fluxo/<id>` quando o Fluxo é Superado (no Atalho a tag fica: a produção publica por ela).
         private async Task<Result> PedirCancelamentoAsync(
-            ContextoDaOrquestracao contexto, long aplicacaoId, FluxoEntity fluxo, AmbienteDeploy ambiente, EtapaDoFluxo etapa, DateTime agora, CancellationToken ct, long? pipelineDaAcao = null)
+            ContextoDaOrquestracao contexto, long aplicacaoId, FluxoEntity fluxo, AmbienteDeploy ambiente, EtapaDoFluxo etapa, DateTime agora, CancellationToken ct, long? pipelineDaAcao = null, int tentativa = 0)
         {
-            var acao = AcaoBotEntity.CriarDeFluxo(aplicacaoId, fluxo.ProjetoId, fluxo.Id, TipoAcaoBot.CancelarPipeline, ambiente, 0, contexto.PessoaId, agora);
+            var acao = AcaoBotEntity.CriarDeFluxo(aplicacaoId, fluxo.ProjetoId, fluxo.Id, TipoAcaoBot.CancelarPipeline, ambiente, tentativa, contexto.PessoaId, agora);
             if (!acao.IsSuccess)
                 return Result.Falha([.. acao.Errors]);
             if ((pipelineDaAcao ?? fluxo.Etapa(etapa).PipelineGitLabId) is { } pipelineId)

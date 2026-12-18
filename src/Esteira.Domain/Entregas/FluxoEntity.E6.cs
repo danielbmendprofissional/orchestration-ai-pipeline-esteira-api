@@ -28,12 +28,12 @@ namespace Esteira.Domain.Entregas
         // Vivo = conta para ocupação, fila, Superado, Substituir e estado da Entrega.
         public bool Vivo => !Superado && !Cancelado;
 
-        // Cancelável enquanto a prd não está concluida nem em execução e o Fluxo não está Superado, cancelado nem revertido.
-        public Result Cancelar(DestinoDoCodigo destino, string motivo, string sub, string nome, DateTime em)
-        {
-            Guard.AgainstInvalidEnum<DestinoDoCodigo>(destino, nameof(destino));
-            Guard.AgainstNullOrWhiteSpace(sub, nameof(sub));
+        // Guarda de onde o Fluxo saiu ao desvincular; o EntregaId novo vem do relacionamento (a Entrega nova ainda não tem Id).
+        public void RegistrarOrigemDoDesvinculo(long entregaOriginalId) => DesvinculadaDeEntregaId = entregaOriginalId;
 
+        // Cancelável enquanto a prd não está concluida nem em execução e o Fluxo não está Superado, cancelado nem revertido. Não grava nada.
+        public Result PodeCancelar()
+        {
             if (!Vivo || Revertido)
                 return Result.Falha(new Erro("cancelamento.fluxo-invalido", "O Fluxo já está Superado, cancelado ou revertido.", TipoErro.Conflict));
 
@@ -43,6 +43,18 @@ namespace Esteira.Domain.Entregas
             // Executando, ou confirmada e esperando o bot (a versão pode já estar reservada).
             if (prd.Estado == EstadoEtapa.Executando || (prd.Estado == EstadoEtapa.AguardandoAprovacao && prd.ConfirmadaEm is not null) || Versao is not null)
                 return Result.Falha(new Erro("cancelamento.prd-em-execucao", "A prd está em execução: espere terminar ou falhar.", TipoErro.Conflict));
+
+            return Result.Sucesso();
+        }
+
+        public Result Cancelar(DestinoDoCodigo destino, string motivo, string sub, string nome, DateTime em)
+        {
+            Guard.AgainstInvalidEnum<DestinoDoCodigo>(destino, nameof(destino));
+            Guard.AgainstNullOrWhiteSpace(sub, nameof(sub));
+
+            var pode = PodeCancelar();
+            if (!pode.IsSuccess)
+                return pode;
 
             var texto = (motivo ?? string.Empty).Trim();
             if (texto.Length is < MotivoMinimo or > MotivoMaximo)

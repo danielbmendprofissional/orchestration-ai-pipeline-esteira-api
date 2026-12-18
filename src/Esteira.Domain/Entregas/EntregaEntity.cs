@@ -78,6 +78,25 @@ namespace Esteira.Domain.Entregas
             return true;
         }
 
+        // E6.2 (desvincular): os Fluxos dados passam para uma Entrega própria (mesma Aplicação, aberta por quem abriu a original), com Etapas,
+        // ocupação e versão intactas. Guarda de onde saíram. A Entrega nova ainda precisa ser gravada por quem chama.
+        public EntregaEntity Desvincular(IReadOnlyCollection<FluxoEntity> fluxos)
+        {
+            Guard.AgainstNull(fluxos, nameof(fluxos));
+
+            var nova = new EntregaEntity { AplicacaoId = AplicacaoId, Situacao = SituacaoEntrega.Aberta, AbertaPorPessoaId = AbertaPorPessoaId, AbertaEm = AbertaEm };
+            foreach (var fluxo in fluxos)
+            {
+                if (!_fluxos.Remove(fluxo))
+                    throw new ArgumentException("O Fluxo não pertence a esta Entrega.", nameof(fluxos));
+
+                fluxo.RegistrarOrigemDoDesvinculo(Id);
+                nova._fluxos.Add(fluxo);
+            }
+
+            return nova;
+        }
+
         // E4: todos os Fluxos Superados encerra a Entrega (as Fatias voltam a Prontas para Entrega). Devolve se encerrou agora.
         public bool EncerrarSeSuperada()
         {
