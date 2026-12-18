@@ -49,6 +49,15 @@ namespace Esteira.Domain.Entregas
 
         public Result Desligar(string? porSub, DateTime em) => Comandar(false, porSub, em);
 
+        // E6: o Rollback reescreve o flag de produção do Projeto. Vale mesmo com a aplicação anterior em curso (a Ação `reverter` aplica o estado completo).
+        public void DesligarPorRollback(string? porSub, DateTime em)
+        {
+            Ligado = false;
+            Estado = EstadoDoFlag.Aplicando;
+            AtualizadoPorSub = porSub;
+            AtualizadoEm = em;
+        }
+
         // Reaplica o estado que o banco já tem (o cluster é que divergiu ou falhou).
         public Result Reaplicar(string? porSub, DateTime em) => Comandar(Ligado, porSub, em);
 

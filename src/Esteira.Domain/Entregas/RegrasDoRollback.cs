@@ -40,5 +40,43 @@ namespace Esteira.Domain.Entregas
                 ? Result<AlvoDoRollback>.Falha(new Erro(CodigoSemVersaoAnterior, "Não há versão anterior em produção para voltar.", TipoErro.Conflict))
                 : Result<AlvoDoRollback>.Sucesso(new AlvoDoRollback(alvo.Id, alvo.Sha!));
         }
+
+        public const string CodigoContractAplicado = "rollback.contract-aplicado";
+        public const string CodigoDependenteLigado = "rollback.dependente-ligado";
+
+        // `contract` invalida o rollback: o banco não volta. Bloqueia se o Fluxo revertido, o alvo ou um Fluxo do Projeto publicado (prd concluida)
+        // entre os dois tem Fatia ComContract. O mais recente é o citado (Fatia e Fluxo). Fluxo posterior ao revertido, de outro Projeto ou nunca publicado não conta.
+        public static Result ConferirContract(FluxoEntity revertido, AlvoDoRollback alvo, IEnumerable<FluxoEntity> fluxosDoProjeto)
+        {
+            var culpado = fluxosDoProjeto
+                .Where(f => f.ProjetoId == revertido.ProjetoId && f.Id >= alvo.FluxoId && f.Id <= revertido.Id
+                    && (f.Id == revertido.Id || f.Id == alvo.FluxoId || f.Etapa(EtapaDoFluxo.Prd).Estado == EstadoEtapa.Concluido))
+                .OrderByDescending(f => f.Id)
+                .Select(f => (Fluxo: f, Fatia: f.Fatias.FirstOrDefault(x => x.ComContract)))
+                .FirstOrDefault(x => x.Fatia is not null);
+
+            return culpado.Fatia is null
+                ? Result.Sucesso()
+                : Result.Falha(new Erro(CodigoContractAplicado,
+                    $"A Fatia {culpado.Fatia.CodigoFatia} do Fluxo {culpado.Fluxo.PublicId} aplicou uma migração contract: o rollback não devolve o banco.", TipoErro.Conflict));
+        }
+
+        // Trava inversa (a API não volta enquanto o front, na mesma Fatia, está ligado): cada Fatia com flag do Fluxo revertido que está ligada
+        // em um Projeto que depende dele, e que não é revertido na mesma decisão, trava. "Voltar a Entrega" resolve pela ordem inversa.
+        public static Result ConferirDependenteLigado(
+            FluxoEntity revertido, IReadOnlySet<long> projetosRevertidosNaDecisao, IEnumerable<(long ProjetoId, long DependeDeProjetoId)> dependencias,
+            Func<long, string, bool> flagLigadoNoProjeto, Func<long, string> nomeDoProjeto)
+        {
+            var arestas = dependencias.ToList();
+            foreach (var fatia in revertido.Fatias.Where(f => f.ComFlag).OrderBy(f => f.CodigoFatia, StringComparer.Ordinal))
+                foreach (var dependente in arestas.Where(a => a.DependeDeProjetoId == revertido.ProjetoId && !projetosRevertidosNaDecisao.Contains(a.ProjetoId))
+                    .Select(a => a.ProjetoId).Distinct().OrderBy(p => p))
+                    if (flagLigadoNoProjeto(dependente, fatia.CodigoFatia))
+                        return Result.Falha(new Erro(CodigoDependenteLigado,
+                            $"Desligue antes a Fatia {fatia.CodigoFatia} no Projeto {nomeDoProjeto(dependente)}: ele depende do Projeto {nomeDoProjeto(revertido.ProjetoId)}, que seria revertido.",
+                            TipoErro.Conflict));
+
+            return Result.Sucesso();
+        }
     }
 }

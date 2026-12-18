@@ -6,6 +6,7 @@ using Esteira.Application.Entregas.Liberacao;
 using Esteira.Application.Entregas.Notas;
 using Esteira.Application.Entregas.Orquestracao;
 using Esteira.Application.Entregas.Queries.Obter;
+using Esteira.Application.Entregas.Rollback;
 using Esteira.Domain.Common.Resultados;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
@@ -113,6 +114,42 @@ namespace Esteira.Api.Controllers
         public async Task<IActionResult> CancelarEntrega(Guid entregaId, [FromBody] CancelarEntregaRequest? corpo, CancellationToken cancellationToken)
         {
             var resultado = await mediator.Send(new CancelarEntregaCommand(entregaId, corpo?.Destino, corpo?.Motivo), cancellationToken);
+            return resultado.IsSuccess ? Accepted() : new ObjectResult(resultado);
+        }
+
+        // E6.3: corpo anulável de propósito (a ausência cai em 400 rollback.motivo-invalido, não em 400 de binding).
+        public sealed record RollbackRequest(string? Motivo, bool? IgnorarContract, string? MotivoContract);
+
+        // E6.3: Rollback de produção de um Fluxo (só `producao`, prd concluida ou falhou, não revertido) para o Artefato anterior do Projeto.
+        // Publicador ou MOR (404 igual para sem papel e inexistente, 403 só com papel sem a ação); motivo 10 a 2000. 409: rollback.fluxo-invalido,
+        // rollback.sem-versao-anterior, rollback.projeto-em-rollback, rollback.contract-aplicado (cita Fatia e Fluxo), rollback.dependente-ligado.
+        // `ignorarContract` + `motivoContract` só para o MOR (403 rollback.ignorar-contract-so-mor). A flag `Features:E6` entra na E6.5; até lá vale com `Features:E4`.
+        [HttpPost("{entregaId:guid}/fluxos/{fluxoId:guid}/rollback")]
+        [FeatureFlag("E4")]
+        [ProducesResponseType(StatusCodes.Status202Accepted)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        public async Task<IActionResult> PedirRollback(Guid entregaId, Guid fluxoId, [FromBody] RollbackRequest? corpo, CancellationToken cancellationToken)
+        {
+            var resultado = await mediator.Send(new PedirRollbackCommand(entregaId, fluxoId, corpo?.Motivo, corpo?.IgnorarContract, corpo?.MotivoContract), cancellationToken);
+            return resultado.IsSuccess ? Accepted() : new ObjectResult(resultado);
+        }
+
+        // E6.3: Voltar a Entrega: um Rollback por Fluxo publicado, o front antes da API. Mesmo corpo, permissões e erros; se algum Projeto não pode, 409 e nada é gravado.
+        [HttpPost("{entregaId:guid}/rollback")]
+        [FeatureFlag("E4")]
+        [ProducesResponseType(StatusCodes.Status202Accepted)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        public async Task<IActionResult> VoltarEntrega(Guid entregaId, [FromBody] RollbackRequest? corpo, CancellationToken cancellationToken)
+        {
+            var resultado = await mediator.Send(new VoltarEntregaCommand(entregaId, corpo?.Motivo, corpo?.IgnorarContract, corpo?.MotivoContract), cancellationToken);
             return resultado.IsSuccess ? Accepted() : new ObjectResult(resultado);
         }
 

@@ -92,6 +92,14 @@ namespace Esteira.Domain.Entregas
             return Result.Sucesso();
         }
 
+        // E6: o Fluxo da Fatia foi revertido; liberada, liberando ou falha-ao-liberar voltam a aguardando (flag desligado, ADR-0025). A decisão fica de histórico.
+        public Result VoltarPorRollback()
+        {
+            if (!SemFlag)
+                Estado = EstadoLiberacao.Aguardando;
+            return Result.Sucesso();
+        }
+
         // Reexecutar: falha-ao-liberar -> liberando (nova Ação Liberar).
         public Result Reexecutar()
         {
