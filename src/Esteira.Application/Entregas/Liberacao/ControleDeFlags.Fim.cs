@@ -32,10 +32,13 @@ namespace Esteira.Application.Entregas.Liberacao
                 return Result.Sucesso();
 
             // E7.4: AplicarFlags (Desligar e Reaplicar) só aplica o flag; a Fatia já está onde o comando a deixou.
-            foreach (var codigo in acao.Tipo == TipoAcaoBot.Liberar ? afetadas : [])
+            // E7b: exceto a Fatia `liberando` liberada depois, que não tem Ação Liberar: o AplicarFlags é a Liberação dela.
+            foreach (var codigo in afetadas)
             {
                 var liberacao = await liberacoes.ObterAsync(entrega.AplicacaoId, codigo, cancellationToken);
                 if (liberacao is null)
+                    continue;
+                if (acao.Tipo == TipoAcaoBot.AplicarFlags && !(liberacao.LiberadaDepois && liberacao.Estado == EstadoLiberacao.Liberando))
                     continue;
 
                 if (!sucesso)
@@ -106,7 +109,9 @@ namespace Esteira.Application.Entregas.Liberacao
                 var arestas = (await projetos.DependenciasDaAplicacaoAsync(contexto.AplicacaoId, cancellationToken))
                     .Where(d => !daEsteira.Contains(d.ProjetoId) && !daEsteira.Contains(d.DependeDeProjetoId))
                     .Select(d => (d.ProjetoId, d.DependeDeProjetoId)).ToList();
-                var pedidas = await PedirAcoesAsync(contexto, pendentes, arestas, agora, cancellationToken);
+                // E7b: a Fatia liberada depois não tem Fluxo de liberação a refazer (o processo `liberacao` rodaria smoke e ZAP): reaplica o flag.
+                var tipo = liberacao.LiberadaDepois ? TipoAcaoBot.AplicarFlags : TipoAcaoBot.Liberar;
+                var pedidas = await PedirAcoesAsync(contexto, pendentes, arestas, agora, cancellationToken, tipo);
                 if (!pedidas.IsSuccess)
                     return pedidas;
             }
