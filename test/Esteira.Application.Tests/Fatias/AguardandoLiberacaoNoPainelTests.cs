@@ -207,6 +207,33 @@ namespace Esteira.Application.Tests.Fatias
         }
 
         [Fact]
+        public async Task Falha_ao_liberar_com_papel_habilita_podeLiberar_para_os_gestos_de_falha_mas_nao_excluir()
+        {
+            var r = await Listar("todas");
+
+            r.Value.Itens.Single(i => i.Codigo == "A4").Permissoes.Should().Be(new PermissoesDaLiberacaoDto(true, false));
+        }
+
+        [Fact]
+        public async Task Falha_ao_liberar_sem_papel_nao_habilita_nada()
+        {
+            Papeis(PapelAplicacao.Membro);
+
+            var r = await Listar("todas");
+
+            r.Value.Itens.Single(i => i.Codigo == "A4").Permissoes.Should().Be(new PermissoesDaLiberacaoDto(false, false));
+        }
+
+        [Fact]
+        public async Task Liberando_e_liberada_com_papel_continuam_sem_permissao()
+        {
+            var r = await Listar("todas");
+
+            r.Value.Itens.Single(i => i.Codigo == "A2").Permissoes.Should().Be(new PermissoesDaLiberacaoDto(false, false));
+            r.Value.Itens.Single(i => i.Codigo == "A3").Permissoes.Should().Be(new PermissoesDaLiberacaoDto(false, false));
+        }
+
+        [Fact]
         public async Task Mor_pode_liberar_e_excluir()
         {
             _autorizacao.ObterAcessoAsync(42L, Arg.Any<CancellationToken>()).Returns(new AcessoAplicacao(true, []));

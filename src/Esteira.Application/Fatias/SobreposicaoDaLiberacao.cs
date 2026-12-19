@@ -49,8 +49,10 @@ namespace Esteira.Application.Fatias
                 l.ExcluidaPorNome is null ? null : PainelErros.Cortar(l.ExcluidaPorNome),
                 l.MotivoExclusao is null ? null : PainelErros.Cortar(l.MotivoExclusao, 2000),
                 l.EntregaId);
+            // Em `falha-ao-liberar`, `podeLiberar` habilita os gestos de falha (Reexecutar/Reaplicar/Desligar), gateados por LiberarFatia (como as rotas da E7); Excluir exige aguardando.
+            var comFalha = l.Estado == EstadoLiberacao.FalhaAoLiberar && !l.SemFlag && l.EntregaDecidida;
             var permissoes = new PermissoesDaLiberacaoDto(
-                aguardando && dados.Acesso.Pode(OperacaoAplicacao.LiberarFatia),
+                (aguardando || comFalha) && dados.Acesso.Pode(OperacaoAplicacao.LiberarFatia),
                 aguardando && dados.Acesso.Pode(OperacaoAplicacao.ExcluirFatia));
             return (estado, dto, permissoes);
         }
