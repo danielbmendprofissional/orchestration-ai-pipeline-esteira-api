@@ -128,7 +128,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
             var dadosE7 = e7 ? leitura.Liberacao ?? new LiberacaoDaLeitura([], [], []) : null;
             var estado = dadosE7 is null
                 ? entrega.Estado
-                : entrega.EstadoComLiberacao([.. dadosE7.Fatias.Where(l => l.DecididaEm is not null).Select(l => l.Estado)]);
+                : entrega.EstadoComLiberacao([.. dadosE7.Fatias.Where(l => l.DecididaEm is not null && !l.LiberadaDepois).Select(l => l.Estado)]);
             var abriu = false;
             if ((e3 || e7) && pessoas is not null && usuario is not null)
                 abriu = (await pessoas.ObterPorSubAsync(usuario.Id, cancellationToken))?.Id == entrega.AbertaPorPessoaId;

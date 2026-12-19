@@ -45,7 +45,7 @@ namespace Esteira.Application.Entregas.Liberacao
             }
 
             var daEntrega = await liberacoes.ListarDaEntregaAsync(entrega.Id, cancellationToken);
-            entrega.EncerrarSeConcluida([.. daEntrega.Where(l => l.DecididaEm is not null).Select(l => l.Estado)]);
+            entrega.EncerrarSeConcluida([.. daEntrega.Where(l => l.DecididaEm is not null && !l.LiberadaDepois).Select(l => l.Estado)]);
 
             // E7.5: depois de uma aplicação bem-sucedida a Esteira lê o cluster (divergência). Pedido no outbox, na mesma gravação do webhook.
             if (sucesso && !await acoes.ExisteEmCursoDoProjetoAsync(acao.ProjetoId, TipoAcaoBot.LerFlags, cancellationToken))
@@ -99,7 +99,7 @@ namespace Esteira.Application.Entregas.Liberacao
 
                 // Nenhuma pipeline vai reavaliar a Entrega: se esta era a última Fatia a esperar, ela conclui agora.
                 var daEntrega = await liberacoes.ListarDaEntregaAsync(entrega.Id, cancellationToken);
-                entrega.EncerrarSeConcluida([.. daEntrega.Where(l => l.DecididaEm is not null).Select(l => l.Estado)]);
+                entrega.EncerrarSeConcluida([.. daEntrega.Where(l => l.DecididaEm is not null && !l.LiberadaDepois).Select(l => l.Estado)]);
             }
             else
             {

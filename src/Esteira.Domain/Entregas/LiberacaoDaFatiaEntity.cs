@@ -5,7 +5,7 @@ using Esteira.Domain.Common.Validations;
 namespace Esteira.Domain.Entregas
 {
     // Persistido como texto em kebab-case (aguardando, liberando, liberada, falha-ao-liberar).
-    public enum EstadoLiberacao { Aguardando, Liberando, Liberada, FalhaAoLiberar }
+    public enum EstadoLiberacao { Aguardando, Liberando, Liberada, FalhaAoLiberar, Excluida }
 
     // E7 (spec 09-liberacao-e-flags.md, "Dados"): uma linha por Aplicação e Fatia. Nasce `aguardando` (com flag) ou `liberada`
     // (sem flag, sem pipeline) quando o último Fluxo da Fatia conclui a produção. A unicidade AplicacaoId+CodigoFatia é o índice único do banco.
@@ -25,6 +25,14 @@ namespace Esteira.Domain.Entregas
         public string? MotivoAutoaprovacao { get; private set; }
         public DateTime? LiberadaEm { get; private set; }
 
+        // E7b: publicação (Fatia ficou aguardando), marca de Liberar depois e dados da exclusão (preenchidos juntos, uma vez).
+        public DateTime CriadaEm { get; private set; }
+        public bool LiberadaDepois { get; private set; }
+        public DateTime? ExcluidaEm { get; private set; }
+        public string? ExcluidaPorSub { get; private set; }
+        public string? ExcluidaPorNome { get; private set; }
+        public string? MotivoExclusao { get; private set; }
+
         // A decisão da Liberação: só a Fatia com flag e aguardando vai a liberando (a pipeline aplica o flag no cluster).
         public bool PodeSerDecidida => !SemFlag && Estado == EstadoLiberacao.Aguardando;
 
@@ -42,6 +50,59 @@ namespace Esteira.Domain.Entregas
             DecididaPorNome = nome;
             Autoaprovacao = autoaprovacao;
             MotivoAutoaprovacao = autoaprovacao ? motivoAutoaprovacao : null;
+            return Result.Sucesso();
+        }
+
+        // E7b: Liberar depois (sem smoke nem ZAP). Mesmas marcas de decisão de Decidir, mais LiberadaDepois=true.
+        public Result LiberarDepois(string sub, string nome, DateTime em, bool autoaprovacao = false, string? motivoAutoaprovacao = null)
+        {
+            Guard.AgainstNullOrWhiteSpace(sub, nameof(sub));
+
+            var pode = PodeLiberarDepois();
+            if (!pode.IsSuccess)
+                return pode;
+
+            Estado = EstadoLiberacao.Liberando;
+            LiberadaDepois = true;
+            DecididaEm = em;
+            DecididaPorSub = sub;
+            DecididaPorNome = nome;
+            Autoaprovacao = autoaprovacao;
+            MotivoAutoaprovacao = autoaprovacao ? motivoAutoaprovacao : null;
+            return Result.Sucesso();
+        }
+
+        // Confere sem gravar: aguardando e com flag (sem flag: 422; fora de aguardando, inclusive excluída: 409).
+        public Result PodeLiberarDepois()
+        {
+            if (SemFlag)
+                return Result.Falha(new Erro("liberacao.fatia-invalida", $"A Fatia {CodigoFatia} não tem flag.", TipoErro.Failure));
+            if (Estado != EstadoLiberacao.Aguardando)
+                return Result.Falha(new Erro("liberacao.fatia-nao-aguarda", $"A Fatia {CodigoFatia} não está aguardando liberação.", TipoErro.Conflict));
+
+            return Result.Sucesso();
+        }
+
+        // E7b: Excluir vale só para Fatia aguardando com flag (mesmos erros de LiberarDepois).
+        public Result PodeExcluir() => PodeLiberarDepois();
+
+        public Result Excluir(string sub, string nome, string motivo, DateTime em)
+        {
+            Guard.AgainstNullOrWhiteSpace(sub, nameof(sub));
+
+            var pode = PodeExcluir();
+            if (!pode.IsSuccess)
+                return pode;
+
+            var texto = motivo?.Trim();
+            if (string.IsNullOrEmpty(texto) || texto.Length < 10 || texto.Length > 2000)
+                return Result.Falha(new Erro("exclusao.motivo-invalido", "O motivo da exclusão deve ter de 10 a 2000 caracteres.", TipoErro.Validation));
+
+            Estado = EstadoLiberacao.Excluida;
+            ExcluidaEm = em;
+            ExcluidaPorSub = sub;
+            ExcluidaPorNome = nome;
+            MotivoExclusao = texto;
             return Result.Sucesso();
         }
 
@@ -113,7 +174,8 @@ namespace Esteira.Domain.Entregas
                 CodigoFatia = codigoFatia.Trim().ToUpperInvariant(),
                 SemFlag = semFlag,
                 Estado = semFlag ? EstadoLiberacao.Liberada : EstadoLiberacao.Aguardando,
-                LiberadaEm = semFlag ? em : null
+                LiberadaEm = semFlag ? em : null,
+                CriadaEm = em
             };
         }
     }
