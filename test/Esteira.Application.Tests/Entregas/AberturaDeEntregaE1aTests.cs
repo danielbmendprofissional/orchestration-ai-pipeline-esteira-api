@@ -361,5 +361,15 @@ namespace Esteira.Application.Tests.Entregas
             var r = await Abrir("N", Fluxo(ApiId, "minor", "A1"));
             r.Errors[0].Code.Should().Be("entrega.main-vermelha");
         }
+
+        [Fact]
+        public async Task Mapa_com_o_mesmo_codigo_duas_vezes_nao_da_excecao_e_a_primeira_linha_vence()
+        {
+            Fatias(Fatia("A1", EstadoDaFatia.ProntaParaEntrega), Fatia("a1", EstadoDaFatia.Planejada), Fatia("A1", EstadoDaFatia.Planejada));
+
+            var r = await Abrir("N", Fluxo(ApiId, "minor", "A1"));
+
+            r.IsSuccess.Should().BeTrue(because: string.Join(",", r.Errors.Select(e => e.Code)));
+        }
     }
 }

@@ -48,8 +48,24 @@ namespace Esteira.Application.Tests.Fatias
             codigo, $"Título {codigo}", "—", true, [RepositorioFatia.Api], "baixo", true, $"specs/{codigo}.md", 7,
             new ResultadoDeEstado(EstadoDaFatia.ProntaParaEntrega, null, false, false), false, null, flag, dependeDe);
 
-        private Task<Result<PainelListaDto>> Listar(string aba) =>
-            new ListarFatiasHandler(_apps, _painel, _usuario, null, _entregas)
+        private sealed class Opcoes(bool e1a) : Esteira.Application.Entregas.IOpcoesDaEntrega
+        {
+            public bool E1bLigada => false;
+            public bool E1aLigada => e1a;
+        }
+
+        [Fact]
+        public async Task Com_Features_E1a_desligada_o_painel_nao_consulta_as_entregas_nem_esconde_da_aba_prontas()
+        {
+            var r = await Listar("prontas", e1a: false);
+
+            r.Value.Itens.Select(i => i.Codigo).Should().BeEquivalentTo(["V6", "V7", "V8"]);
+            r.Value.Itens.Should().OnlyContain(i => i.EntregaId == null);
+            await _entregas.DidNotReceiveWithAnyArgs().ListarAsync(default, default);
+        }
+
+        private Task<Result<PainelListaDto>> Listar(string aba, bool e1a = true) =>
+            new ListarFatiasHandler(_apps, _painel, _usuario, null, _entregas, new Opcoes(e1a))
                 .Handle(new ListarFatiasQuery(new PaginacaoDto { TamanhoPagina = 100 }, aba, null, null, null), Ct);
 
         [Fact]

@@ -49,7 +49,7 @@ namespace Esteira.Application.Fatias.Consultas
 
     public sealed class ListarFatiasHandler(
         IPainelAplicacaoQuery aplicacoes, IPainelDeFatias painel, IUsuarioAtual usuario, RevisaoDoPainel? revisao = null,
-        IEntregasDasFatiasQuery? entregas = null)
+        IEntregasDasFatiasQuery? entregas = null, Esteira.Application.Entregas.IOpcoesDaEntrega? opcoes = null)
         : IRequestHandler<ListarFatiasQuery, Result<PainelListaDto>>
     {
         private static readonly string[] Ordenaveis = ["aplicacao", "codigo", "titulo", "estado", "risco"];
@@ -109,8 +109,8 @@ namespace Esteira.Application.Fatias.Consultas
                 else if (resultado.Situacao == SituacaoDoPainel.Falha && resultado.Erro is { } erro)
                     avisos.Add(new AvisoDoPainelDto(app.Id, app.Nome, erro.Code, erro.Message));
 
-                // E1a: Fatia em Entrega aberta leva `entregaId` e não é Pronta para outra Entrega (some da aba prontas).
-                var emEntrega = entregas is null ? new Dictionary<string, Guid>() : await entregas.ListarAsync(app.Id, cancellationToken);
+                // E1a (só com Features:E1a ligada): Fatia em Entrega aberta leva `entregaId` e não é Pronta para outra Entrega (some da aba prontas).
+                var emEntrega = entregas is null || opcoes?.E1aLigada != true ? new Dictionary<string, Guid>() : await entregas.ListarAsync(app.Id, cancellationToken);
                 var ordem = 0;
                 foreach (var f in resultado.Fatias)
                 {

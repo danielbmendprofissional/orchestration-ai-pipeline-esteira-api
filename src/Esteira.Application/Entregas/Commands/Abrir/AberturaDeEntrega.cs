@@ -87,7 +87,7 @@ namespace Esteira.Application.Entregas.Commands.Abrir
             if (lido.Situacao == SituacaoDoPainel.Falha && lido.Erro is { } erroDoPainel)
                 return Result<Guid>.Falha(erroDoPainel);
 
-            var porCodigo = lido.Fatias.ToDictionary(f => f.Codigo.ToUpperInvariant(), f => f);
+            var porCodigo = lido.Fatias.GroupBy(f => f.Codigo.ToUpperInvariant()).ToDictionary(g => g.Key, g => g.First());
             var codigos = selecao.SelectMany(f => f.Fatias!).Select(c => c.Trim().ToUpperInvariant()).Distinct().ToList();
 
             var ausentes = codigos.Where(c => !porCodigo.ContainsKey(c)).ToList();
