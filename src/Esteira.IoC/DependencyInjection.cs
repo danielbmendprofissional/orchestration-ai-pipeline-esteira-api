@@ -93,6 +93,7 @@ namespace Esteira.IoC
             services.AddScoped<IAcoesDaFatiaQuery, AcoesDaFatiaQuery>();
             services.AddScoped<IEntregasDasFatiasQuery, EntregasDasFatiasQuery>();
             services.AddScoped<Esteira.Application.Entregas.Queries.Abertura.IAberturaQuery, Esteira.Data.Entregas.AberturaQuery>();
+            services.AddScoped<Esteira.Application.Entregas.Commands.Abrir.IAberturaDeEntrega, Esteira.Application.Entregas.Commands.Abrir.AberturaDeEntrega>();
             services.AddScoped<IOpcoesDeRevisao, OpcoesDeRevisao>();
             services.AddScoped<RevisaoDoPainel>();
             services.AddScoped<RegistrarProgressoDaAcao>();

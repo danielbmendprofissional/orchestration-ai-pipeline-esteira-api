@@ -1,5 +1,6 @@
 using Esteira.Api.Erros;
 using Esteira.Api.Features;
+using Esteira.Application.Entregas.Commands.Abrir;
 using Esteira.Application.Entregas.Queries.Abertura;
 using Esteira.Domain.Common.Resultados;
 using MediatR;
@@ -19,5 +20,31 @@ namespace Esteira.Api.Controllers
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
         public async Task<Result<AberturaDto>> Obter(Guid id, CancellationToken cancellationToken)
             => await mediator.Send(new ObterAberturaQuery(id), cancellationToken);
+
+        // O cliente manda só códigos de Fatia; `ComFlag`, estado e Projetos tocados vêm do servidor.
+        public sealed record FluxoDaAberturaRequest(Guid ProjetoId, string? TipoMudanca, List<string>? Fatias);
+
+        public sealed record AbrirEntregaRequest(string? Nome, List<FluxoDaAberturaRequest>? Fluxos);
+
+        [HttpPost("entregas")]
+        [ProducesResponseType(StatusCodes.Status201Created)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status422UnprocessableEntity)]
+        public async Task<IActionResult> Abrir(Guid id, [FromBody] AbrirEntregaRequest? corpo, CancellationToken cancellationToken)
+        {
+            var resultado = await mediator.Send(
+                new AbrirEntregaPorSelecaoCommand(
+                    id, corpo?.Nome,
+                    corpo?.Fluxos?.Select(f => new FluxoDaSelecao(f.ProjetoId, f.TipoMudanca, f.Fatias)).ToList()),
+                cancellationToken);
+
+            return resultado.IsSuccess
+                ? Created($"/api/v1/entregas/{resultado.Value}", null)
+                : new ObjectResult(resultado);
+        }
     }
 }

@@ -71,10 +71,9 @@ namespace Esteira.Application.Entregas.Queries.Abertura
             var projetos = await abertura.ListarProjetosAsync(app.Id, cancellationToken);
             var emEntrega = await entregas.ListarAsync(app.Id, cancellationToken);
 
-            var porRepositorio = projetos.Where(p => p.Repositorio is not null)
-                .GroupBy(p => p.Repositorio!.Value).ToDictionary(g => g.Key, g => g.Select(p => p.Id).ToList());
-            IReadOnlyList<Guid> Tocados(IEnumerable<RepositorioFatia> repos)
-                => repos.Distinct().SelectMany(r => porRepositorio.GetValueOrDefault(r) ?? []).ToList();
+            var traducao = ProjetosPorRepositorio.De(projetos);
+            var porRepositorio = traducao.Mapa;
+            IReadOnlyList<Guid> Tocados(IEnumerable<RepositorioFatia> repos) => traducao.Tocados(repos);
 
             var prontas = resultado.Fatias.Where(f => f.Estado.Estado == EstadoDaFatia.ProntaParaEntrega).ToList();
             var fatias = prontas.Select(f =>
