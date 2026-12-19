@@ -7,7 +7,8 @@ namespace Esteira.Application.Fatias
     // Repositório de código da Fatia (coluna `Repositório` do mapa); `infra`/`template` não entram.
     public enum RepositorioFatia { Api, Frontend }
 
-    public enum EstadoDaFatia { Planejada, ComSpec, EmExecucao, EmRevisao, ProntaParaEntrega }
+    // E7b: os três últimos nascem da sobreposição da `LiberacaoDaFatia` do banco (nunca do GitLab) e só existem com `Features:E7b`.
+    public enum EstadoDaFatia { Planejada, ComSpec, EmExecucao, EmRevisao, ProntaParaEntrega, AguardandoLiberacao, Liberada, Excluida }
 
     // Uma linha da tabela "Mapa de fatias". `Status` guarda o texto como está; `StatusReconhecido` = `feito` ou `—`.
     // `CaminhoSpec` é o caminho no repositório do workspace (`specs/feature/...`); `IssueMae` é o `#n` do mapa.

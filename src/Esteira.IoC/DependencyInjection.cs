@@ -93,6 +93,8 @@ namespace Esteira.IoC
             services.AddScoped<IAcoesDaFatiaQuery, AcoesDaFatiaQuery>();
             services.AddScoped<IOpcoesDeRevisao, OpcoesDeRevisao>();
             services.AddScoped<RevisaoDoPainel>();
+            services.AddScoped<ILiberacoesDoPainelQuery, Esteira.Data.Fatias.LiberacoesDoPainelQuery>();
+            services.AddScoped<Esteira.Application.Fatias.SobreposicaoDaLiberacao>();
             services.AddScoped<RegistrarProgressoDaAcao>();
             services.AddScoped<ContextoGitLabDaAcao>();
             services.AddScoped<ConclusaoDaAcaoBot>();
