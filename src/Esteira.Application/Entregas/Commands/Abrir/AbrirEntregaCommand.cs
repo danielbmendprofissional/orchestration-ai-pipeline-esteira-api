@@ -21,9 +21,9 @@ namespace Esteira.Application.Entregas.Commands.Abrir
 
     public sealed record FluxoParaAbrir(Guid ProjetoId, TipoMudanca TipoMudanca, IReadOnlyList<FatiaParaAbrir> Fatias);
 
-    // Sem rota HTTP (E1): quem chama é a E1a. Devolve o PublicId da Entrega aberta.
+    // Sem rota HTTP (E1): quem chama é a E1a. `Nome` (E1a) é opcional: nulo = chamadas e Entregas antigas. Devolve o PublicId da Entrega aberta.
     // ITransactionRequest: com Features:E4 a Entrega, o SHA e as Ações do bot (outbox) vão numa transação só (E4.2).
-    public sealed record AbrirEntregaCommand(Guid AplicacaoId, IReadOnlyList<FluxoParaAbrir> Fluxos)
+    public sealed record AbrirEntregaCommand(Guid AplicacaoId, IReadOnlyList<FluxoParaAbrir> Fluxos, string? Nome = null)
         : IRequest<Result<Guid>>, ITransactionRequest;
 
     public sealed class AbrirEntregaHandler(
@@ -89,7 +89,7 @@ namespace Esteira.Application.Entregas.Commands.Abrir
                     (item.Fatias ?? []).Select(f => new FatiaDaEntrega(f.Codigo, f.ComFlag)).ToList()));
             }
 
-            var entrega = EntregaEntity.Abrir(aplicacao, pessoa, fluxos, relogio.GetUtcNow().UtcDateTime);
+            var entrega = EntregaEntity.Abrir(aplicacao, pessoa, fluxos, relogio.GetUtcNow().UtcDateTime, request.Nome);
             if (!entrega.IsSuccess)
                 return Result<Guid>.Falha(entrega.Errors.ToArray());
 

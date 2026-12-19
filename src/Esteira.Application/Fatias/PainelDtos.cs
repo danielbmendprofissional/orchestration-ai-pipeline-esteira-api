@@ -1,12 +1,14 @@
 namespace Esteira.Application.Fatias
 {
+    // E1a: `Flag` (`flag:` da spec), `DependeDe` (coluna do mapa; sempre lista) e `EntregaId` (Fatia em Entrega aberta; some da aba prontas).
     // Linha do Painel. `Estado`: planejada | com-spec | em-execucao | em-revisao | pronta-para-entrega.
     // `Repositorios`: api | frontend. Todo texto vem do GitLab como dado; nunca é HTML.
     public sealed record FatiaDoPainelDto(
         Guid AplicacaoId, string Aplicacao, string Sigla, string Codigo, string Titulo, string Estado, string? Progresso,
         bool EmCorrecao, bool FormatoAnterior, string? Risco, string Status, bool StatusReconhecido,
         IReadOnlyList<string> Repositorios, bool SpecDisponivel,
-        Decisoes.AcoesDaFatiaDto? Acoes = null, Decisoes.ReviewDaFatiaDto? Review = null, string? Decisao = null);
+        Decisoes.AcoesDaFatiaDto? Acoes = null, Decisoes.ReviewDaFatiaDto? Review = null, string? Decisao = null,
+        bool Flag = true, IReadOnlyList<string>? DependeDe = null, Guid? EntregaId = null);
 
     // `Codigo`: painel.sem-workspace | gitlab.bot-nao-configurado | gitlab.indisponivel | painel.indisponivel.
     public sealed record AvisoDoPainelDto(Guid AplicacaoId, string Aplicacao, string Codigo, string Mensagem);

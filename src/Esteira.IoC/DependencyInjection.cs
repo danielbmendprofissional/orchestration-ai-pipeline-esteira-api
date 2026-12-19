@@ -91,6 +91,7 @@ namespace Esteira.IoC
             services.AddScoped<Esteira.Domain.Eventos.IWebhookProjetoRepositorio, Esteira.Data.Eventos.WebhookProjetoRepositorio>();
             services.AddScoped<PreparadorDeDecisao>();
             services.AddScoped<IAcoesDaFatiaQuery, AcoesDaFatiaQuery>();
+            services.AddScoped<IEntregasDasFatiasQuery, EntregasDasFatiasQuery>();
             services.AddScoped<IOpcoesDeRevisao, OpcoesDeRevisao>();
             services.AddScoped<RevisaoDoPainel>();
             services.AddScoped<RegistrarProgressoDaAcao>();

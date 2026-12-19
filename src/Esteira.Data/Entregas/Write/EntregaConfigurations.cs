@@ -15,6 +15,8 @@ namespace Esteira.Data.Entregas.Write
             b.ConfigurarBase("Entrega");
             b.Property(x => x.Situacao).HasConversion(new EnumKebabConverter<SituacaoEntrega>());
             // E7: Liberação decidida uma vez por Entrega publicada.
+            // E1a: nome da Entrega (1-80, validado na Abertura); nulo nas antigas (expand-only).
+            b.Property(x => x.Nome).HasMaxLength(80);
             b.Property(x => x.LiberacaoDecididaEm);
             b.Property(x => x.LiberacaoDecididaPorSub).HasMaxLength(200);
             // E4: xmin como token de concorrência da Entrega (ADR-0009): quem supera Fluxos dela a toca (IEntregaRepositorio.Tocar) e a

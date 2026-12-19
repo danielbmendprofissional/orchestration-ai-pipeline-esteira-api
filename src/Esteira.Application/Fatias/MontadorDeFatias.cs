@@ -25,7 +25,8 @@ namespace Esteira.Application.Fatias
                     // Nunca derruba a lista: a linha sai só com o que o mapa disse.
                     fatias.Add(new FatiaLida(linha.Codigo, linha.Titulo, linha.Status, linha.StatusReconhecido, linha.Repositorios,
                         null, false, linha.CaminhoSpec, null,
-                        new ResultadoDeEstado(linha.Feito ? EstadoDaFatia.ProntaParaEntrega : EstadoDaFatia.Planejada, null, false, true), true));
+                        new ResultadoDeEstado(linha.Feito ? EstadoDaFatia.ProntaParaEntrega : EstadoDaFatia.Planejada, null, false, true), true,
+                        null, true, linha.DependeDe, linha.LimpezaDe));
                 }
             }
             return fatias;
@@ -60,7 +61,8 @@ namespace Esteira.Application.Fatias
             return new FatiaLida(linha.Codigo, linha.Titulo, linha.Status, linha.StatusReconhecido, linha.Repositorios,
                 spec?.Risco, spec is not null, linha.CaminhoSpec, mae?.Iid, estado,
                 estado.FormatoAnterior || spec?.FormatoAnterior == true,
-                MontarDetalhe(linha, mae, bloco, issues, mrs));
+                MontarDetalhe(linha, mae, bloco, issues, mrs),
+                spec?.Flag ?? true, linha.DependeDe, linha.LimpezaDe);
         }
 
         // Só leitura do que já veio: filhas pelo título <código>.<N> — …, tasks do bloco, MRs casadas pelo título da Fatia.

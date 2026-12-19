@@ -750,6 +750,10 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<string>("Nome")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)");
+
                     b.Property<Guid>("PublicId")
                         .HasColumnType("uuid");
 

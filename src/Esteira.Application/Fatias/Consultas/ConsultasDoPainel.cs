@@ -2,6 +2,7 @@ using Esteira.Application.Aplicacoes;
 using Esteira.Application.Fatias.Decisoes;
 using Esteira.Application.Common.Paginacao;
 using Esteira.Application.Interfaces.Aplicacoes;
+using Esteira.Application.Interfaces.Fatias;
 using Esteira.Application.Interfaces.Usuario;
 using Esteira.Domain.Common.Resultados;
 using MediatR;
@@ -46,7 +47,9 @@ namespace Esteira.Application.Fatias.Consultas
             => texto is null ? string.Empty : texto.Length > maximo ? texto[..maximo] : texto;
     }
 
-    public sealed class ListarFatiasHandler(IPainelAplicacaoQuery aplicacoes, IPainelDeFatias painel, IUsuarioAtual usuario, RevisaoDoPainel? revisao = null)
+    public sealed class ListarFatiasHandler(
+        IPainelAplicacaoQuery aplicacoes, IPainelDeFatias painel, IUsuarioAtual usuario, RevisaoDoPainel? revisao = null,
+        IEntregasDasFatiasQuery? entregas = null)
         : IRequestHandler<ListarFatiasQuery, Result<PainelListaDto>>
     {
         private static readonly string[] Ordenaveis = ["aplicacao", "codigo", "titulo", "estado", "risco"];
@@ -106,14 +109,17 @@ namespace Esteira.Application.Fatias.Consultas
                 else if (resultado.Situacao == SituacaoDoPainel.Falha && resultado.Erro is { } erro)
                     avisos.Add(new AvisoDoPainelDto(app.Id, app.Nome, erro.Code, erro.Message));
 
+                // E1a: Fatia em Entrega aberta leva `entregaId` e não é Pronta para outra Entrega (some da aba prontas).
+                var emEntrega = entregas is null ? new Dictionary<string, Guid>() : await entregas.ListarAsync(app.Id, cancellationToken);
                 var ordem = 0;
                 foreach (var f in resultado.Fatias)
                 {
                     var atual = ordem++;
-                    if (!DaAba(aba, f.Estado.Estado) || !CasaFatia(f, request.Fatia) || (projeto is { } p && !f.Repositorios.Contains(p)))
+                    emEntrega.TryGetValue(f.Codigo.ToUpperInvariant(), out var entregaId);
+                    if (!DaAba(aba, f.Estado.Estado) || (aba == "prontas" && entregaId != Guid.Empty) || !CasaFatia(f, request.Fatia) || (projeto is { } p && !f.Repositorios.Contains(p)))
                         continue;
 
-                    linhas.Add((Linha(app, f, contextoRevisao.Montar(app, f)), app.Nome, atual, f.Estado.Estado));
+                    linhas.Add((Linha(app, f, contextoRevisao.Montar(app, f), entregaId == Guid.Empty ? null : entregaId), app.Nome, atual, f.Estado.Estado));
                 }
             }
 
@@ -152,10 +158,11 @@ namespace Esteira.Application.Fatias.Consultas
                || f.Codigo.Contains(busca.Trim(), StringComparison.OrdinalIgnoreCase)
                || f.Titulo.Contains(busca.Trim(), StringComparison.OrdinalIgnoreCase);
 
-        private static FatiaDoPainelDto Linha(AplicacaoNoPainel app, FatiaLida f, RevisaoDaFatia? rev) => new(
+        private static FatiaDoPainelDto Linha(AplicacaoNoPainel app, FatiaLida f, RevisaoDaFatia? rev, Guid? entregaId) => new(
             app.Id, app.Nome, app.Sigla, f.Codigo, PainelErros.Cortar(f.Titulo), PainelErros.Texto(f.Estado.Estado),
             f.Estado.Progresso, f.Estado.EmCorrecao, f.FormatoAnterior, f.Risco, PainelErros.Cortar(f.Status), f.StatusReconhecido,
-            f.Repositorios.Select(PainelErros.Texto).ToList(), f.SpecDisponivel, rev?.Acoes, rev?.Review, rev?.Decisao);
+            f.Repositorios.Select(PainelErros.Texto).ToList(), f.SpecDisponivel, rev?.Acoes, rev?.Review, rev?.Decisao,
+            f.Flag, (f.DependeDe ?? []).Select(d => PainelErros.Cortar(d, 20)).ToList(), entregaId);
 
         private static List<FatiaDoPainelDto> Ordenar(
             List<(FatiaDoPainelDto Item, string Nome, int Ordem, EstadoDaFatia Estado)> linhas, string? campo, bool desc)
