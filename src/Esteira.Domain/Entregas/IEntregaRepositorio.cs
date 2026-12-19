@@ -41,6 +41,14 @@ namespace Esteira.Domain.Entregas
         Task<IReadOnlyList<string>> ListarVersoesDoProjetoAsync(long projetoId, CancellationToken cancellationToken = default);
     }
 
+    // E1a.4: reserva das Fatias na abertura da Entrega (EsteiraContext, na transação do command).
+    public interface IReservaDeFatias
+    {
+        // Bloqueia a Aplicação até o fim da transação (advisory lock) e devolve, em maiúsculo, os códigos que já estão numa Entrega
+        // aberta (Fluxo não Superado). Quem chega depois do vencedor espera o lock e enxerga a Entrega dele.
+        Task<IReadOnlyList<string>> TravarEListarEmEntregaAsync(long aplicacaoId, IReadOnlyList<string> codigos, CancellationToken cancellationToken = default);
+    }
+
     // A Etapa achada pela pipeline e os identificadores públicos do Fluxo e da Entrega, para o evento.
     public sealed record EtapaDaPipeline(EtapaFluxoEntity Etapa, Guid FluxoPublicId, Guid EntregaPublicId);
 

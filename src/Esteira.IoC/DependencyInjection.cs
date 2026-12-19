@@ -38,6 +38,7 @@ namespace Esteira.IoC
             services.AddScoped<IPainelAplicacaoQuery, PainelAplicacaoQuery>();
             services.AddScoped<IProjetoRepositorio, ProjetoRepositorio>();
             services.AddScoped<Esteira.Domain.Entregas.IEntregaRepositorio, Esteira.Data.Entregas.EntregaRepositorio>();
+            services.AddScoped<Esteira.Domain.Entregas.IReservaDeFatias, Esteira.Data.Entregas.ReservaDeFatias>();
             services.AddScoped<Esteira.Domain.Entregas.IOcupacaoAmbienteRepositorio, Esteira.Data.Entregas.OcupacaoAmbienteRepositorio>();
             services.AddScoped<Esteira.Domain.Entregas.IFilaAmbienteRepositorio, Esteira.Data.Entregas.FilaAmbienteRepositorio>();
             services.AddScoped<Esteira.Domain.Entregas.IDeployRepositorio, Esteira.Data.Entregas.DeployRepositorio>();

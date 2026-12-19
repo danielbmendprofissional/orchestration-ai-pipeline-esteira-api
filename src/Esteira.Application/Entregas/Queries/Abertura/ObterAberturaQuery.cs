@@ -39,7 +39,12 @@ namespace Esteira.Application.Entregas.Queries.Abertura
 
     public sealed record LimpezasDoProjetoDto(Guid ProjetoId, IReadOnlyList<LimpezaPendenteDto> Itens);
 
-    public sealed record AvisosDaAberturaDto(IReadOnlyList<VaoJuntoDto> VaoJunto, IReadOnlyList<LimpezasDoProjetoDto> LimpezasPendentes);
+    // `Fatia` depende de `Dependencia`, que está Pronta (ou numa Entrega) mas ainda sem versão publicada (não `feito` no mapa): só avisa.
+    public sealed record DependenciaNaoPublicadaDto(string Fatia, string Dependencia);
+
+    public sealed record AvisosDaAberturaDto(
+        IReadOnlyList<VaoJuntoDto> VaoJunto, IReadOnlyList<LimpezasDoProjetoDto> LimpezasPendentes,
+        IReadOnlyList<DependenciaNaoPublicadaDto> DependenciaNaoPublicada);
 
     public sealed record AberturaDto(
         Guid AplicacaoId, IReadOnlyList<ProjetoDaAberturaDto> Projetos, IReadOnlyList<FatiaDaAberturaDto> Fatias,
@@ -89,7 +94,8 @@ namespace Esteira.Application.Entregas.Queries.Abertura
                     p.Id, p.Nome, p.Repositorio is { } r ? PainelErros.Texto(r) : null, MaiorVersao(p.Versoes), p.DependeDe)).ToList(),
                 fatias,
                 new PermissoesDaAberturaDto(permissao.Pode(OperacaoAplicacao.AbrirEntrega)),
-                new AvisosDaAberturaDto(VaoJunto(prontas, emEntrega, porRepositorio), Limpezas(resultado.Fatias, porRepositorio))));
+                new AvisosDaAberturaDto(VaoJunto(prontas, emEntrega, porRepositorio), Limpezas(resultado.Fatias, porRepositorio),
+                    AvisosDeAbertura.DependenciasNaoPublicadas(prontas, resultado.Fatias, emEntrega))));
         }
 
         private static bool EntregaDe(IReadOnlyDictionary<string, Guid> emEntrega, string codigo, out Guid entregaId)
@@ -124,11 +130,20 @@ namespace Esteira.Application.Entregas.Queries.Abertura
             return lista;
         }
 
-        // Linha `<código>-L` ainda não `feito`: bloqueia se a Fatia que ela limpa não tem flag; com flag é só dívida (ADR-0025).
         private static List<LimpezasDoProjetoDto> Limpezas(IReadOnlyList<FatiaLida> todas, Dictionary<RepositorioFatia, List<Guid>> porRepositorio)
+            => AvisosDeAbertura.Limpezas(todas, porRepositorio);
+    }
+
+    // Regras da leitura que a escrita (`AberturaDeEntrega`) repete: uma só fonte para o aviso e para a recusa.
+    internal static class AvisosDeAbertura
+    {
+        public static bool Feita(FatiaLida f) => f.Status.Equals("feito", StringComparison.OrdinalIgnoreCase);
+
+        // Linha `<código>-L` ainda não `feito`: bloqueia se a Fatia que ela limpa não tem flag; com flag é só dívida (ADR-0025).
+        public static List<LimpezasDoProjetoDto> Limpezas(IReadOnlyList<FatiaLida> todas, Dictionary<RepositorioFatia, List<Guid>> porRepositorio)
         {
             var porProjeto = new Dictionary<Guid, List<LimpezaPendenteDto>>();
-            foreach (var l in todas.Where(f => f.LimpezaDe is not null && !f.Status.Equals("feito", StringComparison.OrdinalIgnoreCase)))
+            foreach (var l in todas.Where(f => f.LimpezaDe is not null && !Feita(f)))
             {
                 var alvo = todas.FirstOrDefault(f => f.Codigo.Equals(l.LimpezaDe, StringComparison.OrdinalIgnoreCase));
                 var repos = l.Repositorios.Count > 0 ? l.Repositorios : alvo?.Repositorios ?? [];
@@ -142,6 +157,31 @@ namespace Esteira.Application.Entregas.Queries.Abertura
             }
 
             return porProjeto.Select(p => new LimpezasDoProjetoDto(p.Key, p.Value)).ToList();
+        }
+
+        // Dependência Pronta (ou numa Entrega) que ainda não está `feito` no mapa = sem versão publicada. Ausente do mapa não é aviso: é recusa.
+        public static bool NaoPublicada(FatiaLida? dependencia, bool emEntrega)
+            => dependencia is not null
+               && (dependencia.Estado.Estado == EstadoDaFatia.ProntaParaEntrega || emEntrega)
+               && !Feita(dependencia);
+
+        // Dependência que a Abertura aceita: Pronta, numa Entrega aberta ou `feito`.
+        public static bool Satisfeita(FatiaLida? dependencia, bool emEntrega)
+            => emEntrega || (dependencia is not null && (dependencia.Estado.Estado == EstadoDaFatia.ProntaParaEntrega || Feita(dependencia)));
+
+        public static List<DependenciaNaoPublicadaDto> DependenciasNaoPublicadas(
+            IReadOnlyList<FatiaLida> prontas, IReadOnlyList<FatiaLida> todas, IReadOnlyDictionary<string, Guid> emEntrega)
+        {
+            var lista = new List<DependenciaNaoPublicadaDto>();
+            foreach (var f in prontas)
+                foreach (var d in (f.DependeDe ?? []).Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    var achada = todas.FirstOrDefault(x => x.Codigo.Equals(d, StringComparison.OrdinalIgnoreCase));
+                    if (NaoPublicada(achada, emEntrega.ContainsKey(d.ToUpperInvariant())))
+                        lista.Add(new DependenciaNaoPublicadaDto(f.Codigo, achada?.Codigo ?? d));
+                }
+
+            return lista;
         }
     }
 }

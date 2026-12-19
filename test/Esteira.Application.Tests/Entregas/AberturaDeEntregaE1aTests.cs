@@ -63,9 +63,11 @@ namespace Esteira.Application.Tests.Entregas
         private void Papeis(params PapelAplicacao[] papeis)
             => _autorizacao.ObterAcessoAsync(7, Arg.Any<CancellationToken>()).Returns(new AcessoAplicacao(false, papeis));
 
-        private static FatiaLida Fatia(string codigo, EstadoDaFatia estado, RepositorioFatia[]? repos = null, bool flag = true)
-            => new(codigo, $"Título {codigo}", "—", true, repos ?? [RepositorioFatia.Api], "baixo", true, $"specs/{codigo}.md", 7,
-                new ResultadoDeEstado(estado, null, false, false), false, null, flag, [], null);
+        private static FatiaLida Fatia(
+            string codigo, EstadoDaFatia estado, RepositorioFatia[]? repos = null, bool flag = true,
+            string[]? dependeDe = null, string status = "—", string? limpezaDe = null)
+            => new(codigo, $"Título {codigo}", status, true, repos ?? [RepositorioFatia.Api], "baixo", true, $"specs/{codigo}.md", 7,
+                new ResultadoDeEstado(estado, null, false, false), false, null, flag, dependeDe ?? [], limpezaDe);
 
         private void Fatias(params FatiaLida[] fatias)
             => _painel.ObterFrescoAsync(Arg.Any<AplicacaoDoPainel>(), Arg.Any<CancellationToken>()).Returns(
@@ -237,6 +239,108 @@ namespace Esteira.Application.Tests.Entregas
             var r = await Abrir("N", Fluxo(ApiId, "minor", "A1", "A2"));
 
             r.IsSuccess.Should().BeTrue();
+        }
+
+        // E1a.4, critério 10.
+        [Theory]
+        [InlineData(EstadoDaFatia.EmRevisao)]
+        [InlineData(EstadoDaFatia.Planejada)]
+        public async Task Dependencia_que_nao_esta_pronta_nem_em_Entrega_nem_feita_recusa_dizendo_qual(EstadoDaFatia estadoDaDependencia)
+        {
+            Fatias(
+                Fatia("A1", EstadoDaFatia.ProntaParaEntrega, dependeDe: ["A0"]),
+                Fatia("A0", estadoDaDependencia));
+
+            var e = await Recusa(await Abrir("N", Fluxo(ApiId, "minor", "A1")));
+
+            e.Code.Should().Be("entrega.dependencia-ausente");
+            e.Message.Should().Contain("A1").And.Contain("A0");
+        }
+
+        [Fact]
+        public async Task Dependencia_que_nao_existe_no_mapa_tambem_recusa()
+        {
+            Fatias(Fatia("A1", EstadoDaFatia.ProntaParaEntrega, dependeDe: ["Z9"]));
+
+            var e = await Recusa(await Abrir("N", Fluxo(ApiId, "minor", "A1")));
+
+            e.Code.Should().Be("entrega.dependencia-ausente");
+            e.Message.Should().Contain("Z9");
+        }
+
+        [Fact]
+        public async Task Dependencia_pronta_na_selecao_em_Entrega_ou_feita_nao_recusa()
+        {
+            Fatias(
+                Fatia("A1", EstadoDaFatia.ProntaParaEntrega, dependeDe: ["A0", "A2", "A3", "A4"]),
+                Fatia("A0", EstadoDaFatia.ProntaParaEntrega, [RepositorioFatia.Frontend]),
+                Fatia("A2", EstadoDaFatia.ProntaParaEntrega),
+                Fatia("A3", EstadoDaFatia.EmRevisao),
+                Fatia("A4", EstadoDaFatia.ProntaParaEntrega, [RepositorioFatia.Frontend], status: "feito"));
+            _entregas.ListarAsync(_app.Id, Arg.Any<CancellationToken>()).Returns(new Dictionary<string, Guid> { ["A3"] = Guid.NewGuid() });
+
+            var r = await Abrir("N", Fluxo(ApiId, "minor", "A1", "A2"));
+
+            r.IsSuccess.Should().BeTrue();
+        }
+
+        // E1a.4, critério 11.
+        [Fact]
+        public async Task Projeto_com_limpeza_pendente_de_Fatia_sem_flag_recusa()
+        {
+            Fatias(
+                Fatia("A1", EstadoDaFatia.ProntaParaEntrega),
+                Fatia("B1", EstadoDaFatia.ProntaParaEntrega, flag: false),
+                Fatia("B1-L", EstadoDaFatia.Planejada, limpezaDe: "B1"));
+            _entregas.ListarAsync(_app.Id, Arg.Any<CancellationToken>()).Returns(new Dictionary<string, Guid> { ["B1"] = Guid.NewGuid() });
+
+            var e = await Recusa(await Abrir("N", Fluxo(ApiId, "minor", "A1")));
+
+            e.Code.Should().Be("entrega.projeto-com-limpeza-pendente");
+            e.Message.Should().Contain("B1-L");
+        }
+
+        [Fact]
+        public async Task Limpeza_de_Fatia_com_flag_feita_ou_de_outro_Projeto_nao_recusa()
+        {
+            Fatias(
+                Fatia("A1", EstadoDaFatia.ProntaParaEntrega),
+                Fatia("B1", EstadoDaFatia.ProntaParaEntrega, flag: true),
+                Fatia("B1-L", EstadoDaFatia.Planejada, limpezaDe: "B1"),
+                Fatia("C1", EstadoDaFatia.ProntaParaEntrega, flag: false),
+                Fatia("C1-L", EstadoDaFatia.ProntaParaEntrega, status: "feito", limpezaDe: "C1"),
+                Fatia("D1", EstadoDaFatia.ProntaParaEntrega, [RepositorioFatia.Frontend], flag: false),
+                Fatia("D1-L", EstadoDaFatia.Planejada, [RepositorioFatia.Frontend], limpezaDe: "D1"));
+            _entregas.ListarAsync(_app.Id, Arg.Any<CancellationToken>()).Returns(new Dictionary<string, Guid>
+            {
+                ["C1"] = Guid.NewGuid(), ["D1"] = Guid.NewGuid(),
+            });
+
+            var r = await Abrir("N", Fluxo(ApiId, "minor", "A1"));
+
+            r.IsSuccess.Should().BeTrue();
+        }
+
+        // E1a.4, critério 12.
+        [Fact]
+        public async Task Fatia_ja_em_Entrega_aberta_e_409_fatia_em_entrega()
+        {
+            Fatias(Fatia("A1", EstadoDaFatia.ProntaParaEntrega), Fatia("A2", EstadoDaFatia.ProntaParaEntrega));
+            _entregas.ListarAsync(_app.Id, Arg.Any<CancellationToken>()).Returns(new Dictionary<string, Guid> { ["A2"] = Guid.NewGuid() });
+
+            var e = await Recusa(await Abrir("N", Fluxo(ApiId, "minor", "A1", "a2")));
+
+            (e.Code, e.Type).Should().Be(("entrega.fatia-em-entrega", TipoErro.Conflict));
+            e.Message.Should().Contain("A2");
+        }
+
+        // E1a.4, critério 16: o command pede a reserva (bloqueio da Aplicação + rechecagem) dentro da transação dele.
+        [Fact]
+        public async Task A_abertura_pede_a_reserva_das_Fatias_no_command()
+        {
+            await Abrir("N", Fluxo(ApiId, "minor", "A1"));
+
+            Enviado()!.ReservarFatias.Should().BeTrue();
         }
 
         [Fact]

@@ -143,6 +143,23 @@ namespace Esteira.Application.Tests.Entregas
             junto.Single(v => v.Fatia == "A2").Arrasta.Select(x => x.Codigo).Should().Equal("A1");
         }
 
+        // E1a.4, critério 10: dependência Pronta (ou em Entrega) sem estar `feito` no mapa = ainda não publicada, só aviso.
+        [Fact]
+        public async Task Dependencia_nao_publicada_vira_aviso_e_a_publicada_ou_ausente_nao()
+        {
+            Fatias(
+                Fatia("A1", EstadoDaFatia.ProntaParaEntrega, dependeDe: ["A2", "A3", "A4", "A5"]),
+                Fatia("A2", EstadoDaFatia.ProntaParaEntrega),
+                Fatia("A3", EstadoDaFatia.ProntaParaEntrega, status: "feito"),
+                Fatia("A4", EstadoDaFatia.EmRevisao),
+                Fatia("A5", EstadoDaFatia.ProntaParaEntrega, status: "em revisão"));
+            _entregas.ListarAsync(_app.Id, Arg.Any<CancellationToken>()).Returns(new Dictionary<string, Guid> { ["A4"] = Guid.NewGuid() });
+
+            var avisos = (await Obter()).Value.Avisos.DependenciaNaoPublicada;
+
+            avisos.Select(a => (a.Fatia, a.Dependencia)).Should().BeEquivalentTo([("A1", "A2"), ("A1", "A4"), ("A1", "A5")]);
+        }
+
         [Fact]
         public async Task Limpezas_pendentes_por_Projeto_Fatia_sem_flag_bloqueia_e_com_flag_e_so_divida()
         {

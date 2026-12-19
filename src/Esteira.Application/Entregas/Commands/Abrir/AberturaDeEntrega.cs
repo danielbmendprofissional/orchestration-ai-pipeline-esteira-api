@@ -40,6 +40,9 @@ namespace Esteira.Application.Entregas.Commands.Abrir
         private static readonly Erro ProjetoInvalido = new(
             "entrega.projeto-invalido", "O Projeto não pertence à Aplicação, está inativo ou aparece em mais de um Fluxo.", TipoErro.Validation);
 
+        public static Erro FatiaEmEntrega(string codigo) => new(
+            "entrega.fatia-em-entrega", $"A Fatia {codigo} já está numa Entrega aberta.", TipoErro.Conflict);
+
         private static Result<Guid> Falha(string codigo, string mensagem) => Result<Guid>.Falha(new Erro(codigo, mensagem, TipoErro.Failure));
 
         public async Task<Result<Guid>> AbrirAsync(
@@ -92,6 +95,11 @@ namespace Esteira.Application.Entregas.Commands.Abrir
             if (naoPronta is not null)
                 return Falha("entrega.fatia-nao-pronta", $"A Fatia {naoPronta} não está Pronta para Entrega.");
 
+            var jaEmEntrega = await entregas.ListarAsync(app.Id, cancellationToken);
+            var ocupada = codigos.FirstOrDefault(jaEmEntrega.ContainsKey);
+            if (ocupada is not null)
+                return Result<Guid>.Falha(FatiaEmEntrega(ocupada));
+
             var traducao = ProjetosPorRepositorio.De(projetos);
             var projetosDe = codigos.ToDictionary(c => c, c => traducao.Tocados(porCodigo[c].Repositorios).ToHashSet());
             foreach (var codigo in codigos)
@@ -103,8 +111,25 @@ namespace Esteira.Application.Entregas.Commands.Abrir
                         $"A Fatia {codigo} tem que vir em todos os Projetos que ela toca, e só neles.");
             }
 
+            foreach (var codigo in codigos)
+                foreach (var dependencia in (porCodigo[codigo].DependeDe ?? []).Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    var achada = lido.Fatias.FirstOrDefault(f => f.Codigo.Equals(dependencia, StringComparison.OrdinalIgnoreCase));
+                    if (!AvisosDeAbertura.Satisfeita(achada, jaEmEntrega.ContainsKey(dependencia.ToUpperInvariant())))
+                        return Falha(
+                            "entrega.dependencia-ausente",
+                            $"A Fatia {codigo} depende da {dependencia}, que não está Pronta para Entrega, em Entrega nem feita.");
+                }
+
             var tocados = selecao.Select(f => f.ProjetoId).ToHashSet();
-            var jaEmEntrega = await entregas.ListarAsync(app.Id, cancellationToken);
+            var limpeza = AvisosDeAbertura.Limpezas(lido.Fatias, traducao.Mapa)
+                .Where(p => tocados.Contains(p.ProjetoId))
+                .SelectMany(p => p.Itens.Where(i => i.Bloqueia)).FirstOrDefault();
+            if (limpeza is not null)
+                return Falha(
+                    "entrega.projeto-com-limpeza-pendente",
+                    $"A limpeza {limpeza.Codigo} da Fatia {limpeza.Fatia} (sem flag) ainda não foi feita num Projeto da seleção; conclua-a antes de abrir uma Entrega nova.");
+
             var obrigatoria = lido.Fatias.FirstOrDefault(f =>
                 f.Estado.Estado == EstadoDaFatia.ProntaParaEntrega && !f.Flag && f.LimpezaDe is null
                 && !codigos.Contains(f.Codigo.ToUpperInvariant()) && !jaEmEntrega.ContainsKey(f.Codigo.ToUpperInvariant())
@@ -120,7 +145,7 @@ namespace Esteira.Application.Entregas.Commands.Abrir
                     f.ProjetoId, tipos[i],
                     f.Fatias!.Select(c => c.Trim().ToUpperInvariant()).Distinct()
                         .Select(c => new FatiaParaAbrir(porCodigo[c].Codigo, porCodigo[c].Flag)).ToList())).ToList(),
-                nomeLimpo);
+                nomeLimpo, ReservarFatias: true);
             return await mediator.Send(comando, cancellationToken);
         }
 
