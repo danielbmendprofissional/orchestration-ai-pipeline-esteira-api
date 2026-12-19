@@ -6,7 +6,16 @@ namespace Esteira.Application.Fatias
         Guid AplicacaoId, string Aplicacao, string Sigla, string Codigo, string Titulo, string Estado, string? Progresso,
         bool EmCorrecao, bool FormatoAnterior, string? Risco, string Status, bool StatusReconhecido,
         IReadOnlyList<string> Repositorios, bool SpecDisponivel,
-        Decisoes.AcoesDaFatiaDto? Acoes = null, Decisoes.ReviewDaFatiaDto? Review = null, string? Decisao = null);
+        Decisoes.AcoesDaFatiaDto? Acoes = null, Decisoes.ReviewDaFatiaDto? Review = null, string? Decisao = null,
+        LiberacaoDaFatiaDto? Liberacao = null, PermissoesDaLiberacaoDto? Permissoes = null);
+
+    // E7b: só nas linhas aguardando-liberacao/liberada/excluida (nulo nas demais, e com `Features:E7b` desligada).
+    // `Estado`: aguardando | liberando | liberada | falha-ao-liberar | excluida. `IdadeDias`: dias inteiros desde a publicação (UTC).
+    // `EntregaId`: PublicId da Entrega de origem. Nome e motivo são dado (nunca HTML).
+    public sealed record LiberacaoDaFatiaDto(
+        string Estado, int IdadeDias, bool LiberadaDepois, string? DecididaPor, string? ExcluidaPor, string? MotivoExclusao, Guid EntregaId);
+
+    public sealed record PermissoesDaLiberacaoDto(bool PodeLiberar, bool PodeExcluir);
 
     // `Codigo`: painel.sem-workspace | gitlab.bot-nao-configurado | gitlab.indisponivel | painel.indisponivel.
     public sealed record AvisoDoPainelDto(Guid AplicacaoId, string Aplicacao, string Codigo, string Mensagem);
