@@ -35,5 +35,9 @@ namespace Esteira.Application.Entregas.Liberacao
 
         // E7.4: Reaplicar o estado atual do banco (Ligado não muda): Ação AplicarFlags por Projeto; Fatia em falha-ao-liberar reexecuta a Liberar.
         Task<Result> ReaplicarAsync(string codigoFatia, ContextoDaLiberacao contexto, CancellationToken cancellationToken = default);
+
+        // E7b.2: Liberar depois (sem smoke nem ZAP) uma Fatia aguardando com flag: flags ligados e aplicando por Projeto, Fatia liberando com
+        // LiberadaDepois, Ação AplicarFlags por Projeto (nunca Liberar). Fatia só do Projeto da própria Esteira fica liberada na chamada.
+        Task<Result> LiberarDepoisAsync(string codigoFatia, ContextoDaLiberacao contexto, CancellationToken cancellationToken = default);
     }
 }
