@@ -31,5 +31,23 @@ namespace Esteira.Api.Controllers
             var resultado = await mediator.Send(new LiberarDepoisCommand(aplicacaoId, codigoFatia, corpo?.MotivoAutoaprovacao), cancellationToken);
             return resultado.IsSuccess ? Accepted(resultado.Value) : new ObjectResult(resultado);
         }
+
+        // `motivo` anulável de propósito: ausente vira 400 exclusao.motivo-invalido do domínio (10 a 2000 caracteres).
+        public sealed record ExcluirFatiaRequest(string? Motivo);
+
+        // E7b.4: Excluir a Fatia aguardando liberação (a limpeza é da E8b). Aprovador de negócio ou MOR.
+        [HttpPost("excluir")]
+        [ProducesResponseType<FatiaExcluidaDto>(StatusCodes.Status200OK)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status422UnprocessableEntity)]
+        public async Task<IActionResult> Excluir(Guid aplicacaoId, string codigoFatia, [FromBody] ExcluirFatiaRequest? corpo, CancellationToken cancellationToken)
+        {
+            var resultado = await mediator.Send(new ExcluirFatiaCommand(aplicacaoId, codigoFatia, corpo?.Motivo), cancellationToken);
+            return resultado.IsSuccess ? Ok(resultado.Value) : new ObjectResult(resultado);
+        }
     }
 }

@@ -46,6 +46,8 @@ namespace Esteira.Application.Aplicacoes
         EditarNotas,
         // Aprovador de negócio ou MOR (E7): decidir a Liberação das Fatias de uma Entrega publicada.
         LiberarFatia,
+        // Aprovador de negócio ou MOR (E7b): Excluir uma Fatia aguardando liberação (a limpeza é da E8b).
+        ExcluirFatia,
         // Aprovador de negócio, Publicador ou MOR (E7): Desligar e Reaplicar o flag de uma Fatia em produção (resposta a um alerta).
         AlterarFlag
     }

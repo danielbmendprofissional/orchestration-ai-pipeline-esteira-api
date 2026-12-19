@@ -39,5 +39,8 @@ namespace Esteira.Application.Entregas.Liberacao
         // E7b.2: Liberar depois (sem smoke nem ZAP) uma Fatia aguardando com flag: flags ligados e aplicando por Projeto, Fatia liberando com
         // LiberadaDepois, Ação AplicarFlags por Projeto (nunca Liberar). Fatia só do Projeto da própria Esteira fica liberada na chamada.
         Task<Result> LiberarDepoisAsync(string codigoFatia, ContextoDaLiberacao contexto, CancellationToken cancellationToken = default);
+
+        // E7b.4: Excluir a Fatia aguardando com flag (motivo de 10 a 2000): excluida, sem mexer em FlagDoAmbiente. Dentro da transação de quem chama.
+        Task<Result> ExcluirAsync(string codigoFatia, string? motivo, ContextoDaLiberacao contexto, CancellationToken cancellationToken = default);
     }
 }
