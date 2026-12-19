@@ -64,7 +64,10 @@ namespace Esteira.Application.Entregas.Commands.Abrir
             if (nomeLimpo.Length is 0 or > NomeMaximo)
                 return Result<Guid>.Falha(NomeInvalido);
 
-            var selecao = fluxos ?? [];
+            // Item nulo vindo do JSON (`[null]`) não pode virar exceção/500: fluxo nulo = sem Fatia; código nulo = código vazio (inexistente).
+            if (fluxos is not null && fluxos.Any(f => f is null))
+                return Result<Guid>.Falha(SemFatias);
+            var selecao = (fluxos ?? []).Select(f => f with { Fatias = f.Fatias?.Select(c => c ?? string.Empty).ToList() }).ToList();
             if (selecao.Count == 0 || selecao.Any(f => (f.Fatias ?? []).Count == 0))
                 return Result<Guid>.Falha(SemFatias);
 

@@ -159,6 +159,14 @@ namespace Esteira.Application.Tests.Entregas
         }
 
         [Fact]
+        public async Task Codigo_nulo_ou_em_branco_na_selecao_e_recusa_sem_excecao()
+        {
+            (await Recusa(await Abrir("N", new FluxoDaSelecao(ApiId, "minor", [null!])))).Code.Should().Be("entrega.fatia-inexistente");
+            (await Recusa(await Abrir("N", new FluxoDaSelecao(ApiId, "minor", ["  "])))).Code.Should().Be("entrega.fatia-inexistente");
+            (await Recusa(await Abrir("N", [null!]))).Code.Should().Be("entrega.sem-fatias");
+        }
+
+        [Fact]
         public async Task Sem_Fatia_e_entrega_sem_fatias()
         {
             (await Recusa(await Abrir("N"))).Code.Should().Be("entrega.sem-fatias");

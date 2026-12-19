@@ -39,7 +39,7 @@ namespace Esteira.Api.Controllers
             var resultado = await mediator.Send(
                 new AbrirEntregaPorSelecaoCommand(
                     id, corpo?.Nome,
-                    corpo?.Fluxos?.Select(f => new FluxoDaSelecao(f.ProjetoId, f.TipoMudanca, f.Fatias)).ToList()),
+                    corpo?.Fluxos?.Select(f => f is null ? null! : new FluxoDaSelecao(f.ProjetoId, f.TipoMudanca, f.Fatias)).ToList()),
                 cancellationToken);
 
             return resultado.IsSuccess
