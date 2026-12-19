@@ -41,7 +41,8 @@ namespace Esteira.Application.Fatias
                 _ => EstadoDaFatia.Liberada,
             };
 
-            var aguardando = l.Estado == EstadoLiberacao.Aguardando && !l.SemFlag;
+            // Sem a decisão da Liberação da Entrega de origem (E7), a Fatia é candidata a ela: o estado fica, mas sem liberar/excluir aqui.
+            var aguardando = l.Estado == EstadoLiberacao.Aguardando && !l.SemFlag && l.EntregaDecidida;
             var dto = new LiberacaoDaFatiaDto(
                 EnumKebab.Texto(l.Estado), Math.Max(0, (int)(_agora - l.CriadaEm).TotalDays), l.LiberadaDepois,
                 l.DecididaPorNome is null ? null : PainelErros.Cortar(l.DecididaPorNome),

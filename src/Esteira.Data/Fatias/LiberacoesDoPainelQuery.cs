@@ -25,12 +25,13 @@ namespace Esteira.Data.Fatias
                 {
                     App = app.PublicId, l.CodigoFatia, l.Estado, l.SemFlag, l.CriadaEm, l.LiberadaDepois,
                     l.DecididaPorNome, l.ExcluidaPorNome, l.MotivoExclusao, Entrega = e.PublicId,
+                    Decidida = e.LiberacaoDecididaEm != null,
                 }).ToListAsync(cancellationToken);
 
             return linhas.GroupBy(l => l.App).ToDictionary(
                 g => g.Key,
                 g => (IReadOnlyList<LiberacaoNoPainel>)g.Select(l => new LiberacaoNoPainel(
-                    l.CodigoFatia, l.Estado, l.SemFlag, l.CriadaEm, l.LiberadaDepois, l.DecididaPorNome, l.ExcluidaPorNome, l.MotivoExclusao, l.Entrega)).ToList());
+                    l.CodigoFatia, l.Estado, l.SemFlag, l.CriadaEm, l.LiberadaDepois, l.DecididaPorNome, l.ExcluidaPorNome, l.MotivoExclusao, l.Entrega, l.Decidida)).ToList());
         }
     }
 }

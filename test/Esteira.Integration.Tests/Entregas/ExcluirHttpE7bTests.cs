@@ -70,6 +70,7 @@ namespace Esteira.Integration.Tests.Entregas
             }
             ctx.Add(lib);
             await ctx.SaveChangesAsync(Ct);
+            await ctx.MarcarDecididaAsync(c.Pipeline.Entrega.Id, Ct);
             return new Cena(c, negocio);
         }
 

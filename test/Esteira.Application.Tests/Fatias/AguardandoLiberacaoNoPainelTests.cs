@@ -43,8 +43,8 @@ namespace Esteira.Application.Tests.Fatias
             new ResultadoDeEstado(estado, null, false, false), false);
 
         private static LiberacaoNoPainel Linha(string codigo, EstadoLiberacao estado, int diasAtras = 3, bool depois = false,
-            string? excluidaPor = null, string? motivo = null, bool semFlag = false)
-            => new(codigo, estado, semFlag, Agora.UtcDateTime.AddDays(-diasAtras).AddHours(-5), depois, "Bia", excluidaPor, motivo, Entrega);
+            string? excluidaPor = null, string? motivo = null, bool semFlag = false, bool entregaDecidida = true)
+            => new(codigo, estado, semFlag, Agora.UtcDateTime.AddDays(-diasAtras).AddHours(-5), depois, "Bia", excluidaPor, motivo, Entrega, entregaDecidida);
 
         public AguardandoLiberacaoNoPainelTests()
         {
@@ -178,6 +178,22 @@ namespace Esteira.Application.Tests.Fatias
 
             r.Value.Itens.Single(i => i.Codigo == "A1").Permissoes.Should().Be(new PermissoesDaLiberacaoDto(true, true));
             r.Value.Itens.Single(i => i.Codigo == "A3").Permissoes.Should().Be(new PermissoesDaLiberacaoDto(false, false));
+        }
+
+        [Fact]
+        public async Task Entrega_de_origem_sem_decisao_mantem_o_estado_aguardando_mas_sem_poder_liberar_nem_excluir()
+        {
+            Papeis(PapelAplicacao.AprovadorNegocio);
+            _query.ListarAsync(Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<CancellationToken>()).Returns(new Dictionary<Guid, IReadOnlyList<LiberacaoNoPainel>>
+            {
+                [Alfa.Id] = [Linha("A1", EstadoLiberacao.Aguardando, entregaDecidida: false)],
+            });
+
+            var r = await Listar("aguardando");
+
+            var item = r.Value.Itens.Should().ContainSingle().Which;
+            item.Estado.Should().Be("aguardando-liberacao");
+            item.Permissoes.Should().Be(new PermissoesDaLiberacaoDto(false, false));
         }
 
         [Fact]

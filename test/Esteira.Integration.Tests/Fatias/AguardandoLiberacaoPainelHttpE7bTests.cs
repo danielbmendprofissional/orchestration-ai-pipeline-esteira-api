@@ -1,3 +1,4 @@
+using Esteira.Integration.Tests.Entregas;
 using System.ComponentModel;
 using System.Net;
 using System.Text.Json;
@@ -88,6 +89,7 @@ namespace Esteira.Integration.Tests.Fatias
             excluida.Excluir("sub-x", "Caio <i>Souza</i>", "Fatia substituída por outra abordagem", DateTime.UtcNow).IsSuccess.Should().BeTrue();
             ctx.Add(excluida);
             await ctx.SaveChangesAsync(Ct);
+            await ctx.MarcarDecididaAsync(c.Pipeline.Entrega.Id, Ct);
 
             _painel.Resultados[c.AplicacaoId.ToString()] = new ResultadoDoPainel(
                 c.AplicacaoId.ToString(), SituacaoDoPainel.Ok, [Fatia("B2"), Fatia("B3"), Fatia("B4")], DateTimeOffset.UtcNow, false, null);

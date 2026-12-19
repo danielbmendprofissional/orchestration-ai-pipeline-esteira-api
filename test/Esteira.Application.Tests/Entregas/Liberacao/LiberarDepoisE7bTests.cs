@@ -63,6 +63,7 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
                 new FluxoDaEntrega(front, true, TipoMudanca.Minor, [new FatiaDaEntrega("B2", true), new FatiaDaEntrega("B5", true)]),
                 new FluxoDaEntrega(esteira, true, TipoMudanca.Minor, [new FatiaDaEntrega("B7", true)])
             ], T0).Value, EntregaId);
+            DecisaoDaEntrega(T0.AddDays(1)); // a Entrega de origem já teve a decisão da Liberação da E7 (as Fatias aguardando nascem dela)
             Id(_entrega.Fluxos[0], 30);
             Id(_entrega.Fluxos[1], 31);
             Id(_entrega.Fluxos[2], 32);
@@ -91,6 +92,22 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
             foreach (var codigo in new[] { "B2", "B3", "B5", "B7" })
                 _lib[codigo] = LiberacaoDaFatiaEntity.Criar(AppId, EntregaId, codigo, semFlag: false, T0);
             _lib["B6"] = LiberacaoDaFatiaEntity.Criar(AppId, EntregaId, "B6", semFlag: true, T0);
+        }
+
+        private void DecisaoDaEntrega(DateTime? em)
+            => typeof(EntregaEntity).GetProperty(nameof(EntregaEntity.LiberacaoDecididaEm))!.SetValue(_entrega, em);
+
+        [Fact, DisplayName("3: Entrega de origem sem a decisão da Liberação da E7: 409 liberacao.fatia-nao-aguarda, sem gravar")]
+        public async Task EntregaSemDecisao()
+        {
+            DecisaoDaEntrega(null);
+
+            var r = await LiberarDepois("B2");
+
+            r.Errors.Should().ContainSingle(e => e.Code == "liberacao.fatia-nao-aguarda" && e.Type == TipoErro.Conflict
+                && e.Message == "A Entrega desta Fatia ainda não teve a decisão da Liberação; decida pela tela da Entrega.");
+            SemEfeitos();
+            _lib["B2"].Estado.Should().Be(EstadoLiberacao.Aguardando);
         }
 
         private static T Id<T>(T entidade, long id) where T : EntityBase

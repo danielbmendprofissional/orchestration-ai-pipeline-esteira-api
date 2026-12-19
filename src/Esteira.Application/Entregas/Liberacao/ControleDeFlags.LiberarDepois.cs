@@ -22,6 +22,10 @@ namespace Esteira.Application.Entregas.Liberacao
             if (liberacao is null || entrega is null)
                 return Result.Falha(new Erro("liberacao.fatia-nao-aguarda", $"A Fatia {codigo} não está aguardando liberação.", TipoErro.Conflict));
 
+            // Sem a decisão da Liberação da E7 a Fatia ainda é candidata a ela (com smoke/ZAP): liberar aqui a pularia.
+            if (entrega.LiberacaoDecididaEm is null)
+                return Result.Falha(LiberacaoErros.EntregaSemDecisao);
+
             var pode = liberacao.PodeLiberarDepois();
             if (!pode.IsSuccess)
                 return pode;

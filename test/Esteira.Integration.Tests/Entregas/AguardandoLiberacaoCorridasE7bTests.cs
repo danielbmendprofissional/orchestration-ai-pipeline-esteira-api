@@ -181,6 +181,7 @@ namespace Esteira.Integration.Tests.Entregas
             fluxo.Etapa(EtapaDoFluxo.Prd).IniciarExecucao(ProximaPipeline(), Agora).IsSuccess.Should().BeTrue();
             fluxo.Etapa(EtapaDoFluxo.Prd).AplicarStatusDaPipeline("success", Agora.AddMinutes(1)).IsSuccess.Should().BeTrue();
             await ctx.SaveChangesAsync(Ct);
+            await ctx.MarcarDecididaAsync(c.Base.Pipeline.Entrega.Id, Ct);
             return c;
         }
 

@@ -59,8 +59,10 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                 maxLength: 2000,
                 nullable: true);
 
-            // Linhas existentes: CriadaEm = data da decisão, se houver; senão fica a da migration (now()).
-            migrationBuilder.Sql("UPDATE esteira.\"LiberacaoDaFatia\" SET \"CriadaEm\" = \"DecididaEm\" WHERE \"DecididaEm\" IS NOT NULL;");
+            // Linhas existentes: CriadaEm = data da decisão, se houver; senão a abertura da Entrega de origem (nunca o now() da migration).
+            migrationBuilder.Sql(
+                "UPDATE esteira.\"LiberacaoDaFatia\" l SET \"CriadaEm\" = COALESCE(l.\"DecididaEm\", " +
+                "(SELECT e.\"AbertaEm\" FROM esteira.\"Entrega\" e WHERE e.\"Id\" = l.\"EntregaId\"), now());");
         }
 
         /// <inheritdoc />

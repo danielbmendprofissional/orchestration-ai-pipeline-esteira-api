@@ -63,6 +63,7 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
                 new FluxoDaEntrega(front, true, TipoMudanca.Minor, [new FatiaDaEntrega("B2", true), new FatiaDaEntrega("B5", true)]),
                 new FluxoDaEntrega(esteira, true, TipoMudanca.Minor, [new FatiaDaEntrega("B7", true)])
             ], T0).Value, EntregaId);
+            DecisaoDaEntrega(T0.AddDays(1)); // a Entrega de origem já teve a decisão da Liberação da E7 (as Fatias aguardando nascem dela)
             Id(_entrega.Fluxos[0], 30);
             Id(_entrega.Fluxos[1], 31);
             Id(_entrega.Fluxos[2], 32);
@@ -105,6 +106,22 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
         private Task<Result> Excluir(string codigo, string? motivo = "Fatia substituída por outra abordagem")
             => new ControleDeFlags(_opcoes, _liberacoes, new RelogioFixo(), _projetos, _acoes, _notas, _uow, _auditoria, _publicador)
                 .ExcluirAsync(codigo, motivo, Contexto(), Ct);
+
+        private void DecisaoDaEntrega(DateTime? em)
+            => typeof(EntregaEntity).GetProperty(nameof(EntregaEntity.LiberacaoDecididaEm))!.SetValue(_entrega, em);
+
+        [Fact, DisplayName("10: Entrega de origem sem a decisão da Liberação da E7: 409 liberacao.fatia-nao-aguarda, sem gravar")]
+        public async Task EntregaSemDecisao()
+        {
+            DecisaoDaEntrega(null);
+
+            var r = await Excluir("B3");
+
+            r.Errors.Should().ContainSingle(e => e.Code == "liberacao.fatia-nao-aguarda" && e.Type == TipoErro.Conflict
+                && e.Message == "A Entrega desta Fatia ainda não teve a decisão da Liberação; decida pela tela da Entrega.");
+            _lib["B3"].Estado.Should().Be(EstadoLiberacao.Aguardando);
+            _auditado.Should().BeEmpty();
+        }
 
         private FlagDoAmbienteEntity Flag(long projeto, string codigo) => _flags.Single(f => f.ProjetoId == projeto && f.CodigoFatia == codigo);
 
