@@ -97,6 +97,17 @@ namespace Esteira.Application.Tests.Entregas
         }
 
         [Fact]
+        public async Task ReservarFatias_sem_IReservaDeFatias_configurada_falha_alto_em_vez_de_abrir_sem_lock()
+        {
+            var handler = new AbrirEntregaHandler(_acesso, _autorizacao, _aplicacoes, _projetos, _pessoas, _entregas, _usuario, _auditoria, new FakeRelogio(T0));
+
+            var acao = () => handler.Handle(Comando(true), Ct);
+
+            await acao.Should().ThrowAsync<InvalidOperationException>();
+            await _entregas.DidNotReceive().AdicionarAsync(Arg.Any<EntregaEntity>(), Arg.Any<CancellationToken>());
+        }
+
+        [Fact]
         public async Task Chamada_sem_ReservarFatias_nao_trava_nada()
         {
             var r = await Abrir(false);

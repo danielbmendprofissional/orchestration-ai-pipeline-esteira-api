@@ -74,9 +74,13 @@ namespace Esteira.Application.Entregas.Commands.Abrir
             var tipos = new List<TipoMudanca>();
             foreach (var f in selecao)
             {
-                if (!Enum.TryParse<TipoMudanca>(f.TipoMudanca, true, out var tipo) || !Enum.IsDefined(tipo) || int.TryParse(f.TipoMudanca, out _))
+                var texto = f.TipoMudanca?.Trim();
+                if (string.Equals(texto, "minor", StringComparison.OrdinalIgnoreCase))
+                    tipos.Add(TipoMudanca.Minor);
+                else if (string.Equals(texto, "major", StringComparison.OrdinalIgnoreCase))
+                    tipos.Add(TipoMudanca.Major);
+                else
                     return Result<Guid>.Falha(TipoInvalido);
-                tipos.Add(tipo);
             }
 
             var projetos = await abertura.ListarProjetosAsync(app.Id, cancellationToken);

@@ -362,6 +362,27 @@ namespace Esteira.Application.Tests.Entregas
             r.Errors[0].Code.Should().Be("entrega.main-vermelha");
         }
 
+        [Theory]
+        [InlineData("minor,major")]
+        [InlineData("1")]
+        [InlineData("0")]
+        [InlineData("minor, major")]
+        [InlineData("")]
+        public async Task Tipo_da_mudanca_so_aceita_exatamente_minor_ou_major(string tipo)
+        {
+            (await Recusa(await Abrir("N", Fluxo(ApiId, tipo, "A1")))).Code.Should().Be("fluxo.tipo-invalido");
+        }
+
+        [Theory]
+        [InlineData("MAJOR")]
+        [InlineData(" Minor ")]
+        public async Task Tipo_da_mudanca_ignora_caixa_e_espacos_nas_pontas(string tipo)
+        {
+            var r = await Abrir("N", Fluxo(ApiId, tipo, "A1"));
+
+            r.IsSuccess.Should().BeTrue();
+        }
+
         [Fact]
         public async Task Mapa_com_o_mesmo_codigo_duas_vezes_nao_da_excecao_e_a_primeira_linha_vence()
         {

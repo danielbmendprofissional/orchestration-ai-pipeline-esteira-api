@@ -75,8 +75,11 @@ namespace Esteira.Application.Entregas.Commands.Abrir
                 return AutorizacaoAplicacao.NaoEncontrada;
 
             // E1a.4: duas aberturas com a mesma Fatia: o lock da Aplicação serializa; a segunda relê as Fatias em Entrega depois do commit da primeira.
-            if (request.ReservarFatias && reserva is not null)
+            if (request.ReservarFatias)
             {
+                if (reserva is null)
+                    throw new InvalidOperationException("ReservarFatias exige IReservaDeFatias registrada; abrir sem o lock permitiria Entregas duplicadas.");
+
                 var codigos = request.Fluxos.SelectMany(f => f.Fatias ?? []).Select(f => f.Codigo.ToUpperInvariant()).Distinct().ToList();
                 var ocupadas = await reserva.TravarEListarEmEntregaAsync(id.Value, codigos, cancellationToken);
                 if (ocupadas.Count > 0)
