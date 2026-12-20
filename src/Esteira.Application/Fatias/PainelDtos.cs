@@ -9,7 +9,8 @@ namespace Esteira.Application.Fatias
         IReadOnlyList<string> Repositorios, bool SpecDisponivel,
         Decisoes.AcoesDaFatiaDto? Acoes = null, Decisoes.ReviewDaFatiaDto? Review = null, string? Decisao = null,
         bool Flag = true, IReadOnlyList<string>? DependeDe = null, Guid? EntregaId = null,
-        LiberacaoDaFatiaDto? Liberacao = null, PermissoesDaLiberacaoDto? Permissoes = null);
+        LiberacaoDaFatiaDto? Liberacao = null, PermissoesDaLiberacaoDto? Permissoes = null,
+        bool Contract = false);
 
     // E7b: só nas linhas aguardando-liberacao/liberada/excluida (nulo nas demais, e com `Features:E7b` desligada).
     // `Estado`: aguardando | liberando | liberada | falha-ao-liberar | excluida. `IdadeDias`: dias inteiros desde a publicação (UTC).
