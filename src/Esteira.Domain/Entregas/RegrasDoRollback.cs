@@ -19,6 +19,14 @@ namespace Esteira.Domain.Entregas
 
         public static bool PodeVoltarEntrega(int publicadosForaDaEsteira) => publicadosForaDaEsteira >= MinimoDePublicadosParaVoltar;
 
+        // Ordem de publicação: quando a prd terminou (último evento aplicado a ela) e, no empate, o Id. É ela, não o Id do Fluxo, que diz qual é o
+        // "mais recente" e qual é o "anterior" do Projeto (um Fluxo mais antigo pode publicar depois, ex.: Reexecutar ou fila).
+        public static (DateTime PublicadoEm, long Id) ChaveDePublicacao(FluxoEntity fluxo)
+            => (fluxo.Etapa(EtapaDoFluxo.Prd).UltimoEventoEm, fluxo.Id);
+
+        // `a` foi publicado depois de `b`?
+        private static bool Depois(FluxoEntity a, FluxoEntity b) => ChaveDePublicacao(a).CompareTo(ChaveDePublicacao(b)) > 0;
+
         // Só um Fluxo em produção pode ser revertido: prd `concluida` (versão publicada com problema) ou `falhou` (deploy pela metade),
         // vivo e ainda não revertido.
         public static Result PodeReverter(FluxoEntity fluxo)
@@ -39,7 +47,7 @@ namespace Esteira.Domain.Entregas
             if (!pode.IsSuccess)
                 return pode;
 
-            return fluxosDoProjeto.Any(f => f.ProjetoId == fluxo.ProjetoId && f.Id > fluxo.Id && f.Vivo && !f.Revertido
+            return fluxosDoProjeto.Any(f => f.ProjetoId == fluxo.ProjetoId && f.Id != fluxo.Id && Depois(f, fluxo) && f.Vivo && !f.Revertido
                     && f.Etapa(EtapaDoFluxo.Prd).Estado == EstadoEtapa.Concluido)
                 ? Result.Falha(new Erro(CodigoFluxoInvalido, "Só o Fluxo mais recente do Projeto em produção pode ser revertido.", TipoErro.Conflict))
                 : Result.Sucesso();
@@ -54,9 +62,9 @@ namespace Esteira.Domain.Entregas
                 return Result<AlvoDoRollback>.Falha([.. pode.Errors]);
 
             var alvo = fluxosDoProjeto
-                .Where(f => f.ProjetoId == revertido.ProjetoId && f.Id < revertido.Id && f.Vivo && !f.Revertido && f.Sha is not null
+                .Where(f => f.ProjetoId == revertido.ProjetoId && f.Id != revertido.Id && Depois(revertido, f) && f.Vivo && !f.Revertido && f.Sha is not null
                     && f.Etapa(EtapaDoFluxo.Prd).Estado == EstadoEtapa.Concluido)
-                .OrderByDescending(f => f.Id)
+                .OrderByDescending(f => ChaveDePublicacao(f))
                 .FirstOrDefault();
 
             return alvo is null
@@ -71,10 +79,11 @@ namespace Esteira.Domain.Entregas
         // entre os dois tem Fatia ComContract. O mais recente é o citado (Fatia e Fluxo). Fluxo posterior ao revertido, de outro Projeto ou nunca publicado não conta.
         public static Result ConferirContract(FluxoEntity revertido, AlvoDoRollback alvo, IEnumerable<FluxoEntity> fluxosDoProjeto)
         {
+            var alvoDaOrdem = fluxosDoProjeto.FirstOrDefault(f => f.Id == alvo.FluxoId) ?? revertido;
             var culpado = fluxosDoProjeto
-                .Where(f => f.ProjetoId == revertido.ProjetoId && f.Id >= alvo.FluxoId && f.Id <= revertido.Id
+                .Where(f => f.ProjetoId == revertido.ProjetoId && (f.Id == alvo.FluxoId || Depois(f, alvoDaOrdem)) && (f.Id == revertido.Id || Depois(revertido, f))
                     && (f.Id == revertido.Id || f.Id == alvo.FluxoId || f.Etapa(EtapaDoFluxo.Prd).Estado == EstadoEtapa.Concluido))
-                .OrderByDescending(f => f.Id)
+                .OrderByDescending(f => ChaveDePublicacao(f))
                 .Select(f => (Fluxo: f, Fatia: f.Fatias.FirstOrDefault(x => x.ComContract)))
                 .FirstOrDefault(x => x.Fatia is not null);
 

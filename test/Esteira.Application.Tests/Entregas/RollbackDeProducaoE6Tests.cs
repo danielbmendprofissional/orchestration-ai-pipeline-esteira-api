@@ -235,6 +235,46 @@ namespace Esteira.Application.Tests.Entregas
             NadaGravado();
         }
 
+        [Fact, DisplayName("6 (review): outro Fluxo do Projeto com a prd executando: 409 rollback.producao-ocupada e nada é gravado")]
+        public async Task OutroFluxoComPrdExecutandoRecusa()
+        {
+            Publicado(_api, 10, 'a');
+            var (_, api, _) = Atual();
+            var entregaOutro = Id(EntregaEntity.Abrir(_aplicacao, _pessoa,
+                [new FluxoDaEntrega(_api, true, TipoMudanca.Minor, [new FatiaDaEntrega("A9", false)])], T0).Value, 1005);
+            var outro = Id(entregaOutro.Fluxos[0], 5);
+            Prd(outro, "running");
+            _rollbacks.Fluxos.Add(outro);
+
+            var r = await Servico().PedirAsync(Publicador, api, Motivo, false, null, Ct);
+
+            (r.Errors[0].Code, r.Errors[0].Type).Should().Be(("rollback.producao-ocupada", TipoErro.Conflict));
+            api.Revertido.Should().BeFalse();
+            NadaGravado();
+        }
+
+        [Fact, DisplayName("6 (review): outro Fluxo do Projeto com a ocupação da produção: 409 rollback.producao-ocupada; a ocupação do próprio Fluxo não impede")]
+        public async Task OutroFluxoComOcupacaoDaProducaoRecusa()
+        {
+            Publicado(_api, 10, 'a');
+            var (_, api, _) = Atual();
+            var ocupacoes = Substitute.For<IOcupacaoAmbienteRepositorio>();
+            var ocupacao = OcupacaoAmbienteEntity.Reservar(null, ApiId, AmbienteDeploy.Producao, 77, T0).Value!;
+            ocupacoes.ObterAsync(ApiId, AmbienteDeploy.Producao, Arg.Any<CancellationToken>()).Returns(ocupacao);
+
+            var r = await new RollbackDeProducao(_rollbacks, _liberacoes, _projetos, _acoes, _uow, _auditoria, _publicador, new Relogio(), ocupacoes)
+                .PedirAsync(Publicador, api, Motivo, false, null, Ct);
+
+            (r.Errors[0].Code, r.Errors[0].Type).Should().Be(("rollback.producao-ocupada", TipoErro.Conflict));
+            NadaGravado();
+
+            var propria = OcupacaoAmbienteEntity.Reservar(null, ApiId, AmbienteDeploy.Producao, api.Id, T0).Value!;
+            ocupacoes.ObterAsync(ApiId, AmbienteDeploy.Producao, Arg.Any<CancellationToken>()).Returns(propria);
+            var ok = await new RollbackDeProducao(_rollbacks, _liberacoes, _projetos, _acoes, _uow, _auditoria, _publicador, new Relogio(), ocupacoes)
+                .PedirAsync(Publicador, api, Motivo, false, null, Ct);
+            ok.IsSuccess.Should().BeTrue();
+        }
+
         [Fact, DisplayName("6: sem Fluxo anterior publicado, 409 rollback.sem-versao-anterior e nada é gravado")]
         public async Task SemAlvo()
         {

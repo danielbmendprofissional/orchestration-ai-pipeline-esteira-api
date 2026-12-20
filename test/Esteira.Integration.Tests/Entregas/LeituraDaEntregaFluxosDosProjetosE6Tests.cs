@@ -25,15 +25,15 @@ namespace Esteira.Integration.Tests.Entregas
             return o;
         }
 
-        private static void Prd(FluxoEntity f)
+        private static void Prd(FluxoEntity f, int minutos = 2)
         {
             f.RegistrarSha(new string('a', 40));
             f.Etapa(EtapaDoFluxo.Prd).IniciarExecucao(1, T0.AddMinutes(1));
-            f.Etapa(EtapaDoFluxo.Prd).AplicarStatusDaPipeline("success", T0.AddMinutes(2));
+            f.Etapa(EtapaDoFluxo.Prd).AplicarStatusDaPipeline("success", T0.AddMinutes(minutos));
         }
 
         // Quatro Entregas antigas do Projeto (3 publicadas, 1 não) e a observada, a mais nova.
-        private async Task<(CenarioDeEntrega C, EntregaEntity Observada, List<EntregaEntity> Antigas)> CenarioAsync()
+        private async Task<(CenarioDeEntrega C, EntregaEntity Observada, List<EntregaEntity> Antigas)> CenarioAsync(int minutosDaTerceira = 2)
         {
             var c = await CenarioDeEntrega.CriarAsync(infra, 1, "B2");
             var antigas = new List<EntregaEntity>();
@@ -43,7 +43,7 @@ namespace Esteira.Integration.Tests.Entregas
                 var e = EntregaEntity.Abrir(c.Aplicacao, c.Pessoa,
                     [new FluxoDaEntrega(c.Projetos[0], true, TipoMudanca.Minor, [new FatiaDaEntrega($"A{i}", false)])], T0.AddDays(-1)).Value;
                 if (i < 3)
-                    Prd(e.Fluxos[0]);
+                    Prd(e.Fluxos[0], i == 2 ? minutosDaTerceira : 2);
                 await new EntregaRepositorio(ctx).AdicionarAsync(e, Ct);
                 await ctx.SaveChangesAsync(Ct);
                 antigas.Add(e);
@@ -93,6 +93,19 @@ namespace Esteira.Integration.Tests.Entregas
                 e.Fluxos[0].RegistrarReversao(1, T0.AddMinutes(5)).IsSuccess.Should().BeTrue();
                 await ctx.SaveChangesAsync(Ct);
             }
+
+            await using var leitura = ContextoDoCadastro.NovoLeitura(infra);
+            var r = (await new EntregaQuery(leitura, Opcoes(true)).ObterAsync(observada.PublicId, Ct))!;
+
+            r.FluxosDosProjetos!.Select(f => f.Id).Should().BeEquivalentTo(
+                [observada.Fluxos[0].Id, antigas[2].Fluxos[0].Id, antigas[1].Fluxos[0].Id]);
+        }
+
+        [Fact, DisplayName("4: \"posterior\" e \"alvo\" seguem a ordem de publicação, não o Id: o Fluxo de Id menor que publicou depois entra como posterior")]
+        public async Task OrdemDePublicacaoNaoOId()
+        {
+            // A terceira antiga (Id menor que a observada) publica 60 min depois dela: é a mais recente do Projeto; o alvo da observada é a segunda antiga.
+            var (_, observada, antigas) = await CenarioAsync(minutosDaTerceira: 60);
 
             await using var leitura = ContextoDoCadastro.NovoLeitura(infra);
             var r = (await new EntregaQuery(leitura, Opcoes(true)).ObterAsync(observada.PublicId, Ct))!;

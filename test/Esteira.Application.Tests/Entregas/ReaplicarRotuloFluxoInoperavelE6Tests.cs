@@ -6,7 +6,7 @@ using Esteira.Domain.Entregas;
 
 namespace Esteira.Application.Tests.Entregas
 {
-    // E6 (critério 18): Fluxo cancelado ou revertido não reaplica rótulo (rota e `podeReaplicarRotulo` usam o mesmo predicado).
+    // E6 (critério 18): Fluxo cancelado (ou Superado) não reaplica rótulo; o REVERTIDO pode (a versão segue "publicada e nunca reaproveitada"). Rota e `podeReaplicarRotulo` usam o mesmo predicado.
     [Trait("Fatia", "E6")]
     public class ReaplicarRotuloFluxoInoperavelE6Tests
     {
@@ -35,13 +35,13 @@ namespace Esteira.Application.Tests.Entregas
         public void OperavelReaplica()
             => RegrasDaVersao.ReaplicacaoValida(ComRotuloFalho(), null, T0.AddMinutes(4), TimeSpan.FromMinutes(5)).Should().BeTrue();
 
-        [Fact, DisplayName("18: Fluxo revertido não reaplica rótulo")]
-        public void RevertidoNaoReaplica()
+        [Fact, DisplayName("18: Fluxo revertido ainda pode reaplicar rótulo (a versão continua publicada)")]
+        public void RevertidoReaplica()
         {
             var f = ComRotuloFalho();
             f.RegistrarReversao(5, T0.AddMinutes(4)).IsSuccess.Should().BeTrue();
 
-            RegrasDaVersao.ReaplicacaoValida(f, null, T0.AddMinutes(5), TimeSpan.FromMinutes(5)).Should().BeFalse();
+            RegrasDaVersao.ReaplicacaoValida(f, null, T0.AddMinutes(5), TimeSpan.FromMinutes(5)).Should().BeTrue();
         }
 
         [Fact, DisplayName("18: Fluxo cancelado não reaplica rótulo")]

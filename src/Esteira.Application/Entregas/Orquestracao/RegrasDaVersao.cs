@@ -16,12 +16,12 @@ namespace Esteira.Application.Entregas.Orquestracao
         public static bool PodeAlterarTipo(EntregaEntity entrega, FluxoEntity fluxo, AcessoAplicacao acesso)
             => acesso.Pode(OperacaoAplicacao.AlterarTipoDaMudanca) && TipoEditavel(entrega, fluxo);
 
-        // `ultimaAcao`: a Ação `rotular` mais recente do Fluxo (a tentativa atual). Estado do rótulo `falhou`, Fluxo vivo, número gravado e prd
+        // `ultimaAcao`: a Ação `rotular` mais recente do Fluxo (a tentativa atual). Estado do rótulo `falhou`, Fluxo vivo (o Revertido conta: a versão segue publicada), número gravado e prd
         // concluída, e nenhuma Ação da tentativa atual ainda pedida/executando (trava de segundo clique). Também vale o rótulo preso em `aplicando`
         // (`RotuloPreso`).
         public static bool ReaplicacaoValida(FluxoEntity fluxo, AcaoBotEntity? ultimaAcao, DateTime agora, TimeSpan prazo)
         {
-            if (!fluxo.Operavel || fluxo.Versao is null || fluxo.Etapa(EtapaDoFluxo.Prd).Estado != EstadoEtapa.Concluido)
+            if (!fluxo.Vivo || fluxo.Versao is null || fluxo.Etapa(EtapaDoFluxo.Prd).Estado != EstadoEtapa.Concluido)
                 return false;
             if (EstadoDoRotulo.Calcular(fluxo, ultimaAcao, flagLigada: true) != EstadoRotulo.Falhou && !RotuloPreso(fluxo, ultimaAcao, agora, prazo))
                 return false;

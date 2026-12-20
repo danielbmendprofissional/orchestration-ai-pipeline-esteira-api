@@ -218,6 +218,20 @@ namespace Esteira.Application.Tests.Entregas
             daWeb.PodeDesvincular.Should().BeTrue();
         }
 
+        [Fact, DisplayName("7: `podeDesvincular` é false quando o outro Fluxo vivo já foi publicado (cancelamento.fluxo-ja-publicado)")]
+        public async Task PodeDesvincularOutroJaPublicado()
+        {
+            var (entrega, api, web) = ApiEWeb();
+            web.Etapa(EtapaDoFluxo.Prd).IniciarExecucao(1, T0);
+            web.Etapa(EtapaDoFluxo.Prd).AplicarStatusDaPipeline("success", T0.AddMinutes(1));
+
+            var dto = await Ler(entrega, dependencias: []);
+
+            var daApi = dto.Fluxos.Single(f => f.Id == api.PublicId).Permissoes;
+            daApi.PodeDesvincular.Should().BeFalse();
+            daApi.MotivoDeNaoPoder.Should().ContainKey("desvincular").WhoseValue.Should().Be("cancelamento.fluxo-ja-publicado");
+        }
+
         [Fact, DisplayName("7: `podeCancelarEntrega` só com todo Fluxo vivo cancelável e o papel; senão diz o motivo")]
         public async Task PodeCancelarEntrega()
         {

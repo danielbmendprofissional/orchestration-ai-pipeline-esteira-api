@@ -418,6 +418,21 @@ namespace Esteira.Application.Tests.Entregas
             NadaGravado();
         }
 
+        [Fact, DisplayName("5: desvincular com um Fluxo que fica já publicado (prd concluída): 409 cancelamento.fluxo-ja-publicado e nada gravado")]
+        public async Task DesvincularFluxoQueFicaJaPublicadoRecusa()
+        {
+            var (entrega, api, web) = Entrega(comWeb: true);
+            web!.Etapa(EtapaDoFluxo.Prd).IniciarExecucao(1, T0.AddMinutes(1));
+            web.Etapa(EtapaDoFluxo.Prd).AplicarStatusDaPipeline("success", T0.AddMinutes(2));
+
+            var r = await CancelarFluxo(entrega, api, escopo: EscopoDoCancelamento.Desvincular);
+
+            (r.Errors[0].Code, r.Errors[0].Type).Should().Be(("cancelamento.fluxo-ja-publicado", TipoErro.Conflict));
+            (api.Cancelado, web.Cancelado).Should().Be((false, false));
+            entrega.Fluxos.Should().HaveCount(2);
+            NadaGravado();
+        }
+
         [Fact, DisplayName("5: com a dependência, cancelar a Entrega inteira continua valendo")]
         public async Task EntregaInteiraComDependenciaVale()
         {

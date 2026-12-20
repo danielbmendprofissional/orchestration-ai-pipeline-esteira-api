@@ -24,7 +24,8 @@ namespace Esteira.Application.Fatias.Decisoes
         ILogger<ConclusaoDaAcaoBot> log,
         IEntregaRepositorio? entregas = null,
         IUnitOfWork? uow = null,
-        TimeProvider? relogio = null)
+        TimeProvider? relogio = null,
+        Esteira.Application.Entregas.Rollback.IRollbackDeProducao? rollbackDeProducao = null)
     {
         private const string RefPrincipal = "main";
 
@@ -107,6 +108,11 @@ namespace Esteira.Application.Fatias.Decisoes
             // gravar os dois juntos (Ação Falhou + Etapa falhou, atômico).
             if (acao.Tipo is TipoAcaoBot.DispararFluxo or TipoAcaoBot.Promover or TipoAcaoBot.Reexecutar)
                 await MarcarEtapaFalhouAsync(acao, ct);
+
+            // E6.4: a Ação `reverter` que falha (sem pipeline ou pelo fim dela) leva o RollbackDoProjeto a `falhou` na mesma gravação, para o Reexecutar
+            // valer. Idempotente: o webhook já chamou o fim da pipeline antes.
+            if (acao.Tipo == TipoAcaoBot.Reverter && rollbackDeProducao is not null)
+                _ = await rollbackDeProducao.AoFimDaPipelineAsync(acao, false, ct);
 
             var falha = await progresso.RegistrarAsync(acao.PublicId, EstadoAcaoBot.Falhou, codigo, ct, origem);
             if (!falha.IsSuccess)

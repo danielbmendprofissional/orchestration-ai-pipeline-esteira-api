@@ -70,6 +70,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
             string? desvincular = cancelar is not null ? cancelar
                 : outros.Count == 0 ? "cancelamento.fluxo-invalido"
                 : RegrasDoCancelamento.AlgumDependeDoCancelado(fluxo.ProjetoId, outros.Select(f => f.ProjetoId), contexto.Dependencias) ? "cancelamento.dependente"
+                : RegrasDoCancelamento.AlgumJaPublicado(outros) ? "cancelamento.fluxo-ja-publicado"
                 : null;
 
             // Cancelar a Entrega inteira: todo Fluxo vivo precisa passar PodeCancelar.

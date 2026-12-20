@@ -27,5 +27,10 @@ namespace Esteira.Domain.Entregas
 
             return false;
         }
+
+        // Desvincular só vale se nenhum Fluxo que fica já foi publicado (prd concluída): a Liberação e o rollback dele apontariam para a Entrega
+        // cancelada, e só o Fluxo mudaria de Entrega. (A LiberacaoDaFatia só nasce com a prd concluída, então esta checagem a cobre.)
+        public static bool AlgumJaPublicado(IEnumerable<FluxoEntity> fluxosQueFicam)
+            => fluxosQueFicam.Any(f => f.Etapa(EtapaDoFluxo.Prd).Estado == EstadoEtapa.Concluido);
     }
 }

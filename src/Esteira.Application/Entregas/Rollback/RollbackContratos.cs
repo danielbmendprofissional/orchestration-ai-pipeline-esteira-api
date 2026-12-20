@@ -57,6 +57,8 @@ namespace Esteira.Application.Entregas.Rollback
             "rollback.entrega-sem-fluxo-publicado", "A Entrega não tem Fluxo publicado em produção para voltar.", TipoErro.Conflict);
         public static readonly Erro ReexecucaoInvalida = new(
             "rollback.reexecucao-invalida", "Só um rollback que falhou pode ser reexecutado.", TipoErro.Conflict);
+        public static readonly Erro ProducaoOcupada = new(
+            "rollback.producao-ocupada", "A produção do Projeto está ocupada por outro Fluxo (ocupação, prd executando ou confirmada): espere ele terminar.", TipoErro.Conflict);
         public static readonly Erro Conflito = new(
             "rollback.conflito", "Outra decisão aconteceu agora sobre este Projeto ou Fluxo; recarregue e tente de novo.", TipoErro.Conflict);
     }

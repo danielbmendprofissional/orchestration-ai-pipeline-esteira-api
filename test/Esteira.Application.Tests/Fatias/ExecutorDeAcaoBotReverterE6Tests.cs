@@ -110,7 +110,8 @@ namespace Esteira.Application.Tests.Fatias
             var progresso = new RegistrarProgressoDaAcao(_acoes, _acesso, _uow, _auditoria, _painel, relogio, Substitute.For<Esteira.Application.Eventos.IPublicadorDeEventos>());
             var contexto = new ContextoGitLabDaAcao(_aplicacoes, _projetos, new FakeLogger<ContextoGitLabDaAcao>());
             var conclusao = new ConclusaoDaAcaoBot(_acoes, _aplicacoes, _projetos, _gitlab, progresso, _publicador,
-                new FakeLogger<ConclusaoDaAcaoBot>(), _entregas, _uow, relogio);
+                new FakeLogger<ConclusaoDaAcaoBot>(), _entregas, _uow, relogio,
+                new RollbackDeProducao(_rollbacks, Substitute.For<ILiberacaoRepositorio>(), _projetos, _acoes, _uow, _auditoria, _publicador, relogio));
             return new ExecutorDeAcaoBot(_acoes, _pessoas, _gitlab, progresso, contexto, conclusao, _uow, relogio,
                 new FakeLogger<ExecutorDeAcaoBot>(), _entregas, _rollbacks);
         }
@@ -205,6 +206,33 @@ namespace Esteira.Application.Tests.Fatias
             r.Situacao.Should().Be(SituacaoDaExecucao.Falhou);
             r.CodigoErro.Should().Be("acao-bot.sem-sha-alvo");
             await NenhumaPipelineCriada();
+        }
+
+        [Theory, DisplayName("13: a Ação reverter que falha sem criar pipeline leva o RollbackDoProjeto a falhou na mesma falha (o Reexecutar passa a valer)")]
+        [InlineData("gitlab.nao-encontrado", TipoErro.NotFound)]
+        [InlineData("gitlab.proibido", TipoErro.Forbidden)]
+        public async Task ErroDefinitivoSemPipelineFalhaORollback(string codigo, TipoErro tipo)
+        {
+            _gitlab.CriarPipelinePorTriggerAsync(Grupo, ProjetoGitLabId, Arg.Any<string>(), Arg.Any<string>(),
+                    Arg.Any<IReadOnlyDictionary<string, string>>(), Arg.Any<CancellationToken>())
+                .Returns(Result<long>.Falha(new Erro(codigo, "x", tipo)));
+
+            var r = await Executor().ExecutarAsync(_acao.PublicId, Ct);
+
+            r.Situacao.Should().Be(SituacaoDaExecucao.Falhou);
+            _acao.Estado.Should().Be(EstadoAcaoBot.Falhou);
+            _rollback.Estado.Should().Be(EstadoDoRollback.Falhou);
+        }
+
+        [Fact, DisplayName("13: sem SHA alvo a Ação reverter falha e o rollback também vai a falhou")]
+        public async Task SemShaAlvoFalhaORollback()
+        {
+            var sem = Definir(AcaoBotEntity.CriarDeFluxo(AppId, ProjetoId, FluxoId, TipoAcaoBot.Reverter, AmbienteDeploy.Producao, 2, PessoaId, Agora, Motivo).Value, 3);
+            _acoes.ObterPorPublicIdAsync(sem.PublicId, Arg.Any<CancellationToken>()).Returns(sem);
+
+            await Executor().ExecutarAsync(sem.PublicId, Ct);
+
+            _rollback.Estado.Should().Be(EstadoDoRollback.Falhou);
         }
 
         [Fact, DisplayName("11: GitLab fora é transitório: a Ação segue executando para o retry e o token é apagado")]

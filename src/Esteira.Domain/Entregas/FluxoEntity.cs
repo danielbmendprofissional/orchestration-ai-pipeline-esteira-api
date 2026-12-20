@@ -127,7 +127,7 @@ namespace Esteira.Domain.Entregas
             return Etapa(EtapaDoFluxo.Qa).Estado is not (EstadoEtapa.Concluido or EstadoEtapa.Pulada);
         }
 
-        // E4 (ADR-0021): quando a ocupação do Ambiente é liberada. falhou e bloqueada mantêm. `reservouProducao`: o Fluxo acabou de
+        // E4 (ADR-0021): quando a ocupação do Ambiente é liberada. O Fluxo Revertido (E6) é terminal e também libera. falhou e bloqueada mantêm. `reservouProducao`: o Fluxo acabou de
         // reservar a produção (o hml sai junto). qa não tem ocupação.
         public bool DeveLiberarOcupacao(AmbienteDeploy ambiente, bool reservouProducao)
         {
@@ -135,9 +135,9 @@ namespace Esteira.Domain.Entregas
 
             return ambiente switch
             {
-                AmbienteDeploy.Hml => Superado || Cancelado || reservouProducao
+                AmbienteDeploy.Hml => Superado || Cancelado || Revertido || reservouProducao
                     || Etapa(EtapaDoFluxo.Hml).Estado is EstadoEtapa.Reprovada or EstadoEtapa.Pulada,
-                AmbienteDeploy.Producao => Superado || Cancelado || Etapa(EtapaDoFluxo.Prd).Estado == EstadoEtapa.Concluido,
+                AmbienteDeploy.Producao => Superado || Cancelado || Revertido || Etapa(EtapaDoFluxo.Prd).Estado == EstadoEtapa.Concluido,
                 _ => false
             };
         }

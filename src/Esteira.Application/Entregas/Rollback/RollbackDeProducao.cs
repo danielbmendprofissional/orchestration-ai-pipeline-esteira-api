@@ -16,7 +16,8 @@ namespace Esteira.Application.Entregas.Rollback
     // transação de quem chamou: RollbackDoProjeto, RevertidoEm, flags e Liberações do Fluxo, Ação `reverter` (outbox) e auditoria. Recusa = nada gravado.
     public sealed class RollbackDeProducao(
         IRollbackRepositorio rollbacks, ILiberacaoRepositorio liberacoes, IProjetoRepositorio projetos, IAcaoBotRepositorio acoes,
-        IUnitOfWork uow, IAuditoria auditoria, IPublishEndpoint publicador, TimeProvider relogio) : IRollbackDeProducao
+        IUnitOfWork uow, IAuditoria auditoria, IPublishEndpoint publicador, TimeProvider relogio,
+        IOcupacaoAmbienteRepositorio? ocupacoes = null) : IRollbackDeProducao
     {
         // O que se decidiu para um Fluxo antes de gravar qualquer coisa.
         private sealed record Plano(FluxoEntity Fluxo, AlvoDoRollback Alvo, bool ContractIgnorado, RollbackDoProjetoEntity Rollback);
@@ -217,6 +218,13 @@ namespace Esteira.Application.Entregas.Rollback
                 return Result<Plano>.Falha(RollbackErros.ProjetoEmRollback);
 
             var doProjeto = await rollbacks.ListarFluxosDoProjetoAsync(fluxo.ProjetoId, ct);
+
+            // A produção do Projeto precisa estar livre de OUTRO Fluxo: ocupação dela, ou prd executando/confirmada (o bot ainda vai publicar). Reverter
+            // com outro publicando faria o rollback e o deploy disputarem o mesmo cluster.
+            var ocupacao = ocupacoes is null ? null : await ocupacoes.ObterAsync(fluxo.ProjetoId, AmbienteDeploy.Producao, ct);
+            if ((ocupacao is not null && ocupacao.FluxoId != fluxo.Id)
+                || doProjeto.Any(f => f.Id != fluxo.Id && f.Vivo && (f.Etapa(EtapaDoFluxo.Prd) is { Estado: EstadoEtapa.Executando } or { Estado: EstadoEtapa.AguardandoAprovacao, ConfirmadaEm: not null })))
+                return Result<Plano>.Falha(RollbackErros.ProducaoOcupada);
             var recente = RegrasDoRollback.PodeReverterNoProjeto(fluxo, doProjeto);
             if (!recente.IsSuccess)
                 return Result<Plano>.Falha([.. recente.Errors]);

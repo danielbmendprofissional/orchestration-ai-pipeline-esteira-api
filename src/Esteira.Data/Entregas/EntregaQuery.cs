@@ -59,24 +59,35 @@ namespace Esteira.Data.Entregas
         }
 
         // Para cada Fluxo da Entrega: o publicado vivo e não revertido mais recente depois dele (recusa "só o mais recente"), o alvo (o publicado
-        // vivo, não revertido e com SHA logo antes) e os publicados entre o alvo e ele (`contract`). Os da Entrega já vêm carregados; só os outros são lidos.
+        // vivo, não revertido e com SHA logo antes) e os publicados entre o alvo e ele (`contract`). "Depois"/"antes" é a ordem de publicação (fim da prd;
+        // empate pelo Id), como em RegrasDoRollback. Os da Entrega já vêm carregados; só os outros são lidos.
         private async Task<IReadOnlyList<FluxoEntity>> LerFluxosDosProjetosAsync(EntregaEntity entrega, List<long> projetoIds, CancellationToken ct)
         {
-            var publicados = await contexto.Set<FluxoEntity>()
+            var publicados = (await contexto.Set<FluxoEntity>()
                 .Where(f => projetoIds.Contains(f.ProjetoId) && f.Etapas.Any(e => e.Etapa == EtapaDoFluxo.Prd && e.Estado == EstadoEtapa.Concluido))
-                .Select(f => new { f.Id, f.ProjetoId, Operavel = f.SuperadoEm == null && f.CanceladoEm == null && f.RevertidoEm == null, TemSha = f.Sha != null })
-                .ToListAsync(ct);
+                .Select(f => new
+                {
+                    f.Id,
+                    f.ProjetoId,
+                    Operavel = f.SuperadoEm == null && f.CanceladoEm == null && f.RevertidoEm == null,
+                    TemSha = f.Sha != null,
+                    PublicadoEm = f.Etapas.Where(e => e.Etapa == EtapaDoFluxo.Prd).Select(e => e.UltimoEventoEm).FirstOrDefault()
+                })
+                .ToListAsync(ct))
+                .Select(p => (p.Id, p.ProjetoId, p.Operavel, p.TemSha, Chave: (p.PublicadoEm, p.Id)))
+                .ToList();
 
             var necessarios = new HashSet<long>();
             foreach (var f in entrega.Fluxos)
             {
-                var doProjeto = publicados.Where(p => p.ProjetoId == f.ProjetoId).ToList();
-                var posterior = doProjeto.Where(p => p.Operavel && p.Id > f.Id).OrderByDescending(p => p.Id).FirstOrDefault();
-                if (posterior is not null)
+                var chave = RegrasDoRollback.ChaveDePublicacao(f);
+                var doProjeto = publicados.Where(p => p.ProjetoId == f.ProjetoId && p.Id != f.Id).ToList();
+                var posterior = doProjeto.Where(p => p.Operavel && p.Chave.CompareTo(chave) > 0).OrderByDescending(p => p.Chave).FirstOrDefault();
+                if (posterior.Id != 0)
                     necessarios.Add(posterior.Id);
-                var alvo = doProjeto.Where(p => p.Operavel && p.TemSha && p.Id < f.Id).OrderByDescending(p => p.Id).FirstOrDefault();
-                if (alvo is not null)
-                    foreach (var p in doProjeto.Where(p => p.Id >= alvo.Id && p.Id <= f.Id))
+                var alvo = doProjeto.Where(p => p.Operavel && p.TemSha && p.Chave.CompareTo(chave) < 0).OrderByDescending(p => p.Chave).FirstOrDefault();
+                if (alvo.Id != 0)
+                    foreach (var p in doProjeto.Where(p => p.Chave.CompareTo(alvo.Chave) >= 0 && p.Chave.CompareTo(chave) <= 0))
                         necessarios.Add(p.Id);
             }
 
