@@ -48,7 +48,7 @@ namespace Esteira.Integration.Tests.Entregas
             (await leitura.Set<EntregaEntity>().AsNoTracking().SingleAsync(e => e.Id == nomeada.Id, Ct)).Nome.Should().Be("Sprint 42");
         }
 
-        [Fact, DisplayName("entregaId: só Fatia em Entrega Aberta e Fluxo não Superado; encerrada e superada voltam a Prontas")]
+        [Fact, DisplayName("entregaId: Fatia em Fluxo não Superado (Entrega aberta ou encerrada por conclusão); só a superada volta a Pronta")]
         public async Task EntregaIdDoPainel()
         {
             var c = await CenarioDeEntrega.CriarAsync(infra, 1, "A1", "A2");
@@ -66,7 +66,33 @@ namespace Esteira.Integration.Tests.Entregas
             await using var leitura = ContextoDoCadastro.NovoLeitura(infra);
             var mapa = await new EntregasDasFatiasQuery(leitura).ListarAsync(c.Aplicacao.PublicId, Ct);
 
-            mapa.Should().BeEquivalentTo(new Dictionary<string, Guid> { ["A1"] = c.Entrega.PublicId, ["A2"] = c.Entrega.PublicId });
+            mapa.Should().BeEquivalentTo(new Dictionary<string, Guid>
+            {
+                ["A1"] = c.Entrega.PublicId, ["A2"] = c.Entrega.PublicId, ["E1"] = encerrada.PublicId,
+            });
+        }
+
+        [Fact, DisplayName("Entrega concluída (encerrada pela Liberação, Fluxo não superado) segue com a Fatia em Entrega; superada libera")]
+        public async Task EncerradaPorConclusaoNaoLibera()
+        {
+            var c = await CenarioDeEntrega.CriarAsync(infra, 1, "C0");
+            var concluida = await Abrir(c, "Concluida", "C1");
+            var superada = await Abrir(c, "Superada", "C2");
+
+            await using (var ctx = ContextoDoCadastro.Novo(infra))
+            {
+                await ctx.Database.ExecuteSqlRawAsync("update esteira.\"Entrega\" set \"Situacao\"='encerrada' where \"Id\"={0}", [concluida.Id], Ct);
+                var s = await new EntregaRepositorio(ctx).ObterPorPublicIdAsync(superada.PublicId, Ct);
+                s!.Fluxos[0].Superar(long.MaxValue, CenarioDeEntrega.T0).IsSuccess.Should().BeTrue();
+                s.EncerrarSeSuperada().Should().BeTrue();
+                await ctx.SaveChangesAsync(Ct);
+            }
+
+            await using var leitura = ContextoDoCadastro.NovoLeitura(infra);
+            var mapa = await new EntregasDasFatiasQuery(leitura).ListarAsync(c.Aplicacao.PublicId, Ct);
+
+            mapa.Should().ContainKey("C1").WhoseValue.Should().Be(concluida.PublicId);
+            mapa.Should().NotContainKey("C2");
         }
 
         [Fact, DisplayName("Outra Aplicação não vê as Entregas desta")]

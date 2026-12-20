@@ -26,7 +26,7 @@ namespace Esteira.Application.Fatias
                     fatias.Add(new FatiaLida(linha.Codigo, linha.Titulo, linha.Status, linha.StatusReconhecido, linha.Repositorios,
                         null, false, linha.CaminhoSpec, null,
                         new ResultadoDeEstado(linha.Feito ? EstadoDaFatia.ProntaParaEntrega : EstadoDaFatia.Planejada, null, false, true), true,
-                        null, true, linha.DependeDe, linha.LimpezaDe));
+                        null, true, linha.DependeDe, linha.LimpezaDe, linha.CaminhoSpec is null));
                 }
             }
             return fatias;
@@ -62,7 +62,7 @@ namespace Esteira.Application.Fatias
                 spec?.Risco, spec is not null, linha.CaminhoSpec, mae?.Iid, estado,
                 estado.FormatoAnterior || spec?.FormatoAnterior == true,
                 MontarDetalhe(linha, mae, bloco, issues, mrs),
-                spec?.Flag ?? true, linha.DependeDe, linha.LimpezaDe);
+                spec?.Flag ?? true, linha.DependeDe, linha.LimpezaDe, linha.CaminhoSpec is null || spec is not null);
         }
 
         // Só leitura do que já veio: filhas pelo título <código>.<N> — …, tasks do bloco, MRs casadas pelo título da Fatia.

@@ -44,5 +44,27 @@ namespace Esteira.Application.Tests.Fatias
             fatias.Single(f => f.Codigo == "V7-L").LimpezaDe.Should().Be("V7");
             fatias.Single(f => f.Codigo == "V7").LimpezaDe.Should().BeNull();
         }
+
+        [Fact]
+        public void Spec_com_caminho_mas_nao_lida_deixa_o_flag_desconhecido()
+        {
+            var fatias = Montar(new() { ["specs/feature/v/v7.md"] = "# V7 — Sete\n\nrisco: baixo\nbase: x\nflag: não\n" });
+
+            fatias.Single(f => f.Codigo == "V6").FlagConhecido.Should().BeFalse();
+            fatias.Single(f => f.Codigo == "V7").FlagConhecido.Should().BeTrue();
+        }
+
+        [Fact]
+        public void Linha_sem_caminho_de_spec_formato_anterior_tem_flag_conhecido()
+        {
+            var fatias = MontadorDeFatias.Montar(
+                "## Mapa de fatias\n\n| Status | Fatia | Título | Repositório |\n|---|---|---|---|\n| — | W1 | Sem link | api |\n",
+                [], new Dictionary<RepositorioFatia, IReadOnlyList<MergeRequestGitLabDto>>(), new Dictionary<string, string>(), new Dictionary<long, string>());
+
+            var w1 = fatias.Single(f => f.Codigo == "W1");
+            w1.CaminhoSpec.Should().BeNull();
+            w1.FlagConhecido.Should().BeTrue();
+            w1.Flag.Should().BeTrue();
+        }
     }
 }

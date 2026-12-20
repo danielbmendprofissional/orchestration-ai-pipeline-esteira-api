@@ -6,8 +6,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Esteira.Data.Fatias
 {
-    // E1a: Fatia numa Entrega aberta (Situacao Aberta) e num Fluxo não Superado. Fatia repetida em dois Fluxos da mesma Entrega
-    // (api + frontend) devolve a mesma Entrega. Entrega encerrada ou Fluxo superado liberam a Fatia (volta a Pronta).
+    // E1a: Fatia num Fluxo não Superado, em Entrega aberta ou encerrada por conclusão (a Fatia foi entregue: não volta a Pronta).
+    // Só a superação (Fluxo com SuperadoEm) libera a Fatia. Fatia repetida em dois Fluxos da mesma Entrega devolve a mesma Entrega.
     public sealed class EntregasDasFatiasQuery(EsteiraReadContext contexto) : IEntregasDasFatiasQuery
     {
         public async Task<IReadOnlyDictionary<string, Guid>> ListarAsync(Guid aplicacaoPublicId, CancellationToken cancellationToken = default)
@@ -17,7 +17,7 @@ namespace Esteira.Data.Fatias
                 join f in contexto.Set<FluxoEntity>() on ff.FluxoId equals f.Id
                 join e in contexto.Set<EntregaEntity>() on f.EntregaId equals e.Id
                 join a in contexto.Set<AplicacaoEntity>() on e.AplicacaoId equals a.Id
-                where a.PublicId == aplicacaoPublicId && e.Situacao == SituacaoEntrega.Aberta && f.SuperadoEm == null
+                where a.PublicId == aplicacaoPublicId && f.SuperadoEm == null
                 orderby e.Id
                 select new { ff.CodigoFatia, EntregaId = e.PublicId })
                 .ToListAsync(cancellationToken);

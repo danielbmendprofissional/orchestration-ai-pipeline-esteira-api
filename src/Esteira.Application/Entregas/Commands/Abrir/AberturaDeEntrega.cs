@@ -43,6 +43,10 @@ namespace Esteira.Application.Entregas.Commands.Abrir
         public static Erro FatiaEmEntrega(string codigo) => new(
             "entrega.fatia-em-entrega", $"A Fatia {codigo} já está numa Entrega aberta.", TipoErro.Conflict);
 
+        // ADR-0025: sem ler a spec não dá para saber se a Fatia tem flag; falha fechada em vez de assumir "com flag".
+        public static Erro FlagDesconhecido(string codigo) => new(
+            "entrega.flag-desconhecido", $"Não foi possível ler a spec da Fatia {codigo}, então não se sabe se ela tem flag; tente de novo quando a spec estiver legível.", TipoErro.Failure);
+
         private static Result<Guid> Falha(string codigo, string mensagem) => Result<Guid>.Falha(new Erro(codigo, mensagem, TipoErro.Failure));
 
         public async Task<Result<Guid>> AbrirAsync(
@@ -107,6 +111,10 @@ namespace Esteira.Application.Entregas.Commands.Abrir
             if (ocupada is not null)
                 return Result<Guid>.Falha(FatiaEmEntrega(ocupada));
 
+            var flagDesconhecido = codigos.FirstOrDefault(c => !porCodigo[c].FlagConhecido);
+            if (flagDesconhecido is not null)
+                return Result<Guid>.Falha(FlagDesconhecido(porCodigo[flagDesconhecido].Codigo));
+
             var traducao = ProjetosPorRepositorio.De(projetos);
             var projetosDe = codigos.ToDictionary(c => c, c => traducao.Tocados(porCodigo[c].Repositorios).ToHashSet());
             foreach (var codigo in codigos)
@@ -136,6 +144,13 @@ namespace Esteira.Application.Entregas.Commands.Abrir
                 return Falha(
                     "entrega.projeto-com-limpeza-pendente",
                     $"A limpeza {limpeza.Codigo} da Fatia {limpeza.Fatia} (sem flag) ainda não foi feita num Projeto da seleção; conclua-a antes de abrir uma Entrega nova.");
+
+            var desconhecida = lido.Fatias.FirstOrDefault(f =>
+                f.Estado.Estado == EstadoDaFatia.ProntaParaEntrega && !f.FlagConhecido && f.LimpezaDe is null
+                && !codigos.Contains(f.Codigo.ToUpperInvariant()) && !jaEmEntrega.ContainsKey(f.Codigo.ToUpperInvariant())
+                && traducao.Tocados(f.Repositorios).Any(tocados.Contains));
+            if (desconhecida is not null)
+                return Result<Guid>.Falha(FlagDesconhecido(desconhecida.Codigo));
 
             var obrigatoria = lido.Fatias.FirstOrDefault(f =>
                 f.Estado.Estado == EstadoDaFatia.ProntaParaEntrega && !f.Flag && f.LimpezaDe is null

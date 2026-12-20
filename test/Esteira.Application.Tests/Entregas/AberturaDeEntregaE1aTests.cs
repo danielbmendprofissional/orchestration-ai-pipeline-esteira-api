@@ -392,5 +392,55 @@ namespace Esteira.Application.Tests.Entregas
 
             r.IsSuccess.Should().BeTrue(because: string.Join(",", r.Errors.Select(e => e.Code)));
         }
+
+        [Fact]
+        public async Task Fatia_selecionada_com_flag_desconhecido_e_recusada()
+        {
+            Fatias(FatiaDesconhecida("A1", EstadoDaFatia.ProntaParaEntrega));
+
+            var e = await Recusa(await Abrir("N", Fluxo(ApiId, "minor", "A1")));
+
+            e.Code.Should().Be("entrega.flag-desconhecido");
+            e.Message.Should().Contain("A1");
+        }
+
+        [Fact]
+        public async Task Pronta_de_Projeto_tocado_com_flag_desconhecido_fora_da_selecao_recusa()
+        {
+            Fatias(Fatia("A1", EstadoDaFatia.ProntaParaEntrega), FatiaDesconhecida("A2", EstadoDaFatia.ProntaParaEntrega));
+
+            var e = await Recusa(await Abrir("N", Fluxo(ApiId, "minor", "A1")));
+
+            e.Code.Should().Be("entrega.flag-desconhecido");
+            e.Message.Should().Contain("A2");
+        }
+
+        [Fact]
+        public async Task Flag_desconhecido_em_Fatia_ja_em_Entrega_ou_de_Projeto_nao_tocado_nao_recusa()
+        {
+            Fatias(
+                Fatia("A1", EstadoDaFatia.ProntaParaEntrega),
+                FatiaDesconhecida("A2", EstadoDaFatia.ProntaParaEntrega),
+                FatiaDesconhecida("A3", EstadoDaFatia.ProntaParaEntrega, [RepositorioFatia.Frontend]));
+            _entregas.ListarAsync(_app.Id, Arg.Any<CancellationToken>()).Returns(new Dictionary<string, Guid> { ["A2"] = Guid.NewGuid() });
+
+            var r = await Abrir("N", Fluxo(ApiId, "minor", "A1"));
+
+            r.IsSuccess.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task Fatia_legada_sem_caminho_de_spec_segue_com_flag_conhecido_e_passa()
+        {
+            Fatias(Fatia("A1", EstadoDaFatia.ProntaParaEntrega) with { CaminhoSpec = null, SpecDisponivel = false });
+
+            var r = await Abrir("N", Fluxo(ApiId, "minor", "A1"));
+
+            r.IsSuccess.Should().BeTrue();
+            Enviado()!.Fluxos[0].Fatias.Single().ComFlag.Should().BeTrue();
+        }
+
+        private static FatiaLida FatiaDesconhecida(string codigo, EstadoDaFatia estado, RepositorioFatia[]? repos = null)
+            => Fatia(codigo, estado, repos) with { FlagConhecido = false };
     }
 }
