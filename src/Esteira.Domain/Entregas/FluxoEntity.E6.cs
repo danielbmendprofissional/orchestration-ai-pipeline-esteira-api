@@ -45,7 +45,7 @@ namespace Esteira.Domain.Entregas
             if (prd.Estado == EstadoEtapa.Concluido)
                 return Result.Falha(new Erro("cancelamento.fluxo-invalido", "A prd já foi concluída: o caminho é o Rollback.", TipoErro.Conflict));
             // Executando, ou confirmada e esperando o bot (a versão pode já estar reservada).
-            if (prd.Estado == EstadoEtapa.Executando || (prd.Estado == EstadoEtapa.AguardandoAprovacao && prd.ConfirmadaEm is not null) || Versao is not null)
+            if (prd.Estado == EstadoEtapa.Executando || (prd.Estado == EstadoEtapa.AguardandoAprovacao && prd.ConfirmadaEm is not null) || (Versao is not null && prd.Estado != EstadoEtapa.Falhou))
                 return Result.Falha(new Erro("cancelamento.fluxo-invalido", "A prd está em execução: espere terminar ou falhar.", TipoErro.Conflict));
 
             return Result.Sucesso();

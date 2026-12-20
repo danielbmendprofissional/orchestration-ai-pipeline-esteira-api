@@ -81,6 +81,20 @@ namespace Esteira.Domain.Tests.Entregas
             fluxo.Cancelado.Should().BeFalse();
         }
 
+        [Fact, DisplayName("Fluxo com a prd falhou (versão já reservada) continua cancelável")]
+        public void PrdFalhouComVersaoCancela()
+        {
+            var fluxo = Fluxo();
+            fluxo.AtribuirVersao(VersaoPublicada.Criar("1.4.0").Value);
+            PrdExecutando(fluxo);
+            fluxo.Etapa(EtapaDoFluxo.Prd).AplicarStatusDaPipeline("failed", T0.AddMinutes(2));
+
+            var r = fluxo.Cancelar(DestinoDoCodigo.Absorver, Motivo, "s", "n", T0.AddMinutes(5));
+
+            r.IsSuccess.Should().BeTrue();
+            fluxo.Cancelado.Should().BeTrue();
+        }
+
         [Fact, DisplayName("Fluxo Superado não é cancelável")]
         public void SuperadoNaoCancela()
         {
