@@ -37,7 +37,10 @@ namespace Esteira.Application.Fatias.Consultas
             EstadoDaFatia.ComSpec => "com-spec",
             EstadoDaFatia.EmExecucao => "em-execucao",
             EstadoDaFatia.EmRevisao => "em-revisao",
-            _ => "pronta-para-entrega",
+            EstadoDaFatia.ProntaParaEntrega => "pronta-para-entrega",
+            EstadoDaFatia.AguardandoLiberacao => "aguardando-liberacao",
+            EstadoDaFatia.Liberada => "liberada",
+            _ => "excluida",
         };
 
         public static string Texto(RepositorioFatia repositorio) => repositorio == RepositorioFatia.Api ? "api" : "frontend";
@@ -48,7 +51,7 @@ namespace Esteira.Application.Fatias.Consultas
     }
 
     public sealed class ListarFatiasHandler(
-        IPainelAplicacaoQuery aplicacoes, IPainelDeFatias painel, IUsuarioAtual usuario, RevisaoDoPainel? revisao = null,
+        IPainelAplicacaoQuery aplicacoes, IPainelDeFatias painel, IUsuarioAtual usuario, RevisaoDoPainel? revisao = null, SobreposicaoDaLiberacao? liberacoes = null,
         IEntregasDasFatiasQuery? entregas = null, Esteira.Application.Entregas.IOpcoesDaEntrega? opcoes = null)
         : IRequestHandler<ListarFatiasQuery, Result<PainelListaDto>>
     {
@@ -59,7 +62,8 @@ namespace Esteira.Application.Fatias.Consultas
             var erros = new List<Erro>();
 
             var aba = string.IsNullOrWhiteSpace(request.Aba) ? "andamento" : request.Aba.Trim().ToLowerInvariant();
-            if (aba is not ("andamento" or "prontas" or "todas"))
+            var e7b = liberacoes?.Ligada ?? false;
+            if (aba is not ("andamento" or "prontas" or "todas") && !(e7b && aba is "aguardando" or "liberadas"))
                 erros.Add(PainelErros.AbaInvalida);
 
             RepositorioFatia? projeto = null;
@@ -86,6 +90,9 @@ namespace Esteira.Application.Fatias.Consultas
             var escolhidas = Escolher(visiveis, request.Aplicacoes).OrderBy(a => a.Nome, StringComparer.OrdinalIgnoreCase).ThenBy(a => a.Id).ToList();
 
             var contextoRevisao = revisao is null ? ContextoDeRevisao.Desligado : await revisao.CarregarAsync(escolhidas, cancellationToken);
+
+            // E7b: uma consulta para todas as Aplicações da resposta; o instantâneo do GitLab (Redis) não recebe o estado do banco.
+            var contextoLiberacao = liberacoes is null ? LiberacoesDoPainel.Desligado : await liberacoes.CarregarAsync(escolhidas, cancellationToken);
 
             var resultados = escolhidas.Count == 0
                 ? []
@@ -115,11 +122,12 @@ namespace Esteira.Application.Fatias.Consultas
                 foreach (var f in resultado.Fatias)
                 {
                     var atual = ordem++;
+                    var (estado, liberacao, permissoes) = contextoLiberacao.Sobrepor(app, f);
                     emEntrega.TryGetValue(f.Codigo.ToUpperInvariant(), out var entregaId);
-                    if (!DaAba(aba, f.Estado.Estado) || (aba == "prontas" && entregaId != Guid.Empty) || !CasaFatia(f, request.Fatia) || (projeto is { } p && !f.Repositorios.Contains(p)))
+                    if (!DaAba(aba, estado) || (aba == "prontas" && entregaId != Guid.Empty) || !CasaFatia(f, request.Fatia) || (projeto is { } p && !f.Repositorios.Contains(p)))
                         continue;
 
-                    linhas.Add((Linha(app, f, contextoRevisao.Montar(app, f), entregaId == Guid.Empty ? null : entregaId), app.Nome, atual, f.Estado.Estado));
+                    linhas.Add((Linha(app, f, contextoRevisao.Montar(app, f), estado, liberacao, permissoes, entregaId == Guid.Empty ? null : entregaId), app.Nome, atual, estado));
                 }
             }
 
@@ -149,6 +157,8 @@ namespace Esteira.Application.Fatias.Consultas
         private static bool DaAba(string aba, EstadoDaFatia estado) => aba switch
         {
             "prontas" => estado == EstadoDaFatia.ProntaParaEntrega,
+            "aguardando" => estado == EstadoDaFatia.AguardandoLiberacao,
+            "liberadas" => estado == EstadoDaFatia.Liberada,
             "todas" => true,
             _ => estado is EstadoDaFatia.ComSpec or EstadoDaFatia.EmExecucao or EstadoDaFatia.EmRevisao,
         };
@@ -158,11 +168,12 @@ namespace Esteira.Application.Fatias.Consultas
                || f.Codigo.Contains(busca.Trim(), StringComparison.OrdinalIgnoreCase)
                || f.Titulo.Contains(busca.Trim(), StringComparison.OrdinalIgnoreCase);
 
-        private static FatiaDoPainelDto Linha(AplicacaoNoPainel app, FatiaLida f, RevisaoDaFatia? rev, Guid? entregaId) => new(
-            app.Id, app.Nome, app.Sigla, f.Codigo, PainelErros.Cortar(f.Titulo), PainelErros.Texto(f.Estado.Estado),
+        private static FatiaDoPainelDto Linha(
+            AplicacaoNoPainel app, FatiaLida f, RevisaoDaFatia? rev, EstadoDaFatia estado, LiberacaoDaFatiaDto? liberacao, PermissoesDaLiberacaoDto? permissoes, Guid? entregaId) => new(
+            app.Id, app.Nome, app.Sigla, f.Codigo, PainelErros.Cortar(f.Titulo), PainelErros.Texto(estado),
             f.Estado.Progresso, f.Estado.EmCorrecao, f.FormatoAnterior, f.Risco, PainelErros.Cortar(f.Status), f.StatusReconhecido,
             f.Repositorios.Select(PainelErros.Texto).ToList(), f.SpecDisponivel, rev?.Acoes, rev?.Review, rev?.Decisao,
-            f.Flag, (f.DependeDe ?? []).Select(d => PainelErros.Cortar(d, 20)).ToList(), entregaId);
+            f.Flag, (f.DependeDe ?? []).Select(d => PainelErros.Cortar(d, 20)).ToList(), entregaId, liberacao, permissoes);
 
         private static List<FatiaDoPainelDto> Ordenar(
             List<(FatiaDoPainelDto Item, string Nome, int Ordem, EstadoDaFatia Estado)> linhas, string? campo, bool desc)

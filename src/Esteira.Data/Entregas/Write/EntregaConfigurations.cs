@@ -227,6 +227,11 @@ namespace Esteira.Data.Entregas.Write
             b.Property(x => x.DecididaPorNome).HasMaxLength(200);
             b.Property(x => x.MotivoAutoaprovacao).HasMaxLength(2000);
             b.Property(x => x.Autoaprovacao).HasDefaultValue(false);
+            b.Property(x => x.CriadaEm).HasDefaultValueSql("now()");
+            b.Property(x => x.LiberadaDepois).HasDefaultValue(false);
+            b.Property(x => x.ExcluidaPorSub).HasMaxLength(200);
+            b.Property(x => x.ExcluidaPorNome).HasMaxLength(200);
+            b.Property(x => x.MotivoExclusao).HasMaxLength(2000);
             b.Property<uint>("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
             b.HasIndex(x => new { x.AplicacaoId, x.CodigoFatia }).IsUnique();
             b.HasIndex(x => x.EntregaId);

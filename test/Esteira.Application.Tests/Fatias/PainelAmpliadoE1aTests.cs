@@ -65,7 +65,7 @@ namespace Esteira.Application.Tests.Fatias
         }
 
         private Task<Result<PainelListaDto>> Listar(string aba, bool e1a = true) =>
-            new ListarFatiasHandler(_apps, _painel, _usuario, null, _entregas, new Opcoes(e1a))
+            new ListarFatiasHandler(_apps, _painel, _usuario, null, null, _entregas, new Opcoes(e1a))
                 .Handle(new ListarFatiasQuery(new PaginacaoDto { TamanhoPagina = 100 }, aba, null, null, null), Ct);
 
         [Fact]

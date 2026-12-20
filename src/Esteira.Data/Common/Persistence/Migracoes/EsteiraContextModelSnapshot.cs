@@ -1139,17 +1139,42 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
 
+                    b.Property<DateTime>("CriadaEm")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasDefaultValueSql("now()");
+
                     b.Property<long>("EntregaId")
                         .HasColumnType("bigint");
+
+                    b.Property<DateTime?>("ExcluidaEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ExcluidaPorNome")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("ExcluidaPorSub")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<string>("Estado")
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<bool>("LiberadaDepois")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<DateTime?>("LiberadaEm")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<string>("MotivoAutoaprovacao")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("MotivoExclusao")
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
 
