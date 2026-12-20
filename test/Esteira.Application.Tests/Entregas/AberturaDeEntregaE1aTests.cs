@@ -249,31 +249,6 @@ namespace Esteira.Application.Tests.Entregas
             r.IsSuccess.Should().BeTrue();
         }
 
-        [Fact]
-        public async Task Fatia_feita_selecionada_e_recusada_como_nao_pronta()
-        {
-            Fatias(
-                Fatia("A1", EstadoDaFatia.ProntaParaEntrega),
-                Fatia("M1", EstadoDaFatia.ProntaParaEntrega, status: "feito"));
-
-            var e = await Recusa(await Abrir("N", Fluxo(ApiId, "minor", "A1", "M1")));
-
-            e.Code.Should().Be("entrega.fatia-nao-pronta");
-            e.Message.Should().Contain("M1");
-        }
-
-        [Fact]
-        public async Task Fatia_feita_sem_flag_no_mesmo_Projeto_nao_e_obrigatoria()
-        {
-            Fatias(
-                Fatia("A1", EstadoDaFatia.ProntaParaEntrega),
-                Fatia("M1", EstadoDaFatia.ProntaParaEntrega, flag: false, status: "feito"));
-
-            var r = await Abrir("N", Fluxo(ApiId, "minor", "A1"));
-
-            r.IsSuccess.Should().BeTrue();
-        }
-
         // E1a.4, critério 10.
         [Theory]
         [InlineData(EstadoDaFatia.EmRevisao)]

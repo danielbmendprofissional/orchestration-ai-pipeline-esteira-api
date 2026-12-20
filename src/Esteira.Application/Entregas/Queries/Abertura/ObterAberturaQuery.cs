@@ -80,7 +80,7 @@ namespace Esteira.Application.Entregas.Queries.Abertura
             var porRepositorio = traducao.Mapa;
             IReadOnlyList<Guid> Tocados(IEnumerable<RepositorioFatia> repos) => traducao.Tocados(repos);
 
-            var prontas = resultado.Fatias.Where(f => f.Estado.Estado == EstadoDaFatia.ProntaParaEntrega && !AvisosDeAbertura.Feita(f)).ToList();
+            var prontas = resultado.Fatias.Where(f => f.Estado.Estado == EstadoDaFatia.ProntaParaEntrega).ToList();
             var fatias = prontas.Select(f =>
             {
                 var tem = EntregaDe(emEntrega, f.Codigo, out var entregaId);

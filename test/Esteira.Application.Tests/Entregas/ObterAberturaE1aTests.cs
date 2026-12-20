@@ -143,20 +143,6 @@ namespace Esteira.Application.Tests.Entregas
             junto.Single(v => v.Fatia == "A2").Arrasta.Select(x => x.Codigo).Should().Equal("A1");
         }
 
-        [Fact]
-        public async Task Fatia_feita_nao_e_selecionavel_nem_entra_em_VaoJunto()
-        {
-            Fatias(
-                Fatia("A1", EstadoDaFatia.ProntaParaEntrega),
-                Fatia("M1", EstadoDaFatia.ProntaParaEntrega, flag: false, status: "feito"));
-
-            var r = (await Obter()).Value;
-
-            r.Fatias.Select(f => f.Codigo).Should().Equal("A1");
-            r.Avisos.VaoJunto.Should().ContainSingle(v => v.Fatia == "A1").Which.Arrasta.Should().BeEmpty();
-            r.Avisos.VaoJunto.Should().NotContain(v => v.Fatia == "M1");
-        }
-
         // E1a.4, critério 10: dependência Pronta (ou em Entrega) sem estar `feito` no mapa = ainda não publicada, só aviso.
         [Fact]
         public async Task Dependencia_nao_publicada_vira_aviso_e_a_publicada_ou_ausente_nao()
