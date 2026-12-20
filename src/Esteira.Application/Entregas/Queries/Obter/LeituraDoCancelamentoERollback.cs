@@ -82,7 +82,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
                 : ProjetoEmRollback(rollbacks, fluxo.ProjetoId) ? JaEmRollback
                 : MotivoDeNaoReverter(fluxo, acesso, contexto);
 
-            var publicados = entrega.Fluxos.Where(f => RegrasDoRollback.PodeReverter(f).IsSuccess).ToList();
+            var publicados = entrega.Fluxos.Where(f => RegrasDoRollback.EhPublicadoParaVoltar(f) && contexto.Projetos.GetValueOrDefault(f.ProjetoId)?.DaPropriaEsteira != true).ToList();
             string? voltar = !acesso.Pode(OperacaoAplicacao.ReverterProducao) ? Papel
                 : publicados.Any(f => ProjetoEmRollback(rollbacks, f.ProjetoId)) ? JaEmRollback
                 : publicados.Count < 2 ? RollbackErros.EntregaSemFluxoPublicado.Code : null;

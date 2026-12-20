@@ -32,7 +32,7 @@ namespace Esteira.Application.Entregas.Rollback
             ContextoDoRollback contexto, EntregaEntity entrega, string? motivo, bool ignorarContract, string? motivoContract, CancellationToken cancellationToken = default)
         {
             var publicados = entrega.Fluxos
-                .Where(f => f.Vivo && !f.Revertido && f.Etapa(EtapaDoFluxo.Prd).Estado == EstadoEtapa.Concluido).ToList();
+                .Where(RegrasDoRollback.EhPublicadoParaVoltar).ToList();
             if (publicados.Count == 0)
                 return Result.Falha(RollbackErros.EntregaSemFluxoPublicado);
 

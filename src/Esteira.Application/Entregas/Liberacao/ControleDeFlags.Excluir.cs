@@ -29,7 +29,7 @@ namespace Esteira.Application.Entregas.Liberacao
                 return pode;
 
             // Um comando de flag ainda aplicando na Fatia (Desligar recém-pedido): espera terminar.
-            foreach (var projeto in entrega.Fluxos.Where(f => !f.Superado).Select(f => f.ProjetoId).Distinct())
+            foreach (var projeto in entrega.Fluxos.Where(f => f.Vivo).Select(f => f.ProjetoId).Distinct())
                 if (await liberacoes.ObterFlagAsync(projeto, codigo, cancellationToken) is { } linha)
                 {
                     var livre = linha.PodeComandar();

@@ -79,7 +79,7 @@ namespace Esteira.Application.Entregas.Liberacao
             try
             {
                 var entrega = liberacao is null ? null : await liberacoes.ObterEntregaAsync(liberacao.EntregaId, ct);
-                var fluxo = entrega?.Fluxos.FirstOrDefault(f => !f.Superado);
+                var fluxo = entrega?.Fluxos.FirstOrDefault(f => f.Vivo);
                 if (entrega is null || fluxo is null)
                     return;
                 await eventos.PublicarAsync(new EntregaAtualizada(aplicacaoPublica, entrega.PublicId, fluxo.PublicId, "prd", EnumKebab.Texto(fluxo.Etapa(EtapaDoFluxo.Prd).Estado)), ct);

@@ -43,7 +43,7 @@ namespace Esteira.Application.Entregas.Liberacao
 
             var (arestas, nomes, daEsteira) = await ProjetosDaFatiaAsync(contexto.AplicacaoId, cancellationToken);
             var alvos = entrega.Fluxos
-                .Where(f => !f.Superado && !daEsteira.Contains(f.ProjetoId) && f.Fatias.Any(x => x.CodigoFatia == codigo && x.ComFlag))
+                .Where(f => f.Vivo && !daEsteira.Contains(f.ProjetoId) && f.Fatias.Any(x => x.CodigoFatia == codigo && x.ComFlag))
                 .Select(f => (Fluxo: f, Alvo: new AlvoDeFlag(codigo, f.ProjetoId)))
                 .ToList();
 

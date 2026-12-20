@@ -10,6 +10,10 @@ namespace Esteira.Domain.Entregas
         public const string CodigoSemVersaoAnterior = "rollback.sem-versao-anterior";
         public const string CodigoFluxoInvalido = "rollback.fluxo-invalido";
 
+        // "Publicado" para Voltar a Entrega: Fluxo vivo, não revertido e com a prd `concluida` (a que falhou fica de fora). Usado pela rota e pela leitura.
+        public static bool EhPublicadoParaVoltar(FluxoEntity fluxo)
+            => fluxo.Vivo && !fluxo.Revertido && fluxo.Etapa(EtapaDoFluxo.Prd).Estado == EstadoEtapa.Concluido;
+
         // Só um Fluxo em produção pode ser revertido: prd `concluida` (versão publicada com problema) ou `falhou` (deploy pela metade),
         // vivo e ainda não revertido.
         public static Result PodeReverter(FluxoEntity fluxo)
