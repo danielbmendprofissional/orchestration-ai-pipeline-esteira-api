@@ -43,8 +43,6 @@ namespace Esteira.Application.Entregas.Cancelamento
             "cancelamento.escopo-obrigatorio", "A Entrega tem outro Fluxo vivo: escolha cancelar a Entrega inteira ou desvincular o outro Fluxo.", TipoErro.Failure);
         public static readonly Erro Dependente = new(
             "cancelamento.dependente", "O Fluxo que ficaria depende do cancelado: cancele a Entrega inteira.", TipoErro.Conflict);
-        public static readonly Erro FluxoJaPublicado = new(
-            "cancelamento.fluxo-ja-publicado", "O Fluxo que ficaria já foi publicado em produção: cancele a Entrega inteira.", TipoErro.Conflict);
         public static readonly Erro DestinoInvalido = new(
             "cancelamento.destino-invalido", "O destino do código deve ser `reverter` ou `absorver`.", TipoErro.Validation);
         public static readonly Erro MotivoInvalido = new(
@@ -96,9 +94,6 @@ namespace Esteira.Application.Entregas.Cancelamento
                 .Select(d => (d.ProjetoId, d.DependeDeProjetoId)).ToList();
             if (RegrasDoCancelamento.AlgumDependeDoCancelado(fluxo.ProjetoId, outros.Select(f => f.ProjetoId), dependencias))
                 return Result.Falha(CancelamentoErros.Dependente);
-
-            if (RegrasDoCancelamento.AlgumJaPublicado(outros))
-                return Result.Falha(CancelamentoErros.FluxoJaPublicado);
 
             return await ExecutarAsync(contexto, entrega, [fluxo], outros, destino, texto.Value, autor, cancellationToken);
         }

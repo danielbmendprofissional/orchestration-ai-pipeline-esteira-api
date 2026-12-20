@@ -154,7 +154,7 @@ namespace Esteira.Application.Entregas.Rollback
             Esteira.Application.Entregas.Orquestracao.ContextoDaOrquestracao contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default)
         {
             var rollback = await rollbacks.ObterAbertoDoProjetoAsync(fluxo.ProjetoId, cancellationToken);
-            if (rollback is null || rollback.Estado != EstadoDoRollback.Concluido || fluxo.Id <= rollback.FluxoRevertidoId)
+            if (rollback is null || rollback.Estado != EstadoDoRollback.Concluido || fluxo.Id == rollback.FluxoRevertidoId)
                 return Result.Sucesso();
 
             var encerrado = rollback.Encerrar(fluxo.Id, relogio.GetUtcNow().UtcDateTime);
@@ -219,11 +219,9 @@ namespace Esteira.Application.Entregas.Rollback
 
             var doProjeto = await rollbacks.ListarFluxosDoProjetoAsync(fluxo.ProjetoId, ct);
 
-            // A produção do Projeto precisa estar livre de OUTRO Fluxo: ocupação dela, ou prd executando/confirmada (o bot ainda vai publicar). Reverter
-            // com outro publicando faria o rollback e o deploy disputarem o mesmo cluster.
-            var ocupacao = ocupacoes is null ? null : await ocupacoes.ObterAsync(fluxo.ProjetoId, AmbienteDeploy.Producao, ct);
-            if ((ocupacao is not null && ocupacao.FluxoId != fluxo.Id)
-                || doProjeto.Any(f => f.Id != fluxo.Id && f.Vivo && (f.Etapa(EtapaDoFluxo.Prd) is { Estado: EstadoEtapa.Executando } or { Estado: EstadoEtapa.AguardandoAprovacao, ConfirmadaEm: not null })))
+            // Outro Fluxo do Projeto publicando agora (prd executando ou confirmada): o rollback e o deploy disputariam o mesmo cluster. A ocupação
+            // da produção parada (aguardando confirmação, prd falhou/bloqueada) não conta.
+            if (RegrasDoRollback.OutroFluxoPublicando(fluxo, doProjeto))
                 return Result<Plano>.Falha(RollbackErros.ProducaoOcupada);
             var recente = RegrasDoRollback.PodeReverterNoProjeto(fluxo, doProjeto);
             if (!recente.IsSuccess)

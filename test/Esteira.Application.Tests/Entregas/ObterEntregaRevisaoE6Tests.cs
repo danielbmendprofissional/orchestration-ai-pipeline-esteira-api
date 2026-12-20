@@ -177,6 +177,36 @@ namespace Esteira.Application.Tests.Entregas
             p.MotivoDeNaoPoder.Should().ContainKey("reverter").WhoseValue.Should().Be("rollback.projeto-da-esteira");
         }
 
+        [Fact, DisplayName("6: outro Fluxo do Projeto com a prd executando: `podeReverter` false com rollback.producao-ocupada")]
+        public async Task OutroPublicandoBloqueiaReverter()
+        {
+            var anterior = Entrega(_api, 29, 'a').Fluxo;
+            var (entrega, atual) = Entrega(_api, 30, 'b');
+            var outro = Entrega(_api, 31, 'c', publicado: false).Fluxo;
+            outro.Etapa(EtapaDoFluxo.Prd).IniciarExecucao(9, T0.AddHours(1));
+
+            var p = (await Ler(entrega, [anterior, atual, outro])).Fluxos.Single().Permissoes;
+
+            p.PodeReverter.Should().BeFalse();
+            p.MotivoDeNaoPoder.Should().ContainKey("reverter").WhoseValue.Should().Be("rollback.producao-ocupada");
+        }
+
+        [Fact, DisplayName("6: outro Fluxo do Projeto aguardando aprovação não confirmada não bloqueia `podeReverter`")]
+        public async Task OutroAguardandoNaoBloqueiaReverter()
+        {
+            var anterior = Entrega(_api, 29, 'a').Fluxo;
+            var (entrega, atual) = Entrega(_api, 30, 'b');
+            var outro = Entrega(_api, 31, 'c', publicado: false).Fluxo;
+            outro.Etapa(EtapaDoFluxo.Qa).Pular("p", "m", T0);
+            outro.Etapa(EtapaDoFluxo.Hml).Pular("p", "m", T0);
+            outro.AplicarAprovacao(T0);
+            outro.Etapa(EtapaDoFluxo.Prd).Estado.Should().Be(EstadoEtapa.AguardandoAprovacao);
+
+            var p = (await Ler(entrega, [anterior, atual, outro])).Fluxos.Single().Permissoes;
+
+            p.PodeReverter.Should().BeTrue();
+        }
+
         [Fact, DisplayName("3 (review): Fluxo que não é o mais recente do Projeto não pode reverter (rollback.fluxo-invalido)")]
         public async Task NaoEOMaisRecente()
         {
@@ -218,7 +248,7 @@ namespace Esteira.Application.Tests.Entregas
             daWeb.PodeDesvincular.Should().BeTrue();
         }
 
-        [Fact, DisplayName("7: `podeDesvincular` é false quando o outro Fluxo vivo já foi publicado (cancelamento.fluxo-ja-publicado)")]
+        [Fact, DisplayName("7: `podeDesvincular` continua true quando o outro Fluxo vivo já foi publicado (só a dependência recusa)")]
         public async Task PodeDesvincularOutroJaPublicado()
         {
             var (entrega, api, web) = ApiEWeb();
@@ -228,8 +258,8 @@ namespace Esteira.Application.Tests.Entregas
             var dto = await Ler(entrega, dependencias: []);
 
             var daApi = dto.Fluxos.Single(f => f.Id == api.PublicId).Permissoes;
-            daApi.PodeDesvincular.Should().BeFalse();
-            daApi.MotivoDeNaoPoder.Should().ContainKey("desvincular").WhoseValue.Should().Be("cancelamento.fluxo-ja-publicado");
+            daApi.PodeDesvincular.Should().BeTrue();
+            daApi.MotivoDeNaoPoder.Should().NotContainKey("desvincular");
         }
 
         [Fact, DisplayName("7: `podeCancelarEntrega` só com todo Fluxo vivo cancelável e o papel; senão diz o motivo")]

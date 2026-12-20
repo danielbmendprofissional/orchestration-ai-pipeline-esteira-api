@@ -70,7 +70,6 @@ namespace Esteira.Application.Entregas.Queries.Obter
             string? desvincular = cancelar is not null ? cancelar
                 : outros.Count == 0 ? "cancelamento.fluxo-invalido"
                 : RegrasDoCancelamento.AlgumDependeDoCancelado(fluxo.ProjetoId, outros.Select(f => f.ProjetoId), contexto.Dependencias) ? "cancelamento.dependente"
-                : RegrasDoCancelamento.AlgumJaPublicado(outros) ? "cancelamento.fluxo-ja-publicado"
                 : null;
 
             // Cancelar a Entrega inteira: todo Fluxo vivo precisa passar PodeCancelar.
@@ -113,6 +112,8 @@ namespace Esteira.Application.Entregas.Queries.Obter
             if (contexto.Projetos.GetValueOrDefault(fluxo.ProjetoId)?.DaPropriaEsteira == true)
                 return RollbackErros.ProjetoDaEsteira.Code;
             var doProjeto = contexto.FluxosDosProjetos.Where(f => f.ProjetoId == fluxo.ProjetoId).ToList();
+            if (RegrasDoRollback.OutroFluxoPublicando(fluxo, doProjeto))
+                return RollbackErros.ProducaoOcupada.Code;
             var recente = RegrasDoRollback.PodeReverterNoProjeto(fluxo, doProjeto);
             if (!recente.IsSuccess)
                 return recente.Errors[0].Code;

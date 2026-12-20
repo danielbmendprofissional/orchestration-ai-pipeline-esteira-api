@@ -19,6 +19,12 @@ namespace Esteira.Domain.Entregas
 
         public static bool PodeVoltarEntrega(int publicadosForaDaEsteira) => publicadosForaDaEsteira >= MinimoDePublicadosParaVoltar;
 
+        // Outro Fluxo vivo do Projeto está de fato publicando: prd `executando`, ou `aguardando-aprovacao` já confirmada (o bot ainda vai disparar).
+        // Ocupação da produção parada (aguardando confirmação, prd falhou/bloqueada) não conta: não pode trancar a saída de emergência.
+        public static bool OutroFluxoPublicando(FluxoEntity fluxo, IEnumerable<FluxoEntity> fluxosDoProjeto)
+            => fluxosDoProjeto.Any(f => f.ProjetoId == fluxo.ProjetoId && f.Id != fluxo.Id && f.Vivo
+                && f.Etapa(EtapaDoFluxo.Prd) is { Estado: EstadoEtapa.Executando } or { Estado: EstadoEtapa.AguardandoAprovacao, ConfirmadaEm: not null });
+
         // Ordem de publicação: quando a prd terminou (último evento aplicado a ela) e, no empate, o Id. É ela, não o Id do Fluxo, que diz qual é o
         // "mais recente" e qual é o "anterior" do Projeto (um Fluxo mais antigo pode publicar depois, ex.: Reexecutar ou fila).
         public static (DateTime PublicadoEm, long Id) ChaveDePublicacao(FluxoEntity fluxo)

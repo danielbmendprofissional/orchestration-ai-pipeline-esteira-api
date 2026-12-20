@@ -281,16 +281,15 @@ namespace Esteira.Application.Tests.Entregas
                 Arg.Is<DadosDoRegistro>(d => d.AplicacaoId == AppId && d.Origem == OrigemAuditoria.Pipeline));
         }
 
-        [Fact, DisplayName("15: Fluxo anterior ao revertido (Id menor) não encerra a trava")]
-        public async Task FluxoAnteriorNaoEncerra()
+        [Fact, DisplayName("15: qualquer outro Fluxo do Projeto (inclusive de Id menor) que conclui a prd depois do rollback encerra a trava")]
+        public async Task FluxoDeIdMenorEncerra()
         {
             ApiConcluido();
 
             var r = await Servico().AoConcluirCorrecaoAsync(Contexto, Correcao(20, _api, _aplicacao, _pessoa), Ct);
 
             r.IsSuccess.Should().BeTrue();
-            _rollbackApi.Aberto.Should().BeTrue();
-            _auditoria.DidNotReceiveWithAnyArgs().Registrar(default!, default, default, default, default, default!);
+            (_rollbackApi.Aberto, _rollbackApi.EncerradoPorFluxoId).Should().Be((false, (long?)20));
         }
 
         [Theory, DisplayName("15: rollback ainda não concluido (executando ou falhou) não é encerrado por um Fluxo posterior")]
