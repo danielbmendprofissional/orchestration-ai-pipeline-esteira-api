@@ -22,6 +22,20 @@ namespace Esteira.Domain.Entregas
             return Result.Sucesso();
         }
 
+        // Só o Fluxo MAIS RECENTE do Projeto em produção (prd `concluida`, vivo, não revertido) pode ser revertido: com um posterior publicado,
+        // o alvo e o banco já andaram. `fluxosDoProjeto` pode trazer qualquer Fluxo; o filtro é daqui.
+        public static Result PodeReverterNoProjeto(FluxoEntity fluxo, IEnumerable<FluxoEntity> fluxosDoProjeto)
+        {
+            var pode = PodeReverter(fluxo);
+            if (!pode.IsSuccess)
+                return pode;
+
+            return fluxosDoProjeto.Any(f => f.ProjetoId == fluxo.ProjetoId && f.Id > fluxo.Id && f.Vivo && !f.Revertido
+                    && f.Etapa(EtapaDoFluxo.Prd).Estado == EstadoEtapa.Concluido)
+                ? Result.Falha(new Erro(CodigoFluxoInvalido, "Só o Fluxo mais recente do Projeto em produção pode ser revertido.", TipoErro.Conflict))
+                : Result.Sucesso();
+        }
+
         // O alvo é o SHA do Fluxo mais recente do mesmo Projeto com a prd `concluida` e não revertido, anterior ao revertido (menor Id).
         // `fluxosDoProjeto` pode trazer qualquer Fluxo; o filtro é daqui. Sem alvo, 409 `rollback.sem-versao-anterior`.
         public static Result<AlvoDoRollback> EscolherAlvo(FluxoEntity revertido, IEnumerable<FluxoEntity> fluxosDoProjeto)

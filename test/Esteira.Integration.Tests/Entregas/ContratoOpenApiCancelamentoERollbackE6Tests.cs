@@ -30,11 +30,12 @@ namespace Esteira.Integration.Tests.Entregas
         {
             var doc = await DocAsync();
 
-            Props(doc, "FluxoDaEntregaDto").Should().Contain(["cancelamento", "rollback"]);
+            Props(doc, "FluxoDaEntregaDto").Should().Contain(["cancelamento", "rollback", "alvoDoRollback"]);
+            Props(doc, "AlvoDoRollbackDto").Should().BeEquivalentTo(["sha", "versao"]);
             Props(doc, "CancelamentoDoFluxoDto").Should().BeEquivalentTo(["destino", "motivo", "por", "em"]);
             Props(doc, "RollbackDoFluxoDto").Should().BeEquivalentTo(["estado", "shaAlvo", "motivo", "por", "contractIgnorado"]);
             Props(doc, "FatiaDaEntregaDto").Should().Contain("comContract");
-            Props(doc, "PermissoesDoFluxoDto").Should().Contain(["podeCancelar", "podeReverter", "podeVoltarEntrega", "motivoDeNaoPoder"]);
+            Props(doc, "PermissoesDoFluxoDto").Should().Contain(["podeCancelar", "podeReverter", "podeVoltarEntrega", "motivoDeNaoPoder", "podeDesvincular", "podeCancelarEntrega"]);
         }
 
         [Theory, DisplayName("Rotas de Cancelar e Rollback: 202 e os erros de negócio como RespostaDeErro")]

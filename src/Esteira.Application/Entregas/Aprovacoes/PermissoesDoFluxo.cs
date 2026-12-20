@@ -17,7 +17,10 @@ namespace Esteira.Application.Entregas.Aprovacoes
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? PodeCancelar = null,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? PodeReverter = null,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? PodeVoltarEntrega = null,
-        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, string>? MotivoDeNaoPoder = null);
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, string>? MotivoDeNaoPoder = null,
+        // E6 review: `PodeDesvincular` (cancelar só este Fluxo e desvincular o outro) e `PodeCancelarEntrega` (cancelar a Entrega inteira); chaves `desvincular`/`cancelarEntrega` em MotivoDeNaoPoder.
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? PodeDesvincular = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? PodeCancelarEntrega = null);
 
     // Permissões do Fluxo na leitura da Entrega (spec 05). Mesmas regras das rotas de DecidirEtapaHandler: o papel vem de
     // AcessoAplicacao.Pode(operação), o estado é o que a transição do domínio exige e "quem abriu" só barra aprovar/confirmar

@@ -221,6 +221,20 @@ namespace Esteira.Application.Tests.Entregas
             await _liberacoes.DidNotReceiveWithAnyArgs().AdicionarFlagAsync(default!, default);
         }
 
+        [Fact, DisplayName("7 (review): Fluxo publicado que não é o mais recente do Projeto, 409 rollback.fluxo-invalido e nada é gravado")]
+        public async Task NaoEOMaisRecente()
+        {
+            Publicado(_api, 10, 'a');
+            var (_, api, _) = Atual();
+            Publicado(_api, 40, 'e');
+
+            var r = await Servico().PedirAsync(Publicador, api, Motivo, false, null, Ct);
+
+            (r.Errors[0].Code, r.Errors[0].Type).Should().Be(("rollback.fluxo-invalido", TipoErro.Conflict));
+            api.Revertido.Should().BeFalse();
+            NadaGravado();
+        }
+
         [Fact, DisplayName("6: sem Fluxo anterior publicado, 409 rollback.sem-versao-anterior e nada é gravado")]
         public async Task SemAlvo()
         {

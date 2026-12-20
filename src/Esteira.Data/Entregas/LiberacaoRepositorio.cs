@@ -66,7 +66,7 @@ namespace Esteira.Data.Entregas
         public async Task<FluxoVigenteDeProducao?> ObterFluxoVigenteEmProducaoAsync(long projetoId, CancellationToken cancellationToken = default)
             => await (from f in contexto.Set<FluxoEntity>().AsNoTracking()
                       join e in contexto.Set<EntregaEntity>().AsNoTracking() on f.EntregaId equals e.Id
-                      where f.ProjetoId == projetoId && f.SuperadoEm == null && f.Sha != null
+                      where f.ProjetoId == projetoId && f.SuperadoEm == null && f.RevertidoEm == null && f.CanceladoEm == null && f.Sha != null
                             && contexto.Set<EtapaFluxoEntity>().Any(x => x.FluxoId == f.Id && x.Etapa == EtapaDoFluxo.Prd && x.Estado == EstadoEtapa.Concluido)
                       orderby f.Id descending
                       select new FluxoVigenteDeProducao(e.AplicacaoId, f.Id, e.AbertaPorPessoaId)).FirstOrDefaultAsync(cancellationToken);

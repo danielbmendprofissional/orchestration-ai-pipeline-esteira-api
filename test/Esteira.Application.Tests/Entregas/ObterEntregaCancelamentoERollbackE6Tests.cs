@@ -74,10 +74,26 @@ namespace Esteira.Application.Tests.Entregas
             _fluxo.Etapa(EtapaDoFluxo.Prd).AplicarStatusDaPipeline("success", T0.AddMinutes(3));
         }
 
-        private async Task<EntregaDto> Ler(bool e6, params RollbackDoProjetoEntity[] rollbacks)
+
+        // E6 review: o Fluxo anterior já publicado do Projeto (o alvo do rollback; sem ele o botão some com rollback.sem-versao-anterior).
+        private FluxoEntity Anterior()
+        {
+            var aplicacao = Id(AplicacaoEntity.Criar("App", "APP", 1, "g").Value, AppId);
+            var projeto = Id(ProjetoEntity.Criar(AppId, 101, "g/api", "api", Stack.Dotnet), ProjetoId);
+            var entrega = Id(EntregaEntity.Abrir(aplicacao, Id(PessoaEntity.Criar("sub-o", "O", "o@x.com", T0), 5),
+                [new FluxoDaEntrega(projeto, true, TipoMudanca.Minor, [new FatiaDaEntrega("A1", false)])], T0.AddDays(-1)).Value, 19);
+            var anterior = Id(entrega.Fluxos[0], 29);
+            anterior.RegistrarSha(new string('b', 40));
+            anterior.Etapa(EtapaDoFluxo.Prd).IniciarExecucao(1, T0);
+            anterior.Etapa(EtapaDoFluxo.Prd).AplicarStatusDaPipeline("success", T0.AddMinutes(1));
+            return anterior;
+        }
+        private async Task<EntregaDto> Ler(bool e6, params RollbackDoProjetoEntity[] rollbacks) => await Ler(e6, null, rollbacks);
+
+        private async Task<EntregaDto> Ler(bool e6, IReadOnlyList<FluxoEntity>? doProjeto, params RollbackDoProjetoEntity[] rollbacks)
         {
             _query.ObterAsync(_entrega.PublicId, Arg.Any<CancellationToken>()).Returns(new EntregaParaLeitura(
-                _entrega, Guid.NewGuid(), "App", "Quem Abriu", [new ProjetoDoFluxo(ProjetoId, Guid.NewGuid(), "api", "g/api")], Rollbacks: rollbacks));
+                _entrega, Guid.NewGuid(), "App", "Quem Abriu", [new ProjetoDoFluxo(ProjetoId, Guid.NewGuid(), "api", "g/api")], Rollbacks: rollbacks, FluxosDosProjetos: doProjeto));
             var opcoes = new OpcoesFalsas(e6);
             var handler = new ObterEntregaHandler(_query, _autorizacao, _gitlab, _pessoas, _usuario, opcoes, opcoes);
 
@@ -148,7 +164,9 @@ namespace Esteira.Application.Tests.Entregas
         {
             ConcluirProducao();
 
-            var publicador = (await Ler(true)).Fluxos.Single().Permissoes;
+            // A Fatia B2 do fixture tem `contract`: só o MOR (Publicador) ainda vê o botão (E6 review, item 6).
+            Acesso(true, PapelAplicacao.Publicador);
+            var publicador = (await Ler(true, [Anterior(), _fluxo])).Fluxos.Single().Permissoes;
             Acesso(false, PapelAplicacao.Membro, PapelAplicacao.AprovadorTecnico);
             var semAcao = (await Ler(true)).Fluxos.Single().Permissoes;
 

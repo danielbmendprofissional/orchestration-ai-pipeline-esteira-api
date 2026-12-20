@@ -33,7 +33,11 @@ namespace Esteira.Application.Entregas.Queries.Obter
     public sealed record EntregaParaLeitura(
         EntregaEntity Entrega, Guid AplicacaoPublicId, string AplicacaoNome, string AbertaPorNome, IReadOnlyList<ProjetoDoFluxo> Projetos,
         OrquestracaoDaLeitura? Orquestracao = null, LiberacaoDaLeitura? Liberacao = null,
-        IReadOnlyList<Esteira.Domain.Entregas.RollbackDoProjetoEntity>? Rollbacks = null);
+        IReadOnlyList<Esteira.Domain.Entregas.RollbackDoProjetoEntity>? Rollbacks = null,
+        // E6 review: todos os Fluxos (com Etapas e Fatias) dos Projetos da Entrega e as dependências da Aplicação (ProjetoId depende de DependeDeProjetoId);
+        // base de `alvoDoRollback`, `podeReverter` e `podeDesvincular`. Ausentes: só os Fluxos da própria Entrega e nenhuma dependência.
+        IReadOnlyList<Esteira.Domain.Entregas.FluxoEntity>? FluxosDosProjetos = null,
+        IReadOnlyList<(long ProjetoId, long DependeDeProjetoId)>? Dependencias = null);
 
     // E7.6: o que a Liberação tem sobre a Entrega. Fatias = as LiberacaoDaFatia da Entrega; Flags = as linhas de flag de produção dos Projetos dos
     // Fluxos; Divergentes = (Projeto, Fatia) com DivergenciaDeFlag aberta.
@@ -101,7 +105,11 @@ namespace Esteira.Application.Entregas.Queries.Obter
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<FlagDeProducaoDto>? FlagsDeProducao = null,
         // E6.5: só com Features:E6 e só no Fluxo cancelado / com rollback.
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CancelamentoDoFluxoDto? Cancelamento = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RollbackDoFluxoDto? Rollback = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RollbackDoFluxoDto? Rollback = null,
+        // E6 review: o que o rollback deste Fluxo publicado devolveria (SHA e versão do Fluxo anterior); nulo (omitido) sem alvo ou sem Features:E6.
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AlvoDoRollbackDto? AlvoDoRollback = null);
+
+    public sealed record AlvoDoRollbackDto(string Sha, string? Versao);
 
     // E6.5: Destino em kebab-case (reverter, absorver); `Por` é o nome de quem cancelou.
     public sealed record CancelamentoDoFluxoDto(string Destino, string Motivo, string Por, DateTime Em);
@@ -141,6 +149,8 @@ namespace Esteira.Application.Entregas.Queries.Obter
             // E6 só vale com a E4; desligada, a leitura é a da E7 (sem cancelamento, rollback, contract nem em-rollback).
             var e6 = (orquestracao?.E4Ligada ?? false) && (orquestracao?.E6Ligada ?? false);
             var rollbacks = e6 ? leitura.Rollbacks ?? [] : [];
+            var contextoE6 = new LeituraDoCancelamentoERollback.Contexto(
+                rollbacks, leitura.FluxosDosProjetos ?? entrega.Fluxos, leitura.Dependencias ?? [], projetos);
             var emRollback = LeituraDoCancelamentoERollback.FluxosEmRollback(entrega, rollbacks);
             var dadosE7 = e7 ? leitura.Liberacao ?? new LiberacaoDaLeitura([], [], []) : null;
             var estado = dadosE7 is null
@@ -188,7 +198,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
                         PermissoesDaLiberacao(
                             PermissoesDaVersao(PermissoesDoFluxo.Calcular(f, acesso, abriu, e3, e4, naFilaDoHml: naFila?.Ambiente == AmbienteDeploy.Hml), e4b, entrega, f, acesso, o, agora, prazo),
                             dadosE7, estado, f, acesso, abriu),
-                        e6, entrega, f, acesso, rollbacks),
+                        e6, entrega, f, acesso, contextoE6),
                     EnumKebab.Texto(estadoDoFluxo.Estado),
                     naFila?.Posicao,
                     OcupadoPor(o, naFila, f),
@@ -196,7 +206,8 @@ namespace Esteira.Application.Entregas.Queries.Obter
                     e4b ? VersaoDoFluxo(f, projeto, o) : null,
                     FlagsDeProducao(dadosE7, f),
                     e6 ? LeituraDoCancelamentoERollback.Cancelamento(f) : null,
-                    e6 ? LeituraDoCancelamentoERollback.Rollback(f, rollbacks) : null);
+                    e6 ? LeituraDoCancelamentoERollback.Rollback(f, rollbacks) : null,
+                    e6 ? LeituraDoCancelamentoERollback.Alvo(f, contextoE6) : null);
             }).ToList();
 
             return Result<EntregaDto>.Sucesso(new EntregaDto(
@@ -212,8 +223,8 @@ namespace Esteira.Application.Entregas.Queries.Obter
 
         // E6.5: as três permissões novas e os motivos saem das mesmas regras das rotas; sem Features:E6 ficam nulas (omitidas).
         private static PermissoesDoFluxoDto PermissoesDoCancelamentoERollback(
-            PermissoesDoFluxoDto basica, bool e6, EntregaEntity entrega, FluxoEntity fluxo, AcessoAplicacao acesso, IReadOnlyList<RollbackDoProjetoEntity> rollbacks)
-            => e6 ? LeituraDoCancelamentoERollback.Permissoes(basica, entrega, fluxo, acesso, rollbacks) : basica;
+            PermissoesDoFluxoDto basica, bool e6, EntregaEntity entrega, FluxoEntity fluxo, AcessoAplicacao acesso, LeituraDoCancelamentoERollback.Contexto contexto)
+            => e6 ? LeituraDoCancelamentoERollback.Permissoes(basica, entrega, fluxo, acesso, contexto) : basica;
 
         // E7.6: as três permissões novas saem dos predicados das rotas (RegrasDaLiberacao); sem Features:E7 ficam nulas (campo omitido).
         private static PermissoesDoFluxoDto PermissoesDaLiberacao(

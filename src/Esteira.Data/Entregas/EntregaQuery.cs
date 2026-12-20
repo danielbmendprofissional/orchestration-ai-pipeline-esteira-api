@@ -42,7 +42,23 @@ namespace Esteira.Data.Entregas
             // E6.5: os rollbacks (qualquer estado) dos Projetos dos Fluxos; a leitura decide o que é "em rollback" e o que só mostra.
             var rollbacks = await contexto.Set<RollbackDoProjetoEntity>().Where(r => ids.Contains(r.ProjetoId)).OrderBy(r => r.Id).ToListAsync(cancellationToken);
 
-            return new EntregaParaLeitura(entrega, aplicacao.PublicId, aplicacao.Nome, pessoa ?? string.Empty, projetos, orquestracao, liberacao, rollbacks);
+            // E6 review: os Fluxos dos Projetos que o alvo do rollback e o `contract` consultam (publicados, com a prd concluida) mais os da própria Entrega,
+            // e as dependências da Aplicação (`podeDesvincular`). Sem tracking, como o resto da leitura.
+            var fluxoIdsDaEntrega = entrega.Fluxos.Select(f => f.Id).ToList();
+            var fluxosDosProjetos = await contexto.Set<FluxoEntity>()
+                .Include(f => f.Fatias)
+                .Include(f => f.Etapas)
+                .AsSplitQuery()
+                .Where(f => ids.Contains(f.ProjetoId)
+                    && (fluxoIdsDaEntrega.Contains(f.Id) || f.Etapas.Any(e => e.Etapa == EtapaDoFluxo.Prd && e.Estado == EstadoEtapa.Concluido)))
+                .OrderBy(f => f.Id)
+                .ToListAsync(cancellationToken);
+            var dependencias = (await contexto.Set<DependenciaProjetoEntity>()
+                .Where(d => contexto.Set<ProjetoEntity>().Any(p => p.AplicacaoId == entrega.AplicacaoId && p.Id == d.ProjetoId))
+                .Select(d => new { d.ProjetoId, d.DependeDeProjetoId }).ToListAsync(cancellationToken))
+                .Select(d => (d.ProjetoId, d.DependeDeProjetoId)).ToList();
+
+            return new EntregaParaLeitura(entrega, aplicacao.PublicId, aplicacao.Nome, pessoa ?? string.Empty, projetos, orquestracao, liberacao, rollbacks, fluxosDosProjetos, dependencias);
         }
 
         // E7.6: a Liberação da Entrega, os flags de produção dos Projetos dos Fluxos e as divergências abertas deles.

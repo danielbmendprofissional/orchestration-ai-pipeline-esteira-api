@@ -217,6 +217,9 @@ namespace Esteira.Application.Entregas.Rollback
                 return Result<Plano>.Falha(RollbackErros.ProjetoEmRollback);
 
             var doProjeto = await rollbacks.ListarFluxosDoProjetoAsync(fluxo.ProjetoId, ct);
+            var recente = RegrasDoRollback.PodeReverterNoProjeto(fluxo, doProjeto);
+            if (!recente.IsSuccess)
+                return Result<Plano>.Falha([.. recente.Errors]);
             var alvo = RegrasDoRollback.EscolherAlvo(fluxo, doProjeto);
             if (!alvo.IsSuccess)
                 return Result<Plano>.Falha([.. alvo.Errors]);

@@ -225,7 +225,7 @@ namespace Esteira.Application.Fatias.Decisoes
             if (doQa && alvo.Fluxo.Etapa(EtapaDoFluxo.Qa).Estado == EstadoEtapa.Pulada)
                 return await conclusao.ConfirmarAsync(acao, ct);
 
-            if (alvo.Fluxo.Superado)
+            if (!alvo.Fluxo.Operavel)
                 return await conclusao.ConfirmarAsync(acao, ct);
 
             // E4.5: o `reexecutar` repete o que a Etapa pedia: qa dispara o fluxo; hml e prd promovem (prd depois do Atalho dispara o fluxo em production).
@@ -281,7 +281,7 @@ namespace Esteira.Application.Fatias.Decisoes
                 if (doQa && entregas is not null && await entregas.QaPuladoNoBancoAsync(alvo.Fluxo.Id, ct))
                     return await conclusao.ConfirmarAsync(acao, ct);
 
-                if (alvo.Fluxo.Superado || (entregas is not null && await entregas.FluxoSuperadoNoBancoAsync(alvo.Fluxo.Id, ct)))
+                if (!alvo.Fluxo.Operavel || (entregas is not null && await entregas.FluxoSuperadoNoBancoAsync(alvo.Fluxo.Id, ct)))
                     return await conclusao.ConfirmarAsync(acao, ct);
 
                 var pipeline = await gitlab.CriarPipelinePorTriggerAsync(
@@ -324,7 +324,7 @@ namespace Esteira.Application.Fatias.Decisoes
             if (alvo.Fluxo.Versao is not { } versao)
                 return await conclusao.FalharAsync(acao, CodigoFluxoSemVersao, ct);
 
-            if (alvo.Fluxo.Superado || alvo.Fluxo.RotuladoEm is not null)
+            if (!alvo.Fluxo.Vivo || alvo.Fluxo.RotuladoEm is not null)
                 return await conclusao.ConfirmarAsync(acao, ct);
 
             var tag = $"fluxo/{alvo.Fluxo.PublicId}";

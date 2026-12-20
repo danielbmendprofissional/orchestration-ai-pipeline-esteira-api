@@ -55,6 +55,7 @@ A fatia M0 (2026-10-22) removeu todo o modelo herdado do sistema legado e deixou
 - [ ] **Bot do GitLab** (um por grupo, token só em secret): comentar, fechar, reabrir e mergear a MR da Fatia, disparar os processos da pipeline (`fluxo`, `promocao`, `flag`, `rotulo`, `preview`), aplicar a versão `X.Y.Z`, play do job de produção. Webhook de pipeline para status ao vivo. A `main` só aceita merge do bot (ADR-0021, 0025). Fatias: P2, E4, E7.
 - [ ] **Cancelamento** com destino do código (reverter/absorver) e, numa Entrega, cancelar tudo ou desvincular. Fatia: E6.
 - [ ] **Rollback** de produção por SHA, só no Ambiente afetado e sem migrations, em ordem inversa à dependência; Projeto "em rollback" até a correção para frente; migração `contract` bloqueia ou avisa (ADR-0025). Fatia: E6.
+- [ ] **Saída do Projeto em rollback:** até a E3c (hotfix) nenhuma correção pode ser promovida/aberta em Projeto em rollback (spec E6, "Projeto em rollback"); a trava só termina com a correção concluindo a produção. Fatia: E3c.
 - [ ] **Exceção** de achado (motivo, pedinte, aprovador, validade) no lugar do `.security-ignore`.
 - [ ] **Papéis por Aplicação** (Membro, Aprovador técnico, Aprovador de negócio, Publicador) + **MOR** global (Keycloak). Substitui `AprovadorTecnicoEntity`/equipe e o "perfil de gestão".
 - [ ] **Notas de entrega** (oasdiff do OpenAPI, diff de rotas Angular, screenshots do agente de qa, issues; texto por agente).
