@@ -15,7 +15,12 @@ namespace Esteira.Application.Fatias
     public sealed record LinhaDoMapa(
         string Codigo, string Titulo, string Status, bool StatusReconhecido, bool Feito,
         string? CaminhoSpec, long? IssueMae, IReadOnlyList<RepositorioFatia> Repositorios,
-        string RepositorioTexto, bool FormatoAnterior);
+        string RepositorioTexto, bool FormatoAnterior,
+        IReadOnlyList<string>? DependeDeOpcional = null, string? LimpezaDe = null)
+    {
+        // Coluna "Depende de" (E1a): só os códigos de Fatia; vazia no formato anterior.
+        public IReadOnlyList<string> DependeDe => DependeDeOpcional ?? [];
+    }
 
     // Cabeçalho da spec. `Flag` ausente conta como sim (contrato); `FormatoAnterior` = falta `risco:`, `flag:` ou `base:`.
     public sealed record CabecalhoDaSpec(string? Titulo, string? Risco, bool Flag, string? Base, bool FormatoAnterior);
@@ -51,11 +56,13 @@ namespace Esteira.Application.Fatias
     // "em correção" (Em revisão); null quando não há o que dizer. `FormatoAnterior`: peça faltando (ex.: mãe em execução sem bloco).
     public sealed record ResultadoDeEstado(EstadoDaFatia Estado, string? Progresso, bool EmCorrecao, bool FormatoAnterior);
 
+    // E1a: `Flag` = `flag:` da spec (ausente = sim); `FlagConhecido` = false quando o mapa aponta uma spec que não pôde ser lida (Flag vale sim, mas não é confiável); `DependeDe` = coluna do mapa; `LimpezaDe` = Fatia que a linha `<código>-L` limpa.
     // Uma Fatia do Painel. `IssueMae` = `Iid` da mãe resolvida; `Risco` vem da spec (null se spec ilegível ou ausente).
     public sealed record FatiaLida(
         string Codigo, string Titulo, string Status, bool StatusReconhecido,
         IReadOnlyList<RepositorioFatia> Repositorios, string? Risco, bool SpecDisponivel, string? CaminhoSpec,
-        long? IssueMae, ResultadoDeEstado Estado, bool FormatoAnterior, DetalheDaFatia? Detalhe = null);
+        long? IssueMae, ResultadoDeEstado Estado, bool FormatoAnterior, DetalheDaFatia? Detalhe = null,
+        bool Flag = true, IReadOnlyList<string>? DependeDe = null, string? LimpezaDe = null, bool FlagConhecido = true);
 
     // Filha da mãe (`<código>.<N> — …`); `Repositorio` vem da label `backend`/`frontend` (null se não diz).
     public sealed record FilhaDaFatia(long Iid, int NumeroTask, string Titulo, string Estado, RepositorioFatia? Repositorio);

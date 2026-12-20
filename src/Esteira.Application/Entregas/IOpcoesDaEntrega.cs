@@ -4,6 +4,9 @@ namespace Esteira.Application.Entregas
     public interface IOpcoesDaEntrega
     {
         bool E1bLigada { get; }
+
+        // `Features:E1a` (só `true` liga; ausente = desligado): o Painel só consulta as Entregas abertas (entregaId, aba prontas) com ela ligada.
+        bool E1aLigada => false;
     }
 }
 

@@ -1,5 +1,6 @@
 namespace Esteira.Application.Fatias
 {
+    // E1a: `Flag` (`flag:` da spec), `DependeDe` (coluna do mapa; sempre lista) e `EntregaId` (Fatia em Entrega aberta; some da aba prontas).
     // Linha do Painel. `Estado`: planejada | com-spec | em-execucao | em-revisao | pronta-para-entrega.
     // `Repositorios`: api | frontend. Todo texto vem do GitLab como dado; nunca é HTML.
     public sealed record FatiaDoPainelDto(
@@ -7,6 +8,7 @@ namespace Esteira.Application.Fatias
         bool EmCorrecao, bool FormatoAnterior, string? Risco, string Status, bool StatusReconhecido,
         IReadOnlyList<string> Repositorios, bool SpecDisponivel,
         Decisoes.AcoesDaFatiaDto? Acoes = null, Decisoes.ReviewDaFatiaDto? Review = null, string? Decisao = null,
+        bool Flag = true, IReadOnlyList<string>? DependeDe = null, Guid? EntregaId = null,
         LiberacaoDaFatiaDto? Liberacao = null, PermissoesDaLiberacaoDto? Permissoes = null);
 
     // E7b: só nas linhas aguardando-liberacao/liberada/excluida (nulo nas demais, e com `Features:E7b` desligada).

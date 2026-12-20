@@ -98,7 +98,8 @@ namespace Esteira.Application.Entregas.Queries.Obter
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<FlagDeProducaoDto>? FlagsDeProducao = null);
 
     public sealed record EntregaDto(
-        Guid Id, IdNomeDto Aplicacao, NomeDto AbertaPor, DateTime AbertaEm, string Estado, string? VezDe, IReadOnlyList<FluxoDaEntregaDto> Fluxos);
+        Guid Id, IdNomeDto Aplicacao, NomeDto AbertaPor, DateTime AbertaEm, string Estado, string? VezDe, IReadOnlyList<FluxoDaEntregaDto> Fluxos,
+        string? Nome = null);
 
     public sealed record ObterEntregaQuery(Guid Id) : IRequest<Result<EntregaDto>>;
 
@@ -185,7 +186,8 @@ namespace Esteira.Application.Entregas.Queries.Obter
                 entrega.AbertaEm,
                 EnumKebab.Texto(estado.Estado),
                 estado.VezDe is null ? null : EnumKebab.Texto(estado.VezDe.Value),
-                fluxos));
+                fluxos,
+                entrega.Nome));
         }
 
         // E7.6: as três permissões novas saem dos predicados das rotas (RegrasDaLiberacao); sem Features:E7 ficam nulas (campo omitido).

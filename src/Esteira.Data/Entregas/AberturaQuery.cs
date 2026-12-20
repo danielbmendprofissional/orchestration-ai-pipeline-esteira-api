@@ -1,0 +1,42 @@
+using Esteira.Application.Entregas.Queries.Abertura;
+using Esteira.Application.Fatias;
+using Esteira.Data.Common.Persistence;
+using Esteira.Domain.Aplicacoes;
+using Esteira.Domain.Entregas;
+using Microsoft.EntityFrameworkCore;
+
+namespace Esteira.Data.Entregas
+{
+    // E1a.2: Projetos ativos da Aplicação com as dependências do cadastro (A1) e as versões já atribuídas aos Fluxos (a maior é a em produção).
+    // Stack Dotnet = api, Angular = frontend (a mesma tradução do Painel); `Outro` volta com Repositorio nulo.
+    public sealed class AberturaQuery(EsteiraReadContext contexto) : IAberturaQuery
+    {
+        public async Task<IReadOnlyList<ProjetoDaAbertura>> ListarProjetosAsync(Guid aplicacaoPublicId, CancellationToken cancellationToken = default)
+        {
+            var projetos = await (
+                from p in contexto.Set<ProjetoEntity>()
+                join a in contexto.Set<AplicacaoEntity>() on p.AplicacaoId equals a.Id
+                where a.PublicId == aplicacaoPublicId && p.Ativo
+                orderby p.Id
+                select new { p.Id, p.PublicId, p.Nome, p.Stack })
+                .ToListAsync(cancellationToken);
+
+            var ids = projetos.Select(p => p.Id).ToList();
+            var publicos = projetos.ToDictionary(p => p.Id, p => p.PublicId);
+
+            var dependencias = (await contexto.Set<DependenciaProjetoEntity>()
+                    .Where(d => ids.Contains(d.ProjetoId)).Select(d => new { d.ProjetoId, d.DependeDeProjetoId }).ToListAsync(cancellationToken))
+                .ToLookup(d => d.ProjetoId, d => d.DependeDeProjetoId);
+
+            var versoes = (await contexto.Set<FluxoEntity>()
+                    .Where(f => ids.Contains(f.ProjetoId) && f.Versao != null).Select(f => new { f.ProjetoId, Versao = f.Versao! }).ToListAsync(cancellationToken))
+                .ToLookup(f => f.ProjetoId, f => f.Versao);
+
+            return projetos.Select(p => new ProjetoDaAbertura(
+                p.PublicId, p.Nome,
+                p.Stack switch { Stack.Dotnet => RepositorioFatia.Api, Stack.Angular => RepositorioFatia.Frontend, _ => null },
+                dependencias[p.Id].Where(publicos.ContainsKey).Select(d => publicos[d]).ToList(),
+                versoes[p.Id].ToList())).ToList();
+        }
+    }
+}

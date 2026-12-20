@@ -16,6 +16,7 @@ namespace Esteira.Application.Fatias
         private static readonly Regex Mae = new(@"(?:·\s*)?#(\d+)\s*$", RegexOptions.None, PadroesDeFatia.Limite);
         private static readonly Regex Separador = new(@"^:?-+:?$", RegexOptions.None, PadroesDeFatia.Limite);
         private static readonly Regex Celulas = new(@"(?<!\\)\|", RegexOptions.None, PadroesDeFatia.Limite);
+        private static readonly Regex CodigoSolto = new($@"(?<![A-Za-z0-9]){PadroesDeFatia.Codigo}(?![A-Za-z0-9])", RegexOptions.None, PadroesDeFatia.Limite);
 
         // Uma linha por Fatia, na ordem do mapa. Linha desconhecida é ignorada; nunca lança.
         public static IReadOnlyList<LinhaDoMapa> Ler(string? texto)
@@ -68,7 +69,9 @@ namespace Esteira.Application.Fatias
             var repositorioTexto = celulas.Count > 3 ? celulas[3] : "";
 
             return new LinhaDoMapa(codigo, titulo, status, reconhecido, feito, caminho, mae,
-                LerRepositorios(repositorioTexto), repositorioTexto, FormatoAnterior: celulas.Count < 4);
+                LerRepositorios(repositorioTexto), repositorioTexto, FormatoAnterior: celulas.Count < 4,
+                DependeDeOpcional: celulas.Count > 5 ? LerDependencias(celulas[5]) : [],
+                LimpezaDe: codigo.EndsWith("-L", StringComparison.Ordinal) ? codigo[..^2] : null);
         }
 
         private static (string Titulo, string? Caminho, long? Mae) LerCelulaFatia(string celula)
@@ -100,6 +103,10 @@ namespace Esteira.Application.Fatias
             if (caminho.Length == 0 || caminho.Contains("://") || caminho.StartsWith('/') || caminho.Split('/').Contains("..")) return null;
             return caminho.StartsWith("specs/", StringComparison.Ordinal) ? caminho : "specs/" + caminho;
         }
+
+        // Coluna "Depende de" (E1a): só o que parece código de Fatia, na ordem, sem repetir; `—` e texto livre não contam.
+        private static IReadOnlyList<string> LerDependencias(string texto)
+            => CodigoSolto.Matches(texto).Select(m => m.Value).Distinct().ToList();
 
         private static IReadOnlyList<RepositorioFatia> LerRepositorios(string texto)
         {
