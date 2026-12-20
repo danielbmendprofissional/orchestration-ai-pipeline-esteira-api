@@ -137,7 +137,7 @@ namespace Esteira.Application.Entregas.Commands.Abrir
                 }
 
             var tocados = selecao.Select(f => f.ProjetoId).ToHashSet();
-            var limpeza = AvisosDeAbertura.Limpezas(lido.Fatias, traducao.Mapa)
+            var limpeza = AvisosDeAbertura.Limpezas(lido.Fatias, traducao.Mapa, codigos)
                 .Where(p => tocados.Contains(p.ProjetoId))
                 .SelectMany(p => p.Itens.Where(i => i.Bloqueia)).FirstOrDefault();
             if (limpeza is not null)

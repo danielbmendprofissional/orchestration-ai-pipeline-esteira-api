@@ -309,6 +309,48 @@ namespace Esteira.Application.Tests.Entregas
         }
 
         [Fact]
+        public async Task Selecionar_a_propria_limpeza_abre_sem_recusa_de_limpeza()
+        {
+            Fatias(
+                Fatia("B1", EstadoDaFatia.EmRevisao, flag: false),
+                Fatia("B1-L", EstadoDaFatia.ProntaParaEntrega, limpezaDe: "B1"));
+
+            var r = await Abrir("N", Fluxo(ApiId, "minor", "B1-L"));
+
+            r.IsSuccess.Should().BeTrue();
+        }
+
+        [Fact]
+        public async Task Limpeza_pendente_de_outra_Fatia_sem_flag_continua_bloqueando_ao_selecionar_outra_limpeza()
+        {
+            Fatias(
+                Fatia("B1-L", EstadoDaFatia.ProntaParaEntrega, limpezaDe: "B1"),
+                Fatia("B1", EstadoDaFatia.ProntaParaEntrega, flag: false, status: "feito"),
+                Fatia("C1", EstadoDaFatia.ProntaParaEntrega, flag: false),
+                Fatia("C1-L", EstadoDaFatia.Planejada, limpezaDe: "C1"));
+            _entregas.ListarAsync(_app.Id, Arg.Any<CancellationToken>()).Returns(new Dictionary<string, Guid> { ["C1"] = Guid.NewGuid() });
+
+            var e = await Recusa(await Abrir("N", Fluxo(ApiId, "minor", "B1-L")));
+
+            e.Code.Should().Be("entrega.projeto-com-limpeza-pendente");
+            e.Message.Should().Contain("C1-L");
+        }
+
+        [Fact]
+        public async Task Limpeza_pendente_de_Fatia_com_flag_desconhecido_bloqueia()
+        {
+            Fatias(
+                Fatia("A1", EstadoDaFatia.ProntaParaEntrega),
+                Fatia("B1", EstadoDaFatia.ProntaParaEntrega) with { FlagConhecido = false },
+                Fatia("B1-L", EstadoDaFatia.Planejada, limpezaDe: "B1"));
+            _entregas.ListarAsync(_app.Id, Arg.Any<CancellationToken>()).Returns(new Dictionary<string, Guid> { ["B1"] = Guid.NewGuid() });
+
+            var e = await Recusa(await Abrir("N", Fluxo(ApiId, "minor", "A1")));
+
+            e.Code.Should().Be("entrega.projeto-com-limpeza-pendente");
+        }
+
+        [Fact]
         public async Task Limpeza_de_Fatia_com_flag_feita_ou_de_outro_Projeto_nao_recusa()
         {
             Fatias(

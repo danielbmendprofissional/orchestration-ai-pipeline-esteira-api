@@ -140,14 +140,18 @@ namespace Esteira.Application.Entregas.Queries.Abertura
         public static bool Feita(FatiaLida f) => f.Status.Equals("feito", StringComparison.OrdinalIgnoreCase);
 
         // Linha `<código>-L` ainda não `feito`: bloqueia se a Fatia que ela limpa não tem flag; com flag é só dívida (ADR-0025).
-        public static List<LimpezasDoProjetoDto> Limpezas(IReadOnlyList<FatiaLida> todas, Dictionary<RepositorioFatia, List<Guid>> porRepositorio)
+        public static List<LimpezasDoProjetoDto> Limpezas(IReadOnlyList<FatiaLida> todas, Dictionary<RepositorioFatia, List<Guid>> porRepositorio,
+            IReadOnlyCollection<string>? selecionados = null)
         {
             var porProjeto = new Dictionary<Guid, List<LimpezaPendenteDto>>();
             foreach (var l in todas.Where(f => f.LimpezaDe is not null && !Feita(f)))
             {
+                // A limpeza que a própria Entrega entrega não bloqueia a abertura.
+                if (selecionados is not null && selecionados.Contains(l.Codigo, StringComparer.OrdinalIgnoreCase))
+                    continue;
                 var alvo = todas.FirstOrDefault(f => f.Codigo.Equals(l.LimpezaDe, StringComparison.OrdinalIgnoreCase));
                 var repos = l.Repositorios.Count > 0 ? l.Repositorios : alvo?.Repositorios ?? [];
-                var item = new LimpezaPendenteDto(l.Codigo, l.LimpezaDe!, alvo is { Flag: false });
+                var item = new LimpezaPendenteDto(l.Codigo, l.LimpezaDe!, alvo is { Flag: false } or { FlagConhecido: false });
                 foreach (var projeto in repos.Distinct().SelectMany(r => porRepositorio.GetValueOrDefault(r) ?? []))
                 {
                     if (!porProjeto.TryGetValue(projeto, out var itens))
