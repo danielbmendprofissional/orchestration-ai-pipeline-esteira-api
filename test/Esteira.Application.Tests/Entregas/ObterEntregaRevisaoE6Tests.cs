@@ -164,6 +164,19 @@ namespace Esteira.Application.Tests.Entregas
             p.MotivoDeNaoPoder.Should().ContainKey("reverter").WhoseValue.Should().Be("rollback.projeto-da-esteira");
         }
 
+        [Fact, DisplayName("6: Projeto da Esteira com Fluxo que não é o mais recente sai rollback.projeto-da-esteira, não fluxo-invalido")]
+        public async Task ProjetoDaEsteiraNaoMaisRecente()
+        {
+            var a = Entrega(_api, 28, 'a').Fluxo;
+            var (entrega, meio) = Entrega(_api, 29, 'b');
+            var recente = Entrega(_api, 30, 'c').Fluxo;
+
+            var p = (await Ler(entrega, [a, meio, recente], daEsteira: true)).Fluxos.Single().Permissoes;
+
+            p.PodeReverter.Should().BeFalse();
+            p.MotivoDeNaoPoder.Should().ContainKey("reverter").WhoseValue.Should().Be("rollback.projeto-da-esteira");
+        }
+
         [Fact, DisplayName("3 (review): Fluxo que não é o mais recente do Projeto não pode reverter (rollback.fluxo-invalido)")]
         public async Task NaoEOMaisRecente()
         {

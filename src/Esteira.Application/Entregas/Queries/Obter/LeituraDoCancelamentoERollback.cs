@@ -108,12 +108,13 @@ namespace Esteira.Application.Entregas.Queries.Obter
         // (o MOR segue com `contract`, então o botão aparece para ele).
         private static string? MotivoDeNaoReverter(FluxoEntity fluxo, AcessoAplicacao acesso, Contexto contexto)
         {
+            // Projeto da Esteira primeiro: com Fluxo que não é o mais recente, o front precisa do código que o identifica como Esteira.
+            if (contexto.Projetos.GetValueOrDefault(fluxo.ProjetoId)?.DaPropriaEsteira == true)
+                return RollbackErros.ProjetoDaEsteira.Code;
             var doProjeto = contexto.FluxosDosProjetos.Where(f => f.ProjetoId == fluxo.ProjetoId).ToList();
             var recente = RegrasDoRollback.PodeReverterNoProjeto(fluxo, doProjeto);
             if (!recente.IsSuccess)
                 return recente.Errors[0].Code;
-            if (contexto.Projetos.GetValueOrDefault(fluxo.ProjetoId)?.DaPropriaEsteira == true)
-                return RollbackErros.ProjetoDaEsteira.Code;
 
             var alvo = RegrasDoRollback.EscolherAlvo(fluxo, doProjeto);
             if (!alvo.IsSuccess)
