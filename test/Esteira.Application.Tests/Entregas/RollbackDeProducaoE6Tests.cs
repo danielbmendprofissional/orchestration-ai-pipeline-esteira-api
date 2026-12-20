@@ -457,6 +457,19 @@ namespace Esteira.Application.Tests.Entregas
             r.IsSuccess.Should().BeTrue();
         }
 
+        [Fact, DisplayName("10: com um só Fluxo publicado (menos de dois Projetos em produção) voltar a Entrega recusa com o mesmo código da leitura; nada gravado")]
+        public async Task UmSoFluxoPublicadoRecusa()
+        {
+            Publicado(_api, 10, 'a');
+            var (entrega, api, _) = Atual();
+
+            var r = await Servico().VoltarEntregaAsync(Publicador, entrega, Motivo, false, null, Ct);
+
+            r.Errors[0].Code.Should().Be("rollback.entrega-sem-fluxo-publicado");
+            api.Revertido.Should().BeFalse();
+            NadaGravado();
+        }
+
         [Fact, DisplayName("10: Entrega sem Fluxo publicado, 409 rollback.entrega-sem-fluxo-publicado")]
         public async Task EntregaSemFluxoPublicado()
         {

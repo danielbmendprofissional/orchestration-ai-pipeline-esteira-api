@@ -85,7 +85,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
             var publicados = entrega.Fluxos.Where(f => RegrasDoRollback.EhPublicadoParaVoltar(f) && contexto.Projetos.GetValueOrDefault(f.ProjetoId)?.DaPropriaEsteira != true).ToList();
             string? voltar = !acesso.Pode(OperacaoAplicacao.ReverterProducao) ? Papel
                 : publicados.Any(f => ProjetoEmRollback(rollbacks, f.ProjetoId)) ? JaEmRollback
-                : publicados.Count < 2 ? RollbackErros.EntregaSemFluxoPublicado.Code : null;
+                : !RegrasDoRollback.PodeVoltarEntrega(publicados.Count) ? RollbackErros.EntregaSemFluxoPublicado.Code : null;
 
             if (cancelar is not null) motivos["cancelar"] = cancelar;
             if (desvincular is not null) motivos["desvincular"] = desvincular;

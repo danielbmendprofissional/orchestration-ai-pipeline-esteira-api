@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Reflection;
 using AwesomeAssertions;
 using Esteira.Application.Aplicacoes;
+using Esteira.Application.Entregas;
 using Esteira.Application.Entregas.Cancelamento;
 using Esteira.Application.Entregas.Commands.Abrir;
 using Esteira.Application.Interfaces.Aplicacoes;
@@ -33,7 +34,7 @@ namespace Esteira.Application.Tests.Entregas
             return entidade;
         }
 
-        private async Task<(Result<Guid> Resultado, List<EntregaEntity> Gravadas)> Abrir(IReadOnlyList<string> abertos)
+        private async Task<(Result<Guid> Resultado, List<EntregaEntity> Gravadas)> Abrir(IReadOnlyList<string> abertos, bool e6Ligada = true)
         {
             var acesso = Substitute.For<IAcessoAplicacaoQuery>();
             var autorizacao = Substitute.For<IAutorizacaoAplicacao>();
@@ -43,6 +44,8 @@ namespace Esteira.Application.Tests.Entregas
             var entregas = Substitute.For<IEntregaRepositorio>();
             var usuario = Substitute.For<IUsuarioAtual>();
             var cancelamentos = Substitute.For<ICancelamentoDeFatiaRepositorio>();
+            var opcoes = Substitute.For<IOpcoesDaOrquestracao>();
+            opcoes.E6Ligada.Returns(e6Ligada);
             var publicId = Guid.NewGuid();
             var projeto = DefinirId(ProjetoEntity.Criar(AplicacaoId, 110, "g/p", "p", Stack.Dotnet), 10);
             usuario.Id.Returns("sub-1");
@@ -57,7 +60,7 @@ namespace Esteira.Application.Tests.Entregas
             var gravadas = new List<EntregaEntity>();
             await entregas.AdicionarAsync(Arg.Do<EntregaEntity>(e => gravadas.Add(e)), Arg.Any<CancellationToken>());
             var handler = new AbrirEntregaHandler(acesso, autorizacao, aplicacoes, projetos, pessoas, entregas, usuario, Substitute.For<IAuditoria>(), new FakeRelogio(T0),
-                cancelamentos: cancelamentos);
+                cancelamentos: cancelamentos, orquestracao: opcoes);
 
             var r = await handler.Handle(new AbrirEntregaCommand(publicId,
                 [new FluxoParaAbrir(projeto.PublicId, TipoMudanca.Minor, [new FatiaParaAbrir("B2", true), new FatiaParaAbrir("B3", false)])]),
@@ -79,6 +82,15 @@ namespace Esteira.Application.Tests.Entregas
         public async Task AbreSemAbertos()
         {
             var (r, gravadas) = await Abrir([]);
+
+            r.IsSuccess.Should().BeTrue();
+            gravadas.Should().ContainSingle();
+        }
+
+        [Fact, DisplayName("18: com Features:E6 desligada a Fatia a limpar não recusa a abertura")]
+        public async Task E6DesligadaNaoRecusa()
+        {
+            var (r, gravadas) = await Abrir(["B3"], e6Ligada: false);
 
             r.IsSuccess.Should().BeTrue();
             gravadas.Should().ContainSingle();

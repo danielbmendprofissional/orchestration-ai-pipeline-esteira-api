@@ -182,7 +182,7 @@ namespace Esteira.Application.Entregas.Rollback
             if (daEntrega)
             {
                 fluxos = [.. fluxos.Where(f => !daEsteira.Contains(f.ProjetoId))];
-                if (fluxos.Count == 0)
+                if (!RegrasDoRollback.PodeVoltarEntrega(fluxos.Count))
                     return Result<List<Plano>>.Falha(RollbackErros.EntregaSemFluxoPublicado);
             }
             var nomes = projetosDaAplicacao.ToDictionary(p => p.Id, p => p.Nome);

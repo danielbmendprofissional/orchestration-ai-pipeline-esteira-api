@@ -110,7 +110,7 @@ namespace Esteira.Application.Entregas.Commands.Abrir
                 return Result<Guid>.Falha(entrega.Errors.ToArray());
 
             // E6.2 (critério 3): Fatia cancelada com destino `reverter` espera a limpeza (E8/E8b): fora da seleção de Entrega nova.
-            if (cancelamentos is not null)
+            if (orquestracao?.E6Ligada == true && cancelamentos is not null)
             {
                 var codigos = request.Fluxos.SelectMany(f => f.Fatias ?? []).Select(f => f.Codigo.Trim().ToUpperInvariant()).Distinct().ToList();
                 var abertos = codigos.Count == 0 ? [] : await cancelamentos.CodigosAbertosAsync(id.Value, codigos, cancellationToken);

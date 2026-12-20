@@ -14,6 +14,11 @@ namespace Esteira.Domain.Entregas
         public static bool EhPublicadoParaVoltar(FluxoEntity fluxo)
             => fluxo.Vivo && !fluxo.Revertido && fluxo.Etapa(EtapaDoFluxo.Prd).Estado == EstadoEtapa.Concluido;
 
+        // Voltar a Entrega: "mais de um Projeto em produção" (fora o da Esteira). Rota e leitura usam este predicado.
+        public const int MinimoDePublicadosParaVoltar = 2;
+
+        public static bool PodeVoltarEntrega(int publicadosForaDaEsteira) => publicadosForaDaEsteira >= MinimoDePublicadosParaVoltar;
+
         // Só um Fluxo em produção pode ser revertido: prd `concluida` (versão publicada com problema) ou `falhou` (deploy pela metade),
         // vivo e ainda não revertido.
         public static Result PodeReverter(FluxoEntity fluxo)

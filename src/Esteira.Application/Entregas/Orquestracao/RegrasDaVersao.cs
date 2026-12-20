@@ -21,7 +21,7 @@ namespace Esteira.Application.Entregas.Orquestracao
         // (`RotuloPreso`).
         public static bool ReaplicacaoValida(FluxoEntity fluxo, AcaoBotEntity? ultimaAcao, DateTime agora, TimeSpan prazo)
         {
-            if (fluxo.Superado || fluxo.Versao is null || fluxo.Etapa(EtapaDoFluxo.Prd).Estado != EstadoEtapa.Concluido)
+            if (!fluxo.Operavel || fluxo.Versao is null || fluxo.Etapa(EtapaDoFluxo.Prd).Estado != EstadoEtapa.Concluido)
                 return false;
             if (EstadoDoRotulo.Calcular(fluxo, ultimaAcao, flagLigada: true) != EstadoRotulo.Falhou && !RotuloPreso(fluxo, ultimaAcao, agora, prazo))
                 return false;

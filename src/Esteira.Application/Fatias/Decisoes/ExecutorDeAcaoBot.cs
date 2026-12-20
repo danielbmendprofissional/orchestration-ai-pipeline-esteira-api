@@ -225,7 +225,7 @@ namespace Esteira.Application.Fatias.Decisoes
             if (doQa && alvo.Fluxo.Etapa(EtapaDoFluxo.Qa).Estado == EstadoEtapa.Pulada)
                 return await conclusao.ConfirmarAsync(acao, ct);
 
-            if (!alvo.Fluxo.Operavel)
+            if (!alvo.Fluxo.Vivo)
                 return await conclusao.ConfirmarAsync(acao, ct);
 
             // E4.5: o `reexecutar` repete o que a Etapa pedia: qa dispara o fluxo; hml e prd promovem (prd depois do Atalho dispara o fluxo em production).
@@ -563,8 +563,8 @@ namespace Esteira.Application.Fatias.Decisoes
             if (definitivo is not null)
                 return await TratarErroAsync(acao, definitivo, ct);
 
-            // Só o Fluxo Superado ou cancelado (E6) perde a tag. O Atalho cancela a pipeline do qa de um Fluxo vivo: a tag é o que a produção publica.
-            if (!alvo.Fluxo.Operavel)
+            // Só o Fluxo Superado ou cancelado (E6) perde a tag. O Atalho cancela a pipeline do qa de um Fluxo vivo e o revertido mantém a tag: a produção publica por ela e a pipeline `rollback` a usa como ref.
+            if (!alvo.Fluxo.Vivo)
             {
                 var apagou = await gitlab.ApagarTagAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, $"fluxo/{alvo.Fluxo.PublicId}", ct);
                 if (!apagou.IsSuccess)

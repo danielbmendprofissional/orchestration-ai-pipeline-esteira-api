@@ -143,5 +143,20 @@ namespace Esteira.Application.Tests.Fatias
             r.Situacao.Should().Be(SituacaoDaExecucao.Concluida);
             await _gitlab.Received(1).ApagarTagAsync(Grupo, ProjetoGitLabId, Tag, Arg.Any<CancellationToken>());
         }
+
+        [Fact, DisplayName("18: Fluxo só revertido com cancelar-pipeline pendente cancela a pipeline mas NÃO apaga a tag (o rollback usa a tag como ref)")]
+        public async Task RevertidoNaoApagaATag()
+        {
+            _fluxo.RegistrarReversao(5, Agora.AddMinutes(-6)).IsSuccess.Should().BeTrue();
+            var acao = Acao(TipoAcaoBot.CancelarPipeline, AmbienteDeploy.Qa);
+            acao.RegistrarPipeline(8123);
+            _gitlab.CancelarPipelineAsync(Grupo, ProjetoGitLabId, 8123, Arg.Any<CancellationToken>())
+                .Returns(Result<PipelineGitLabDto>.Sucesso(new PipelineGitLabDto(8123, "canceled")));
+
+            var r = await Executor().ExecutarAsync(acao.PublicId, Ct);
+
+            r.Situacao.Should().Be(SituacaoDaExecucao.Concluida);
+            await _gitlab.DidNotReceiveWithAnyArgs().ApagarTagAsync(default!, default, default!, default);
+        }
     }
 }

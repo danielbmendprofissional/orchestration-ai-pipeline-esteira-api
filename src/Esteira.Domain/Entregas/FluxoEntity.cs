@@ -57,7 +57,7 @@ namespace Esteira.Domain.Entregas
         }
 
         // E4b: minor <-> major enquanto a prd não foi confirmada e não há número. Mesmo tipo: sucesso sem mudança.
-        public bool TipoTravado => Superado || Versao is not null || Etapa(EtapaDoFluxo.Prd).ConfirmadaEm is not null;
+        public bool TipoTravado => Superado || Cancelado || Versao is not null || Etapa(EtapaDoFluxo.Prd).ConfirmadaEm is not null;
 
         public Result AlterarTipoDaMudanca(TipoMudanca tipo)
         {
