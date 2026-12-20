@@ -98,7 +98,8 @@ namespace Esteira.Application.Entregas.Commands.Abrir
             if (ausentes.Count > 0)
                 return await RecusaDeAusenteAsync(visiveis, app, ausentes[0], cancellationToken);
 
-            var naoPronta = codigos.FirstOrDefault(c => porCodigo[c].Estado.Estado != EstadoDaFatia.ProntaParaEntrega);
+            var naoPronta = codigos.FirstOrDefault(
+                c => porCodigo[c].Estado.Estado != EstadoDaFatia.ProntaParaEntrega || AvisosDeAbertura.Feita(porCodigo[c]));
             if (naoPronta is not null)
                 return Falha("entrega.fatia-nao-pronta", $"A Fatia {naoPronta} não está Pronta para Entrega.");
 
@@ -138,7 +139,7 @@ namespace Esteira.Application.Entregas.Commands.Abrir
                     $"A limpeza {limpeza.Codigo} da Fatia {limpeza.Fatia} (sem flag) ainda não foi feita num Projeto da seleção; conclua-a antes de abrir uma Entrega nova.");
 
             var obrigatoria = lido.Fatias.FirstOrDefault(f =>
-                f.Estado.Estado == EstadoDaFatia.ProntaParaEntrega && !f.Flag && f.LimpezaDe is null
+                f.Estado.Estado == EstadoDaFatia.ProntaParaEntrega && !AvisosDeAbertura.Feita(f) && !f.Flag && f.LimpezaDe is null
                 && !codigos.Contains(f.Codigo.ToUpperInvariant()) && !jaEmEntrega.ContainsKey(f.Codigo.ToUpperInvariant())
                 && traducao.Tocados(f.Repositorios).Any(tocados.Contains));
             if (obrigatoria is not null)
