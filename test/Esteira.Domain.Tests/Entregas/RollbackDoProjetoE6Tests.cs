@@ -64,6 +64,18 @@ namespace Esteira.Domain.Tests.Entregas
             (r.Estado, r.ConcluidoEm, r.Aberto).Should().Be((EstadoDoRollback.Concluido, (DateTime?)T0.AddMinutes(2), true));
         }
 
+        [Fact, DisplayName("success tardio com o rollback já falhou conclui (a produção foi revertida)")]
+        public void SuccessTardioConclui()
+        {
+            var r = Pedido();
+            r.Iniciar(T0.AddMinutes(1));
+            r.Falhar(T0.AddMinutes(2));
+
+            r.Concluir(T0.AddMinutes(3)).IsSuccess.Should().BeTrue();
+
+            (r.Estado, r.ConcluidoEm).Should().Be((EstadoDoRollback.Concluido, (DateTime?)T0.AddMinutes(3)));
+        }
+
         [Fact, DisplayName("falhou: o Projeto continua em rollback (aberto); Reexecutar sobe a tentativa e volta a pedido")]
         public void FalhaEReexecucao()
         {

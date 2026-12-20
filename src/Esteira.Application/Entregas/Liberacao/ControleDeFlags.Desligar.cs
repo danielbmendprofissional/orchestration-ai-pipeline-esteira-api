@@ -46,7 +46,7 @@ namespace Esteira.Application.Entregas.Liberacao
             if (entrega is null)
                 return Result.Falha(FlagErros.NaoEstaLigada(codigo));
 
-            var emRollback = await ConferirProjetoEmRollbackAsync(entrega, cancellationToken);
+            var emRollback = await ConferirProjetoEmRollbackAsync(entrega, [codigo], cancellationToken);
             if (!emRollback.IsSuccess)
                 return emRollback;
 
@@ -107,7 +107,7 @@ namespace Esteira.Application.Entregas.Liberacao
             if (liberacao is null || entrega is null || liberacao.SemFlag)
                 return Result.Falha(FlagErros.SemEstado(codigo));
 
-            var emRollback = await ConferirProjetoEmRollbackAsync(entrega, cancellationToken);
+            var emRollback = await ConferirProjetoEmRollbackAsync(entrega, [codigo], cancellationToken);
             if (!emRollback.IsSuccess)
                 return emRollback;
 

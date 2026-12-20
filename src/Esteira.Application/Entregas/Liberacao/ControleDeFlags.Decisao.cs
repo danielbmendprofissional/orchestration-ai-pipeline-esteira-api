@@ -43,7 +43,7 @@ namespace Esteira.Application.Entregas.Liberacao
             if (projetos is null || acoes is null || notas is null || uow is null || auditoria is null || publicador is null)
                 throw new InvalidOperationException("ControleDeFlags sem as dependências da decisão da Liberação.");
 
-            var emRollback = await ConferirProjetoEmRollbackAsync(entrega, cancellationToken);
+            var emRollback = await ConferirProjetoEmRollbackAsync(entrega, fatias, cancellationToken);
             if (!emRollback.IsSuccess)
                 return emRollback;
 

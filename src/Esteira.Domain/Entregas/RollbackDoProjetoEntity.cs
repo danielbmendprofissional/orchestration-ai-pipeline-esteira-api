@@ -85,7 +85,8 @@ namespace Esteira.Domain.Entregas
             if (Estado == EstadoDoRollback.Concluido)
                 return Result.Sucesso();
 
-            var r = Transitar(EstadoDoRollback.Executando, EstadoDoRollback.Concluido, em);
+            // Um `success` tardio vale mesmo com o rollback já `falhou` (cadeia parada, pipeline já disparada): a produção foi revertida.
+            var r = Transitar(Estado == EstadoDoRollback.Falhou ? EstadoDoRollback.Falhou : EstadoDoRollback.Executando, EstadoDoRollback.Concluido, em);
             if (r.IsSuccess)
                 ConcluidoEm = em;
             return r;

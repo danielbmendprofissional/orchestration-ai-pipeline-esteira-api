@@ -55,12 +55,16 @@ namespace Esteira.Application.Entregas.Liberacao
     // E6.5 (critério 14): do pedido do rollback até a correção concluir a prd o Projeto está em rollback e os flags dele ficam parados.
     public sealed partial class ControleDeFlags
     {
-        private async Task<Result> ConferirProjetoEmRollbackAsync(EntregaEntity entrega, CancellationToken cancellationToken)
+        // Só os Projetos que a operação toca: os dos Fluxos que têm alguma das Fatias. Outro Projeto da Entrega, fora de rollback, segue operável.
+        private async Task<Result> ConferirProjetoEmRollbackAsync(EntregaEntity entrega, IEnumerable<string> fatias, CancellationToken cancellationToken)
         {
             if (!opcoes.E6Ligada || rollbacks is null)
                 return Result.Sucesso();
 
-            foreach (var projetoId in entrega.Fluxos.Select(f => f.ProjetoId).Distinct())
+            var codigos = fatias.Select(f => (f ?? string.Empty).Trim().ToUpperInvariant()).ToHashSet();
+            foreach (var projetoId in entrega.Fluxos
+                .Where(f => f.Fatias.Any(x => codigos.Contains(x.CodigoFatia.ToUpperInvariant())))
+                .Select(f => f.ProjetoId).Distinct())
                 if (await rollbacks.ObterAbertoDoProjetoAsync(projetoId, cancellationToken) is not null)
                     return Result.Falha(FlagErrosE6.ProjetoEmRollback);
 
