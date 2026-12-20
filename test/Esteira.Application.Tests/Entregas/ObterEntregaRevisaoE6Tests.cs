@@ -177,6 +177,20 @@ namespace Esteira.Application.Tests.Entregas
             p.MotivoDeNaoPoder.Should().ContainKey("reverter").WhoseValue.Should().Be("rollback.projeto-da-esteira");
         }
 
+        [Fact, DisplayName("6 (review): Fluxo C no qa com B executando a prd: `podeReverter` false com rollback.fluxo-invalido, não producao-ocupada")]
+        public async Task FluxoForaDeProducaoComOutroPublicandoDiz_FluxoInvalido()
+        {
+            var anterior = Entrega(_api, 29, 'a').Fluxo;
+            var (entrega, c) = Entrega(_api, 32, 'c', publicado: false);
+            var b = Entrega(_api, 31, 'b', publicado: false).Fluxo;
+            b.Etapa(EtapaDoFluxo.Prd).IniciarExecucao(9, T0.AddHours(1));
+
+            var p = (await Ler(entrega, [anterior, c, b])).Fluxos.Single().Permissoes;
+
+            p.PodeReverter.Should().BeFalse();
+            p.MotivoDeNaoPoder.Should().ContainKey("reverter").WhoseValue.Should().Be("rollback.fluxo-invalido");
+        }
+
         [Fact, DisplayName("6: outro Fluxo do Projeto com a prd executando: `podeReverter` false com rollback.producao-ocupada")]
         public async Task OutroPublicandoBloqueiaReverter()
         {

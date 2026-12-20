@@ -157,6 +157,12 @@ namespace Esteira.Application.Entregas.Rollback
             if (rollback is null || rollback.Estado != EstadoDoRollback.Concluido || fluxo.Id == rollback.FluxoRevertidoId)
                 return Result.Sucesso();
 
+            // Só um Fluxo publicado DEPOIS do revertido (ordem de publicação, não de Id) é a correção: o Fluxo alvo ou um antigo que conclui a prd de novo
+            // (reaplicar rótulo, reconciliador) não encerra a trava.
+            var revertido = (await rollbacks.ListarFluxosDoProjetoAsync(fluxo.ProjetoId, cancellationToken)).FirstOrDefault(f => f.Id == rollback.FluxoRevertidoId);
+            if (revertido is null || RegrasDoRollback.ChaveDePublicacao(fluxo).CompareTo(RegrasDoRollback.ChaveDePublicacao(revertido)) <= 0)
+                return Result.Sucesso();
+
             var encerrado = rollback.Encerrar(fluxo.Id, relogio.GetUtcNow().UtcDateTime);
             if (!encerrado.IsSuccess)
                 return encerrado;
@@ -221,11 +227,12 @@ namespace Esteira.Application.Entregas.Rollback
 
             // Outro Fluxo do Projeto publicando agora (prd executando ou confirmada): o rollback e o deploy disputariam o mesmo cluster. A ocupação
             // da produção parada (aguardando confirmação, prd falhou/bloqueada) não conta.
-            if (RegrasDoRollback.OutroFluxoPublicando(fluxo, doProjeto))
-                return Result<Plano>.Falha(RollbackErros.ProducaoOcupada);
+            // A validade do Fluxo vem antes: Fluxo que nem está em produção diz `fluxo-invalido`, não `producao-ocupada`.
             var recente = RegrasDoRollback.PodeReverterNoProjeto(fluxo, doProjeto);
             if (!recente.IsSuccess)
                 return Result<Plano>.Falha([.. recente.Errors]);
+            if (RegrasDoRollback.OutroFluxoPublicando(fluxo, doProjeto))
+                return Result<Plano>.Falha(RollbackErros.ProducaoOcupada);
             var alvo = RegrasDoRollback.EscolherAlvo(fluxo, doProjeto);
             if (!alvo.IsSuccess)
                 return Result<Plano>.Falha([.. alvo.Errors]);

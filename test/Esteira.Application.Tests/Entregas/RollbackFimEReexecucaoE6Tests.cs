@@ -281,15 +281,39 @@ namespace Esteira.Application.Tests.Entregas
                 Arg.Is<DadosDoRegistro>(d => d.AplicacaoId == AppId && d.Origem == OrigemAuditoria.Pipeline));
         }
 
-        [Fact, DisplayName("15: qualquer outro Fluxo do Projeto (inclusive de Id menor) que conclui a prd depois do rollback encerra a trava")]
+        private static void PrdConcluida(FluxoEntity fluxo, int minutos)
+        {
+            fluxo.Etapa(EtapaDoFluxo.Prd).IniciarExecucao(1000 + fluxo.Id, T0.AddMinutes(minutos - 1));
+            fluxo.Etapa(EtapaDoFluxo.Prd).AplicarStatusDaPipeline("success", T0.AddMinutes(minutos));
+        }
+
+        [Fact, DisplayName("15: Fluxo de Id menor MAS publicado depois do revertido (a ordem é a de publicação, não a do Id) encerra a trava")]
         public async Task FluxoDeIdMenorEncerra()
         {
             ApiConcluido();
+            PrdConcluida(_fluxoApi, 10);
+            var posterior = Correcao(20, _api, _aplicacao, _pessoa);
+            PrdConcluida(posterior, 20);
 
-            var r = await Servico().AoConcluirCorrecaoAsync(Contexto, Correcao(20, _api, _aplicacao, _pessoa), Ct);
+            var r = await Servico().AoConcluirCorrecaoAsync(Contexto, posterior, Ct);
 
             r.IsSuccess.Should().BeTrue();
             (_rollbackApi.Aberto, _rollbackApi.EncerradoPorFluxoId).Should().Be((false, (long?)20));
+        }
+
+        [Fact, DisplayName("15: o Fluxo ALVO (publicado antes do revertido) concluindo a prd de novo (reaplicar rótulo, reconciliador) NÃO encerra a trava")]
+        public async Task FluxoAlvoNaoEncerra()
+        {
+            ApiConcluido();
+            PrdConcluida(_fluxoApi, 10);
+            var alvo = Correcao(20, _api, _aplicacao, _pessoa);
+            PrdConcluida(alvo, 1);
+
+            var r = await Servico().AoConcluirCorrecaoAsync(Contexto, alvo, Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            (_rollbackApi.Aberto, _rollbackApi.EncerradoPorFluxoId).Should().Be((true, (long?)null));
+            _auditoria.DidNotReceiveWithAnyArgs().Registrar(default!, default, default, default, default, default!);
         }
 
         [Theory, DisplayName("15: rollback ainda não concluido (executando ou falhou) não é encerrado por um Fluxo posterior")]

@@ -99,6 +99,9 @@ namespace Esteira.Domain.Entregas
         public Result CancelarNaCadeia()
             => Estado == EstadoDoRollback.Falhou ? Result.Sucesso() : Transitar(EstadoDoRollback.Pedido, EstadoDoRollback.Falhou, default);
 
+        // E6.2 (desvincular): o rollback ainda aberto do Fluxo desvinculado segue a Entrega nova.
+        public void PassarParaEntrega(long entregaId) => EntregaId = entregaId;
+
         // falhou -> pedido, tentativa + 1 (a Ação nova leva chave nova).
         public Result Reexecutar()
         {

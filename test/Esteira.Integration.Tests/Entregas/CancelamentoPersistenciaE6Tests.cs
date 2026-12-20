@@ -64,5 +64,40 @@ namespace Esteira.Integration.Tests.Entregas
             original.Situacao.Should().Be(SituacaoEntrega.Cancelada);
             original.Fluxos.Select(f => f.Id).Should().Equal(cancelado.Id);
         }
+
+        [Fact, DisplayName("4: desvincular grava a Entrega nova e a Liberação da Fatia do Fluxo que ficou passa a apontar para ela (a da Entrega original segue lá)")]
+        public async Task DesvincularMoveALiberacaoDoQueFica()
+        {
+            var c = await CenarioDeEntrega.CriarAsync(infra, 2, "B2");
+            var (cancelado, fica) = (c.Fluxo(0), c.Fluxo(1));
+            await using (var ctx = ContextoDoCadastro.Novo(infra))
+            {
+                var liberacoes = new LiberacaoRepositorio(ctx);
+                await liberacoes.AdicionarAsync(LiberacaoDaFatiaEntity.Criar(c.Aplicacao.Id, c.Entrega.Id, "B2", false, CenarioDeEntrega.T0), Ct);
+                await ctx.SaveChangesAsync(Ct);
+            }
+
+            long novaId;
+            await using (var ctx = ContextoDoCadastro.Novo(infra))
+            {
+                var repo = new EntregaRepositorio(ctx);
+                var entrega = (await repo.ObterPorPublicIdAsync(c.Entrega.PublicId, Ct))!;
+                entrega.Fluxos.Single(f => f.Id == cancelado.Id).Cancelar(DestinoDoCodigo.Absorver, Motivo, "s", "n", CenarioDeEntrega.T0.AddMinutes(1)).IsSuccess.Should().BeTrue();
+                var nova = entrega.Desvincular([entrega.Fluxos.Single(f => f.Id == fica.Id)]);
+                await repo.AdicionarAsync(nova, Ct);
+                await ctx.SaveChangesAsync(Ct);
+                novaId = nova.Id;
+                novaId.Should().BeGreaterThan(0);
+                foreach (var l in await new LiberacaoRepositorio(ctx).ListarDaEntregaAsync(entrega.Id, Ct))
+                    l.PassarParaEntrega(nova.Id);
+                repo.Tocar(entrega);
+                entrega.EncerrarSeCancelada().Should().BeTrue();
+                await ctx.SaveChangesAsync(Ct);
+            }
+
+            await using var leitura = ContextoDoCadastro.Novo(infra);
+            (await leitura.Set<LiberacaoDaFatiaEntity>().AsNoTracking().SingleAsync(l => l.AplicacaoId == c.Aplicacao.Id && l.CodigoFatia == "B2", Ct))
+                .EntregaId.Should().Be(novaId);
+        }
     }
 }

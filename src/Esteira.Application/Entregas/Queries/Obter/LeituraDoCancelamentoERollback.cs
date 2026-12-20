@@ -112,11 +112,11 @@ namespace Esteira.Application.Entregas.Queries.Obter
             if (contexto.Projetos.GetValueOrDefault(fluxo.ProjetoId)?.DaPropriaEsteira == true)
                 return RollbackErros.ProjetoDaEsteira.Code;
             var doProjeto = contexto.FluxosDosProjetos.Where(f => f.ProjetoId == fluxo.ProjetoId).ToList();
-            if (RegrasDoRollback.OutroFluxoPublicando(fluxo, doProjeto))
-                return RollbackErros.ProducaoOcupada.Code;
             var recente = RegrasDoRollback.PodeReverterNoProjeto(fluxo, doProjeto);
             if (!recente.IsSuccess)
                 return recente.Errors[0].Code;
+            if (RegrasDoRollback.OutroFluxoPublicando(fluxo, doProjeto))
+                return RollbackErros.ProducaoOcupada.Code;
 
             var alvo = RegrasDoRollback.EscolherAlvo(fluxo, doProjeto);
             if (!alvo.IsSuccess)

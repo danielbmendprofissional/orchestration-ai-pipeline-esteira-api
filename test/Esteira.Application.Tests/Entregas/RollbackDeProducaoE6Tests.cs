@@ -235,6 +235,26 @@ namespace Esteira.Application.Tests.Entregas
             NadaGravado();
         }
 
+        [Fact, DisplayName("6 (review): Fluxo C ainda no qa (prd não iniciada) com B executando a prd: rollback.fluxo-invalido (a validade do Fluxo vem antes da produção ocupada)")]
+        public async Task FluxoForaDeProducaoComOutroPublicandoDiz_FluxoInvalido()
+        {
+            Publicado(_api, 10, 'a');
+            var entregaC = Id(EntregaEntity.Abrir(_aplicacao, _pessoa,
+                [new FluxoDaEntrega(_api, true, TipoMudanca.Minor, [new FatiaDaEntrega("C1", false)])], T0).Value, 1050);
+            var c = Id(entregaC.Fluxos[0], 50);
+            _rollbacks.Fluxos.Add(c);
+            var entregaB = Id(EntregaEntity.Abrir(_aplicacao, _pessoa,
+                [new FluxoDaEntrega(_api, true, TipoMudanca.Minor, [new FatiaDaEntrega("B1", false)])], T0).Value, 1040);
+            var b = Id(entregaB.Fluxos[0], 40);
+            Prd(b, "running");
+            _rollbacks.Fluxos.Add(b);
+
+            var r = await Servico().PedirAsync(Publicador, c, Motivo, false, null, Ct);
+
+            (r.Errors[0].Code, r.Errors[0].Type).Should().Be(("rollback.fluxo-invalido", TipoErro.Conflict));
+            NadaGravado();
+        }
+
         [Fact, DisplayName("6 (review): outro Fluxo do Projeto com a prd executando: 409 rollback.producao-ocupada e nada é gravado")]
         public async Task OutroFluxoComPrdExecutandoRecusa()
         {

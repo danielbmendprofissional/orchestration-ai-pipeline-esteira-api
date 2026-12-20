@@ -162,6 +162,9 @@ namespace Esteira.Domain.Entregas
         }
 
         // Reexecutar: falha-ao-liberar -> liberando (nova Ação Liberar).
+        // E6.2 (desvincular): a Liberação da Fatia do Fluxo desvinculado segue a Entrega nova.
+        public void PassarParaEntrega(long entregaId) => EntregaId = entregaId;
+
         public Result Reexecutar()
         {
             if (Estado != EstadoLiberacao.FalhaAoLiberar)

@@ -4,6 +4,7 @@ using AwesomeAssertions;
 using Esteira.Application.Entregas;
 using Esteira.Application.Entregas.Cancelamento;
 using Esteira.Application.Entregas.Orquestracao;
+using Esteira.Application.Entregas.Rollback;
 using Esteira.Application.Fatias.Decisoes;
 using Esteira.Application.Interfaces.Aplicacoes;
 using Esteira.Application.Interfaces.Auditoria;
@@ -109,6 +110,8 @@ namespace Esteira.Application.Tests.Entregas
         private readonly IEntregaRepositorio _entregas = Substitute.For<IEntregaRepositorio>();
         private readonly IProjetoRepositorio _projetos = Substitute.For<IProjetoRepositorio>();
         private readonly IUnitOfWork _uow = Substitute.For<IUnitOfWork>();
+        private readonly ILiberacaoRepositorio _liberacoes = Substitute.For<ILiberacaoRepositorio>();
+        private readonly IRollbackRepositorio _rollbacks = Substitute.For<IRollbackRepositorio>();
         private readonly IAuditoria _auditoria = Substitute.For<IAuditoria>();
         private readonly IPublishEndpoint _publicador = Substitute.For<IPublishEndpoint>();
         private readonly List<AcaoBotEntity> _pedidas = [];
@@ -140,7 +143,7 @@ namespace Esteira.Application.Tests.Entregas
         {
             var orquestrador = new OrquestradorDoFluxo(
                 new Opcoes(), _ocupacoes, _fila, _acoes, _entregas, _projetos, _uow, _auditoria, _publicador, new Relogio());
-            return new CancelamentoDeFluxo(orquestrador, _cancelamentos, _entregas, _projetos, _auditoria, new Relogio());
+            return new CancelamentoDeFluxo(orquestrador, _cancelamentos, _entregas, _projetos, _liberacoes, _rollbacks, _uow, _auditoria, new Relogio());
         }
 
         // Entrega aberta com o Fluxo da API (30, Fatias B2 e B3) e, se pedido, o do web (31, Fatia F2). Etapas nao-iniciado.
@@ -402,6 +405,32 @@ namespace Esteira.Application.Tests.Entregas
             entrega.Situacao.Should().Be(SituacaoEntrega.Cancelada);
             _pedidas.Should().OnlyContain(a => a.FluxoId == 30);
             _cancelamentos.Linhas.Should().OnlyContain(c => c.FluxoId == 30);
+        }
+
+        [Fact, DisplayName("4: desvincular move, na mesma transação, a Liberação das Fatias e o rollback aberto do Fluxo que fica para a Entrega nova; o que é do cancelado não se mexe")]
+        public async Task DesvincularMoveLiberacaoERollbackDoQueFica()
+        {
+            var (entrega, api, web) = Entrega(comWeb: true);
+            var doWeb = Id(LiberacaoDaFatiaEntity.Criar(AppId, entrega.Id, "F2", false, T0), 80);
+            var daApi = Id(LiberacaoDaFatiaEntity.Criar(AppId, entrega.Id, "B2", false, T0), 81);
+            var rollbackWeb = Id(RollbackDoProjetoEntity.Pedir(WebId, entrega.Id, 31, 21, new string('e', 40), Motivo, "sub-pub", "Publicadora", T0).Value, 501);
+            _liberacoes.ListarDaEntregaAsync(entrega.Id, Arg.Any<CancellationToken>())
+                .Returns(Task.FromResult<IReadOnlyList<LiberacaoDaFatiaEntity>>([doWeb, daApi]));
+            _rollbacks.ObterAbertoDoProjetoAsync(WebId, Arg.Any<CancellationToken>()).Returns(Task.FromResult<RollbackDoProjetoEntity?>(rollbackWeb));
+            _uow.SaveChangesAsync().Returns(_ =>
+            {
+                foreach (var nova in _gravadas.Where(g => g.Id == 0))
+                    Id(nova, 2000);
+                return Task.FromResult(1);
+            });
+
+            var r = await CancelarFluxo(entrega, api, escopo: EscopoDoCancelamento.Desvincular);
+
+            r.IsSuccess.Should().BeTrue();
+            var nova = _gravadas.Should().ContainSingle().Subject;
+            nova.Id.Should().Be(2000);
+            (doWeb.EntregaId, rollbackWeb.EntregaId).Should().Be((2000L, 2000L));
+            daApi.EntregaId.Should().Be(entrega.Id, "a Liberação do Fluxo cancelado continua na Entrega original");
         }
 
         [Fact, DisplayName("5: desvincular deixaria um Fluxo que depende do cancelado: 409 cancelamento.dependente e nada gravado")]

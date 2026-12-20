@@ -1,7 +1,9 @@
 using Esteira.Application.Common.Extensions;
 using Esteira.Application.Entregas.Orquestracao;
 using Esteira.Application.Interfaces.Aplicacoes;
+using Esteira.Application.Entregas.Rollback;
 using Esteira.Application.Interfaces.Auditoria;
+using Esteira.Application.Interfaces.UnitOfWork;
 using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Common.Resultados;
 using Esteira.Domain.Entregas;
@@ -57,6 +59,7 @@ namespace Esteira.Application.Entregas.Cancelamento
     // cada Fluxo (token de concorrência nas Etapas), registra o destino por Fatia e só então a orquestração (Ação do bot, filas, ocupação).
     public sealed class CancelamentoDeFluxo(
         IOrquestradorDoFluxo orquestrador, ICancelamentoDeFatiaRepositorio fatias, IEntregaRepositorio entregas, IProjetoRepositorio projetos,
+        ILiberacaoRepositorio liberacoes, IRollbackRepositorio rollbacks, IUnitOfWork uow,
         IAuditoria auditoria, TimeProvider relogio) : ICancelamentoDeFluxo
     {
         public async Task<Result> CancelarFluxoAsync(
@@ -170,6 +173,19 @@ namespace Esteira.Application.Entregas.Cancelamento
             {
                 var nova = entrega.Desvincular([.. desvinculados]);
                 await entregas.AdicionarAsync(nova, ct);
+                // O Id da Entrega nova só o banco dá (dentro da transação de quem chamou): a Liberação das Fatias e o rollback aberto de cada Fluxo
+                // desvinculado passam a segui-la, senão a decisão do flag e o rollback (que casam por EntregaId) olhariam a Entrega cancelada.
+                await uow.SaveChangesAsync();
+                var daOrigem = await liberacoes.ListarDaEntregaAsync(entrega.Id, ct);
+                foreach (var fluxo in desvinculados)
+                {
+                    foreach (var codigo in fluxo.Fatias.Select(f => f.CodigoFatia.ToUpperInvariant()).ToHashSet())
+                        daOrigem.FirstOrDefault(l => l.CodigoFatia == codigo)?.PassarParaEntrega(nova.Id);
+
+                    if (await rollbacks.ObterAbertoDoProjetoAsync(fluxo.ProjetoId, ct) is { } aberto && aberto.FluxoRevertidoId == fluxo.Id)
+                        aberto.PassarParaEntrega(nova.Id);
+                }
+
                 foreach (var fluxo in desvinculados)
                     auditoria.Registrar("Fluxo", fluxo.PublicId, AcaoAuditoria.Alterou, null,
                         new { acao = "desvinculou", entregaOrigem = entrega.PublicId, nova = nova.PublicId },
