@@ -222,5 +222,17 @@ namespace Esteira.Application.Tests.Entregas
             semPapel.PodeCancelarEntrega.Should().BeFalse();
             semPapel.MotivoDeNaoPoder.Should().ContainKey("cancelarEntrega").WhoseValue.Should().Be("acesso.papel-insuficiente");
         }
+
+        [Fact, DisplayName("E6 review: Projeto da própria Esteira não tem `alvoDoRollback` (mesma recusa de podeReverter)")]
+        [Trait("Fatia", "E6")]
+        public async Task SemAlvoNoProjetoDaEsteira()
+        {
+            var anterior = Entrega(_api, 29, 'a', versao: "1.2.0").Fluxo;
+            var (entrega, atual) = Entrega(_api, 30, 'b');
+
+            var f = (await Ler(entrega, [anterior, atual], daEsteira: true)).Fluxos.Single();
+
+            f.AlvoDoRollback.Should().BeNull();
+        }
     }
 }

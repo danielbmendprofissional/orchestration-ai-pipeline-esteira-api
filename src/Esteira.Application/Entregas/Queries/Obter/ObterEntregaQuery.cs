@@ -171,7 +171,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
             var fluxos = entrega.Fluxos.Select(f =>
             {
                 var projeto = projetos.GetValueOrDefault(f.ProjetoId);
-                var naFila = f.Superado ? null : o?.Fila.FirstOrDefault(x => x.FluxoId == f.Id);
+                var naFila = !f.Vivo ? null : o?.Fila.FirstOrDefault(x => x.FluxoId == f.Id);
                 var estadoDoFluxo = EstadoDoFluxo.Calcular(f, emFila: naFila is not null, projetoEmRollback: e6 && LeituraDoCancelamentoERollback.ProjetoEmRollback(rollbacks, f.ProjetoId));
                 return new FluxoDaEntregaDto(
                     f.PublicId,
@@ -269,7 +269,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
         {
             string? prevista = null;
             var provisoria = false;
-            if (fluxo.Versao is null && !fluxo.Superado && projeto is { DaPropriaEsteira: false }
+            if (fluxo.Versao is null && fluxo.Vivo && projeto is { DaPropriaEsteira: false }
                 && o?.VersoesDosProjetos is { } versoes)
             {
                 // Projeto sem nenhuma versão gravada não tem chave no dicionário: a primeira prevista é 1.0.0.

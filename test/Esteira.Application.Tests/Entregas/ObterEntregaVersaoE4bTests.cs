@@ -267,5 +267,16 @@ namespace Esteira.Application.Tests.Entregas
             nova.Confirmar(T0.AddMinutes(30));
             (await Ler(Orq(ultimaAcao: nova), agora: T0.AddMinutes(35))).Permissoes.PodeReaplicarRotulo.Should().BeTrue();
         }
+
+        [Fact, DisplayName("E6 review: Fluxo cancelado não tem versão prevista (como o Superado)")]
+        [Trait("Fatia", "E6")]
+        public async Task CanceladoSemPrevista()
+        {
+            _fluxo.Cancelar(DestinoDoCodigo.Absorver, "motivo do cancelamento", "sub-c", "Cancelador", T0.AddMinutes(9)).IsSuccess.Should().BeTrue();
+
+            var f = await Ler(Orq());
+
+            f.Versao!.Prevista.Should().BeNull();
+        }
     }
 }

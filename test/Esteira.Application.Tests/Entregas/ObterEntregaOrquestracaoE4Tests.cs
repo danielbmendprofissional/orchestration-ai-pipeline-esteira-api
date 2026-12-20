@@ -217,5 +217,17 @@ namespace Esteira.Application.Tests.Entregas
             new AcessoAplicacao(true, []).Pode(OperacaoAplicacao.Reexecutar).Should().BeTrue();
             new AcessoAplicacao(true, []).Pode(OperacaoAplicacao.ReexecutarProducao).Should().BeTrue();
         }
+
+        [Fact, DisplayName("E6 review: Fluxo cancelado não está na fila: sem posição e sem Substituir, mesmo com a linha da fila ainda lida")]
+        [Trait("Fatia", "E6")]
+        public async Task CanceladoForaDaFila()
+        {
+            _fluxo.Cancelar(DestinoDoCodigo.Absorver, "motivo do cancelamento", "sub-c", "Cancelador", T0.AddMinutes(9)).IsSuccess.Should().BeTrue();
+
+            var f = await Ler(Orquestracao());
+
+            f.PosicaoNaFila.Should().BeNull();
+            f.Permissoes.PodeSubstituir.Should().BeFalse();
+        }
     }
 }

@@ -46,6 +46,9 @@ namespace Esteira.Application.Entregas.Queries.Obter
 
         public static AlvoDoRollbackDto? Alvo(FluxoEntity fluxo, Contexto contexto)
         {
+            if (contexto.Projetos.GetValueOrDefault(fluxo.ProjetoId)?.DaPropriaEsteira == true)
+                return null;
+
             var alvo = EscolherAlvo(fluxo, contexto);
             return alvo.IsSuccess
                 ? new AlvoDoRollbackDto(alvo.Value.Sha, contexto.FluxosDosProjetos.FirstOrDefault(f => f.Id == alvo.Value.FluxoId)?.Versao)

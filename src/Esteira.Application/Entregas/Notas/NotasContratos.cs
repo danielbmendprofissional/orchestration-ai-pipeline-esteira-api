@@ -22,6 +22,9 @@ namespace Esteira.Application.Entregas.Notas
         // A Etapa hml começou: já saiu de nao-iniciado e não foi pulada (o Atalho nunca a inicia).
         public static bool HmlComecou(FluxoEntity fluxo) => fluxo.Etapa(EtapaDoFluxo.Hml).Estado is not (EstadoEtapa.NaoIniciado or EstadoEtapa.Pulada);
 
+        // Fluxo Superado: notas.fluxo-superado; cancelado: fluxo.cancelado (mesmo erro das decisões).
+        public static Erro RecusaDeEscrita(FluxoEntity fluxo) => fluxo.Superado ? NotasErros.FluxoSuperado : Orquestracao.OrquestracaoErros.FluxoCancelado;
+
         public static string Estado(FluxoEntity fluxo)
             => !HmlComecou(fluxo) ? "indisponivel" : fluxo.NotasGeradasEm is null ? "pendente" : "pronta";
     }
