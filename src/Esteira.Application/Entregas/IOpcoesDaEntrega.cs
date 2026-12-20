@@ -4,6 +4,9 @@ namespace Esteira.Application.Entregas
     public interface IOpcoesDaEntrega
     {
         bool E1bLigada { get; }
+
+        // `Features:E1a` (só `true` liga; ausente = desligado): o Painel só consulta as Entregas abertas (entregaId, aba prontas) com ela ligada.
+        bool E1aLigada => false;
     }
 }
 
@@ -37,6 +40,9 @@ namespace Esteira.Application.Entregas
 
         // `Features:E6` (só `true` liga; ausente = desligado): Cancelamento e Rollback. Só vale com `Features:E4` ligada. Desligada, a Esteira se comporta como na E7.
         bool E6Ligada => false;
+
+        // `Features:E7b` (só `true` liga; ausente = desligado): Aguardando liberação. Só vale com `Features:E7` (e E4) ligada.
+        bool E7bLigada => false;
 
         // `Flags:IntervaloDeLeituraMinutos` (padrão 15): de quanto em quanto tempo o leitor de divergência lê o estado real dos flags de produção.
         int IntervaloDeLeituraDeFlagsMinutos => 15;

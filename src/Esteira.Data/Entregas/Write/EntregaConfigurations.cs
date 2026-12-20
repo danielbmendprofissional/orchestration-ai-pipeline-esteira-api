@@ -15,6 +15,8 @@ namespace Esteira.Data.Entregas.Write
             b.ConfigurarBase("Entrega");
             b.Property(x => x.Situacao).HasConversion(new EnumKebabConverter<SituacaoEntrega>());
             // E7: Liberação decidida uma vez por Entrega publicada.
+            // E1a: nome da Entrega (1-80, validado na Abertura); nulo nas antigas (expand-only).
+            b.Property(x => x.Nome).HasMaxLength(80);
             b.Property(x => x.LiberacaoDecididaEm);
             b.Property(x => x.LiberacaoDecididaPorSub).HasMaxLength(200);
             // E4: xmin como token de concorrência da Entrega (ADR-0009): quem supera Fluxos dela a toca (IEntregaRepositorio.Tocar) e a
@@ -240,6 +242,11 @@ namespace Esteira.Data.Entregas.Write
             b.Property(x => x.DecididaPorNome).HasMaxLength(200);
             b.Property(x => x.MotivoAutoaprovacao).HasMaxLength(2000);
             b.Property(x => x.Autoaprovacao).HasDefaultValue(false);
+            b.Property(x => x.CriadaEm).HasDefaultValueSql("now()");
+            b.Property(x => x.LiberadaDepois).HasDefaultValue(false);
+            b.Property(x => x.ExcluidaPorSub).HasMaxLength(200);
+            b.Property(x => x.ExcluidaPorNome).HasMaxLength(200);
+            b.Property(x => x.MotivoExclusao).HasMaxLength(2000);
             b.Property<uint>("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
             b.HasIndex(x => new { x.AplicacaoId, x.CodigoFatia }).IsUnique();
             b.HasIndex(x => x.EntregaId);

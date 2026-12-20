@@ -19,6 +19,8 @@ namespace Esteira.Domain.Entregas
 
         public long AplicacaoId { get; private set; }
         public SituacaoEntrega Situacao { get; private set; }
+        // E1a: nome dado na Abertura (1-80 caracteres, validado por quem abre); nulo nas Entregas antigas.
+        public string? Nome { get; private set; }
         public long AbertaPorPessoaId { get; private set; }
         public DateTime AbertaEm { get; private set; }
         public IReadOnlyList<FluxoEntity> Fluxos => _fluxos;
@@ -107,7 +109,7 @@ namespace Esteira.Domain.Entregas
             return true;
         }
 
-        public static Result<EntregaEntity> Abrir(AplicacaoEntity aplicacao, PessoaEntity pessoa, IReadOnlyList<FluxoDaEntrega> fluxos, DateTime abertaEm)
+        public static Result<EntregaEntity> Abrir(AplicacaoEntity aplicacao, PessoaEntity pessoa, IReadOnlyList<FluxoDaEntrega> fluxos, DateTime abertaEm, string? nome = null)
         {
             Guard.AgainstNull(aplicacao, nameof(aplicacao));
             Guard.AgainstNull(pessoa, nameof(pessoa));
@@ -121,7 +123,8 @@ namespace Esteira.Domain.Entregas
                 AplicacaoId = aplicacao.Id,
                 Situacao = SituacaoEntrega.Aberta,
                 AbertaPorPessoaId = pessoa.Id,
-                AbertaEm = abertaEm
+                AbertaEm = abertaEm,
+                Nome = nome
             };
             var projetosVistos = new HashSet<Guid>();
 

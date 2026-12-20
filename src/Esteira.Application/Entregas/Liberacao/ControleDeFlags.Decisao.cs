@@ -18,6 +18,9 @@ namespace Esteira.Application.Entregas.Liberacao
         public static readonly Erro Conflito = new(
             "liberacao.conflito", "Outra decisão aconteceu agora sobre esta Entrega ou estes flags; recarregue e tente de novo.", TipoErro.Conflict);
 
+        public static readonly Erro EntregaSemDecisao = new(
+            "liberacao.fatia-nao-aguarda", "A Entrega desta Fatia ainda não teve a decisão da Liberação; decida pela tela da Entrega.", TipoErro.Conflict);
+
         public static readonly Erro QuemAbriuNaoLibera = new(
             "aprovacao.quem-abriu-nao-decide", "Quem abriu a Entrega não libera as Fatias dela.", TipoErro.Forbidden);
 

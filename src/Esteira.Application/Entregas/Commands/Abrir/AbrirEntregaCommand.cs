@@ -21,9 +21,10 @@ namespace Esteira.Application.Entregas.Commands.Abrir
 
     public sealed record FluxoParaAbrir(Guid ProjetoId, TipoMudanca TipoMudanca, IReadOnlyList<FatiaParaAbrir> Fatias);
 
-    // Sem rota HTTP (E1): quem chama é a E1a. Devolve o PublicId da Entrega aberta.
+    // Sem rota HTTP (E1): quem chama é a E1a. `Nome` (E1a) é opcional: nulo = chamadas e Entregas antigas. Devolve o PublicId da Entrega aberta.
     // ITransactionRequest: com Features:E4 a Entrega, o SHA e as Ações do bot (outbox) vão numa transação só (E4.2).
-    public sealed record AbrirEntregaCommand(Guid AplicacaoId, IReadOnlyList<FluxoParaAbrir> Fluxos)
+    // `ReservarFatias` (E1a.4): a abertura por seleção pede, dentro da transação, o bloqueio da Aplicação e a rechecagem das Fatias em Entrega.
+    public sealed record AbrirEntregaCommand(Guid AplicacaoId, IReadOnlyList<FluxoParaAbrir> Fluxos, string? Nome = null, bool ReservarFatias = false)
         : IRequest<Result<Guid>>, ITransactionRequest;
 
     public sealed class AbrirEntregaHandler(
@@ -43,7 +44,8 @@ namespace Esteira.Application.Entregas.Commands.Abrir
         IOpcoesDaOrquestracao? orquestracao = null,
         IConsultasDaOrquestracao? consultas = null,
         Esteira.Application.Entregas.Cancelamento.ICancelamentoDeFatiaRepositorio? cancelamentos = null,
-        Esteira.Application.Entregas.Rollback.IRollbackRepositorio? rollbacks = null) : IRequestHandler<AbrirEntregaCommand, Result<Guid>>
+        Esteira.Application.Entregas.Rollback.IRollbackRepositorio? rollbacks = null,
+        IReservaDeFatias? reserva = null) : IRequestHandler<AbrirEntregaCommand, Result<Guid>>
     {
         private static readonly Erro SemPermissao = new(
             "entrega.sem-permissao", "Só Membro da Aplicação ou MOR abre uma Entrega.", TipoErro.Forbidden);
@@ -74,6 +76,18 @@ namespace Esteira.Application.Entregas.Commands.Abrir
             if (aplicacao is null)
                 return AutorizacaoAplicacao.NaoEncontrada;
 
+            // E1a.4: duas aberturas com a mesma Fatia: o lock da Aplicação serializa; a segunda relê as Fatias em Entrega depois do commit da primeira.
+            if (request.ReservarFatias)
+            {
+                if (reserva is null)
+                    throw new InvalidOperationException("ReservarFatias exige IReservaDeFatias registrada; abrir sem o lock permitiria Entregas duplicadas.");
+
+                var codigos = request.Fluxos.SelectMany(f => f.Fatias ?? []).Select(f => f.Codigo.ToUpperInvariant()).Distinct().ToList();
+                var ocupadas = await reserva.TravarEListarEmEntregaAsync(id.Value, codigos, cancellationToken);
+                if (ocupadas.Count > 0)
+                    return Result<Guid>.Falha(AberturaDeEntrega.FatiaEmEntrega(ocupadas[0]));
+            }
+
             var pessoa = await pessoas.ObterPorSubAsync(usuario.Id, cancellationToken);
             if (pessoa is null)
                 return DecisaoErros.PessoaNaoRegistrada;
@@ -91,7 +105,7 @@ namespace Esteira.Application.Entregas.Commands.Abrir
                     (item.Fatias ?? []).Select(f => new FatiaDaEntrega(f.Codigo, f.ComFlag, f.ComContract)).ToList()));
             }
 
-            var entrega = EntregaEntity.Abrir(aplicacao, pessoa, fluxos, relogio.GetUtcNow().UtcDateTime);
+            var entrega = EntregaEntity.Abrir(aplicacao, pessoa, fluxos, relogio.GetUtcNow().UtcDateTime, request.Nome);
             if (!entrega.IsSuccess)
                 return Result<Guid>.Falha(entrega.Errors.ToArray());
 

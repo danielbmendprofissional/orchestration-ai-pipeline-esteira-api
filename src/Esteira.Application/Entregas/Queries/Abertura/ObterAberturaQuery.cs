@@ -1,0 +1,191 @@
+using Esteira.Application.Aplicacoes;
+using Esteira.Application.Fatias;
+using Esteira.Application.Fatias.Consultas;
+using Esteira.Application.Interfaces.Aplicacoes;
+using Esteira.Application.Interfaces.Fatias;
+using Esteira.Application.Interfaces.Usuario;
+using Esteira.Domain.Common.Resultados;
+using Esteira.Domain.Entregas;
+using MediatR;
+
+namespace Esteira.Application.Entregas.Queries.Abertura
+{
+    // E1a.2: Projeto de código ativo da Aplicação como a Abertura o lê. `Repositorio` = api | frontend pela stack (null = Projeto que não
+    // recebe Fatia); `Versoes` = as versões `X.Y.Z` já atribuídas aos Fluxos do Projeto (a maior é a em produção).
+    public sealed record ProjetoDaAbertura(Guid Id, string Nome, RepositorioFatia? Repositorio, IReadOnlyList<Guid> DependeDe, IReadOnlyList<string> Versoes);
+
+    // Leitura (EsteiraReadContext), por PublicId da Aplicação.
+    public interface IAberturaQuery
+    {
+        Task<IReadOnlyList<ProjetoDaAbertura>> ListarProjetosAsync(Guid aplicacaoPublicId, CancellationToken cancellationToken = default);
+    }
+
+    public sealed record ProjetoDaAberturaDto(Guid Id, string Nome, string? Repositorio, string? VersaoEmProducao, IReadOnlyList<Guid> DependeDe);
+
+    // `Projetos`: Projetos do cadastro que a Fatia toca (Repositório do mapa -> Projeto da mesma stack). `EntregaId` preenchido = `EmEntrega`.
+    public sealed record FatiaDaAberturaDto(
+        string Codigo, string Titulo, IReadOnlyList<Guid> Projetos, bool Flag, string? Risco, IReadOnlyList<string> DependeDe,
+        bool EmEntrega, Guid? EntregaId);
+
+    public sealed record PermissoesDaAberturaDto(bool PodeAbrir);
+
+    public sealed record FatiaArrastadaDto(string Codigo, string Titulo, bool Flag);
+
+    // O que a Fatia `Fatia` arrasta para a produção do Projeto `ProjetoId` sem ter sido escolhida: as outras Prontas do Projeto fora de Entrega.
+    public sealed record VaoJuntoDto(string Fatia, Guid ProjetoId, IReadOnlyList<FatiaArrastadaDto> Arrasta);
+
+    // `Codigo`: a linha `<fatia>-L` do mapa; `Fatia`: a Fatia que ela limpa. `Bloqueia`: Fatia sem flag (ADR-0025); com flag é só dívida.
+    public sealed record LimpezaPendenteDto(string Codigo, string Fatia, bool Bloqueia);
+
+    public sealed record LimpezasDoProjetoDto(Guid ProjetoId, IReadOnlyList<LimpezaPendenteDto> Itens);
+
+    // `Fatia` depende de `Dependencia`, que está Pronta (ou numa Entrega) mas ainda sem versão publicada (não `feito` no mapa): só avisa.
+    public sealed record DependenciaNaoPublicadaDto(string Fatia, string Dependencia);
+
+    public sealed record AvisosDaAberturaDto(
+        IReadOnlyList<VaoJuntoDto> VaoJunto, IReadOnlyList<LimpezasDoProjetoDto> LimpezasPendentes,
+        IReadOnlyList<DependenciaNaoPublicadaDto> DependenciaNaoPublicada);
+
+    public sealed record AberturaDto(
+        Guid AplicacaoId, IReadOnlyList<ProjetoDaAberturaDto> Projetos, IReadOnlyList<FatiaDaAberturaDto> Fatias,
+        PermissoesDaAberturaDto Permissoes, AvisosDaAberturaDto Avisos);
+
+    public sealed record ObterAberturaQuery(Guid Aplicacao) : IRequest<Result<AberturaDto>>;
+
+    public sealed class ObterAberturaHandler(
+        IPainelAplicacaoQuery aplicacoes, IPainelDeFatias painel, IEntregasDasFatiasQuery entregas, IAberturaQuery abertura,
+        IAcessoAplicacaoQuery acesso, IAutorizacaoAplicacao autorizacao, IUsuarioAtual usuario)
+        : IRequestHandler<ObterAberturaQuery, Result<AberturaDto>>
+    {
+        public async Task<Result<AberturaDto>> Handle(ObterAberturaQuery request, CancellationToken cancellationToken)
+        {
+            var visiveis = await aplicacoes.ListarVisiveisAsync(usuario.Id, usuario.EhMor, cancellationToken);
+            var app = visiveis.FirstOrDefault(a => a.Id == request.Aplicacao);
+            var id = app is null ? null : await acesso.ResolverIdAsync(app.Id, cancellationToken);
+            if (app is null || id is null)
+                return Result<AberturaDto>.Falha(AutorizacaoAplicacao.NaoEncontrada);
+
+            var permissao = await autorizacao.ObterAcessoAsync(id.Value, cancellationToken);
+            if (!permissao.EhMor && !permissao.TemPapel)
+                return Result<AberturaDto>.Falha(AutorizacaoAplicacao.NaoEncontrada);
+
+            var resultado = await painel.ObterAsync(app.Entrada, cancellationToken);
+            if (resultado.Situacao == SituacaoDoPainel.Falha && resultado.Erro is { } erro)
+                return Result<AberturaDto>.Falha(erro);
+
+            var projetos = await abertura.ListarProjetosAsync(app.Id, cancellationToken);
+            var emEntrega = await entregas.ListarAsync(app.Id, cancellationToken);
+
+            var traducao = ProjetosPorRepositorio.De(projetos);
+            var porRepositorio = traducao.Mapa;
+            IReadOnlyList<Guid> Tocados(IEnumerable<RepositorioFatia> repos) => traducao.Tocados(repos);
+
+            var prontas = resultado.Fatias.Where(f => f.Estado.Estado == EstadoDaFatia.ProntaParaEntrega).ToList();
+            var fatias = prontas.Select(f =>
+            {
+                var tem = EntregaDe(emEntrega, f.Codigo, out var entregaId);
+                return new FatiaDaAberturaDto(
+                    f.Codigo, PainelErros.Cortar(f.Titulo), Tocados(f.Repositorios), f.Flag, f.Risco, f.DependeDe ?? [], tem, tem ? entregaId : null);
+            }).ToList();
+
+            return Result<AberturaDto>.Sucesso(new AberturaDto(
+                app.Id,
+                projetos.Select(p => new ProjetoDaAberturaDto(
+                    p.Id, p.Nome, p.Repositorio is { } r ? PainelErros.Texto(r) : null, MaiorVersao(p.Versoes), p.DependeDe)).ToList(),
+                fatias,
+                new PermissoesDaAberturaDto(permissao.Pode(OperacaoAplicacao.AbrirEntrega)),
+                new AvisosDaAberturaDto(VaoJunto(prontas, emEntrega, porRepositorio), Limpezas(resultado.Fatias, porRepositorio),
+                    AvisosDeAbertura.DependenciasNaoPublicadas(prontas, resultado.Fatias, emEntrega))));
+        }
+
+        private static bool EntregaDe(IReadOnlyDictionary<string, Guid> emEntrega, string codigo, out Guid entregaId)
+            => emEntrega.TryGetValue(codigo.ToUpperInvariant(), out entregaId);
+
+        private static string? MaiorVersao(IReadOnlyList<string> versoes)
+        {
+            VersaoPublicada? maior = null;
+            foreach (var texto in versoes)
+            {
+                var lida = VersaoPublicada.Criar(texto);
+                if (lida.IsSuccess && lida.Value.CompareTo(maior) > 0)
+                    maior = lida.Value;
+            }
+
+            return maior?.ToString();
+        }
+
+        // Selecionar a Fatia X do Projeto P leva a main de P inteira: as outras Prontas de P, fora de Entrega, vão juntas.
+        private static List<VaoJuntoDto> VaoJunto(
+            List<FatiaLida> prontas, IReadOnlyDictionary<string, Guid> emEntrega, Dictionary<RepositorioFatia, List<Guid>> porRepositorio)
+        {
+            var livres = prontas.Where(f => !EntregaDe(emEntrega, f.Codigo, out _)).ToList();
+            var lista = new List<VaoJuntoDto>();
+            foreach (var f in livres)
+                foreach (var repo in f.Repositorios.Distinct())
+                    foreach (var projeto in porRepositorio.GetValueOrDefault(repo) ?? [])
+                        lista.Add(new VaoJuntoDto(
+                            f.Codigo, projeto,
+                            livres.Where(o => o != f && o.Repositorios.Contains(repo))
+                                .Select(o => new FatiaArrastadaDto(o.Codigo, PainelErros.Cortar(o.Titulo), o.Flag)).ToList()));
+            return lista;
+        }
+
+        private static List<LimpezasDoProjetoDto> Limpezas(IReadOnlyList<FatiaLida> todas, Dictionary<RepositorioFatia, List<Guid>> porRepositorio)
+            => AvisosDeAbertura.Limpezas(todas, porRepositorio);
+    }
+
+    // Regras da leitura que a escrita (`AberturaDeEntrega`) repete: uma só fonte para o aviso e para a recusa.
+    internal static class AvisosDeAbertura
+    {
+        public static bool Feita(FatiaLida f) => f.Status.Equals("feito", StringComparison.OrdinalIgnoreCase);
+
+        // Linha `<código>-L` ainda não `feito`: bloqueia se a Fatia que ela limpa não tem flag; com flag é só dívida (ADR-0025).
+        public static List<LimpezasDoProjetoDto> Limpezas(IReadOnlyList<FatiaLida> todas, Dictionary<RepositorioFatia, List<Guid>> porRepositorio,
+            IReadOnlyCollection<string>? selecionados = null)
+        {
+            var porProjeto = new Dictionary<Guid, List<LimpezaPendenteDto>>();
+            foreach (var l in todas.Where(f => f.LimpezaDe is not null && !Feita(f)))
+            {
+                // A limpeza que a própria Entrega entrega não bloqueia a abertura.
+                if (selecionados is not null && selecionados.Contains(l.Codigo, StringComparer.OrdinalIgnoreCase))
+                    continue;
+                var alvo = todas.FirstOrDefault(f => f.Codigo.Equals(l.LimpezaDe, StringComparison.OrdinalIgnoreCase));
+                var repos = l.Repositorios.Count > 0 ? l.Repositorios : alvo?.Repositorios ?? [];
+                var item = new LimpezaPendenteDto(l.Codigo, l.LimpezaDe!, alvo is { Flag: false } or { FlagConhecido: false });
+                foreach (var projeto in repos.Distinct().SelectMany(r => porRepositorio.GetValueOrDefault(r) ?? []))
+                {
+                    if (!porProjeto.TryGetValue(projeto, out var itens))
+                        porProjeto[projeto] = itens = [];
+                    itens.Add(item);
+                }
+            }
+
+            return porProjeto.Select(p => new LimpezasDoProjetoDto(p.Key, p.Value)).ToList();
+        }
+
+        // Dependência Pronta (ou numa Entrega) que ainda não está `feito` no mapa = sem versão publicada. Ausente do mapa não é aviso: é recusa.
+        public static bool NaoPublicada(FatiaLida? dependencia, bool emEntrega)
+            => dependencia is not null
+               && (dependencia.Estado.Estado == EstadoDaFatia.ProntaParaEntrega || emEntrega)
+               && !Feita(dependencia);
+
+        // Dependência que a Abertura aceita: Pronta, numa Entrega aberta ou `feito`.
+        public static bool Satisfeita(FatiaLida? dependencia, bool emEntrega)
+            => emEntrega || (dependencia is not null && (dependencia.Estado.Estado == EstadoDaFatia.ProntaParaEntrega || Feita(dependencia)));
+
+        public static List<DependenciaNaoPublicadaDto> DependenciasNaoPublicadas(
+            IReadOnlyList<FatiaLida> prontas, IReadOnlyList<FatiaLida> todas, IReadOnlyDictionary<string, Guid> emEntrega)
+        {
+            var lista = new List<DependenciaNaoPublicadaDto>();
+            foreach (var f in prontas)
+                foreach (var d in (f.DependeDe ?? []).Distinct(StringComparer.OrdinalIgnoreCase))
+                {
+                    var achada = todas.FirstOrDefault(x => x.Codigo.Equals(d, StringComparison.OrdinalIgnoreCase));
+                    if (NaoPublicada(achada, emEntrega.ContainsKey(d.ToUpperInvariant())))
+                        lista.Add(new DependenciaNaoPublicadaDto(f.Codigo, achada?.Codigo ?? d));
+                }
+
+            return lista;
+        }
+    }
+}

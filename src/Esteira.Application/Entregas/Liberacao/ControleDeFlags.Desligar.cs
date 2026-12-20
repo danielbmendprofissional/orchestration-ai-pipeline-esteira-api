@@ -89,7 +89,7 @@ namespace Esteira.Application.Entregas.Liberacao
                 return pedidas;
 
             var daEntrega = await liberacoes.ListarDaEntregaAsync(entrega.Id, cancellationToken);
-            entrega.EncerrarSeConcluida([.. daEntrega.Where(l => l.DecididaEm is not null).Select(l => l.Estado)]);
+            entrega.EncerrarSeConcluida([.. daEntrega.Where(l => l.DecididaEm is not null && !l.LiberadaDepois).Select(l => l.Estado)]);
 
             auditoria!.Registrar("Entrega", entrega.PublicId, AcaoAuditoria.Alterou, null, new { fatia = codigo, motivo },
                 new DadosDoRegistro(entrega.AplicacaoId, CategoriaAuditoria.Liberacao, UsuarioNome: contexto.Nome,

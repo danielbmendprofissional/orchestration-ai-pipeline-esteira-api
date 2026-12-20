@@ -38,6 +38,7 @@ namespace Esteira.IoC
             services.AddScoped<IPainelAplicacaoQuery, PainelAplicacaoQuery>();
             services.AddScoped<IProjetoRepositorio, ProjetoRepositorio>();
             services.AddScoped<Esteira.Domain.Entregas.IEntregaRepositorio, Esteira.Data.Entregas.EntregaRepositorio>();
+            services.AddScoped<Esteira.Domain.Entregas.IReservaDeFatias, Esteira.Data.Entregas.ReservaDeFatias>();
             services.AddScoped<Esteira.Domain.Entregas.IOcupacaoAmbienteRepositorio, Esteira.Data.Entregas.OcupacaoAmbienteRepositorio>();
             services.AddScoped<Esteira.Domain.Entregas.IFilaAmbienteRepositorio, Esteira.Data.Entregas.FilaAmbienteRepositorio>();
             services.AddScoped<Esteira.Domain.Entregas.IDeployRepositorio, Esteira.Data.Entregas.DeployRepositorio>();
@@ -97,8 +98,13 @@ namespace Esteira.IoC
             services.AddScoped<Esteira.Domain.Eventos.IWebhookProjetoRepositorio, Esteira.Data.Eventos.WebhookProjetoRepositorio>();
             services.AddScoped<PreparadorDeDecisao>();
             services.AddScoped<IAcoesDaFatiaQuery, AcoesDaFatiaQuery>();
+            services.AddScoped<IEntregasDasFatiasQuery, EntregasDasFatiasQuery>();
+            services.AddScoped<Esteira.Application.Entregas.Queries.Abertura.IAberturaQuery, Esteira.Data.Entregas.AberturaQuery>();
+            services.AddScoped<Esteira.Application.Entregas.Commands.Abrir.IAberturaDeEntrega, Esteira.Application.Entregas.Commands.Abrir.AberturaDeEntrega>();
             services.AddScoped<IOpcoesDeRevisao, OpcoesDeRevisao>();
             services.AddScoped<RevisaoDoPainel>();
+            services.AddScoped<ILiberacoesDoPainelQuery, Esteira.Data.Fatias.LiberacoesDoPainelQuery>();
+            services.AddScoped<Esteira.Application.Fatias.SobreposicaoDaLiberacao>();
             services.AddScoped<RegistrarProgressoDaAcao>();
             services.AddScoped<ContextoGitLabDaAcao>();
             services.AddScoped<ConclusaoDaAcaoBot>();

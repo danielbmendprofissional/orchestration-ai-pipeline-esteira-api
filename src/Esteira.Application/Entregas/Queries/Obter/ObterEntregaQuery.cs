@@ -110,7 +110,8 @@ namespace Esteira.Application.Entregas.Queries.Obter
     public sealed record RollbackDoFluxoDto(string Estado, string ShaAlvo, string Motivo, string Por, bool ContractIgnorado);
 
     public sealed record EntregaDto(
-        Guid Id, IdNomeDto Aplicacao, NomeDto AbertaPor, DateTime AbertaEm, string Estado, string? VezDe, IReadOnlyList<FluxoDaEntregaDto> Fluxos);
+        Guid Id, IdNomeDto Aplicacao, NomeDto AbertaPor, DateTime AbertaEm, string Estado, string? VezDe, IReadOnlyList<FluxoDaEntregaDto> Fluxos,
+        string? Nome = null);
 
     public sealed record ObterEntregaQuery(Guid Id) : IRequest<Result<EntregaDto>>;
 
@@ -144,7 +145,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
             var dadosE7 = e7 ? leitura.Liberacao ?? new LiberacaoDaLeitura([], [], []) : null;
             var estado = dadosE7 is null
                 ? EstadoDaEntrega.Calcular(entrega.Fluxos, emRollback)
-                : entrega.EstadoComLiberacao([.. dadosE7.Fatias.Where(l => l.DecididaEm is not null).Select(l => l.Estado)], emRollback);
+                : entrega.EstadoComLiberacao([.. dadosE7.Fatias.Where(l => l.DecididaEm is not null && !l.LiberadaDepois).Select(l => l.Estado)], emRollback);
             var abriu = false;
             if ((e3 || e7) && pessoas is not null && usuario is not null)
                 abriu = (await pessoas.ObterPorSubAsync(usuario.Id, cancellationToken))?.Id == entrega.AbertaPorPessoaId;
@@ -205,7 +206,8 @@ namespace Esteira.Application.Entregas.Queries.Obter
                 entrega.AbertaEm,
                 EnumKebab.Texto(estado.Estado),
                 estado.VezDe is null ? null : EnumKebab.Texto(estado.VezDe.Value),
-                fluxos));
+                fluxos,
+                entrega.Nome));
         }
 
         // E6.5: as três permissões novas e os motivos saem das mesmas regras das rotas; sem Features:E6 ficam nulas (omitidas).
