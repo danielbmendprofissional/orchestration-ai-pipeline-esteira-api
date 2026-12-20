@@ -6,7 +6,7 @@ namespace Esteira.Application.Fatias
     {
         private static readonly Regex Comentario = new(@"<!--.*?-->", RegexOptions.Singleline, PadroesDeFatia.Limite);
         private static readonly Regex TituloRegex = new(@"^#\s+(?:[A-Za-z]{0,3}\d+[a-z]?\s+[—–-]\s+)?(.+?)\s*$", RegexOptions.None, PadroesDeFatia.Limite);
-        private static readonly Regex Campo = new(@"^(risco|flag|base):\s*(.*?)\s*$", RegexOptions.IgnoreCase, PadroesDeFatia.Limite);
+        private static readonly Regex Campo = new(@"^(risco|flag|base|contract):\s*(.*?)\s*$", RegexOptions.IgnoreCase, PadroesDeFatia.Limite);
 
         // Cabeçalho = tudo antes da primeira seção `## `. Nunca lança.
         public static CabecalhoDaSpec Ler(string? texto)
@@ -14,6 +14,7 @@ namespace Esteira.Application.Fatias
             string? titulo = null, risco = null, baseTexto = null;
             var flag = true;
             var flagPresente = false;
+            var contract = false;
 
             try
             {
@@ -38,6 +39,8 @@ namespace Esteira.Application.Fatias
                     {
                         case "risco": risco = valor.Split(' ')[0].ToLowerInvariant(); break;
                         case "base": baseTexto = valor; break;
+                        // E6: `contract: sim` = a Fatia roda migração contract (invalida o rollback). Ausente ou `não`: false.
+                        case "contract": contract = valor.StartsWith("s", StringComparison.OrdinalIgnoreCase); break;
                         case "flag":
                             flagPresente = true;
                             flag = !valor.StartsWith("n", StringComparison.OrdinalIgnoreCase);
@@ -49,7 +52,7 @@ namespace Esteira.Application.Fatias
             {
             }
 
-            return new CabecalhoDaSpec(titulo, risco, flag, baseTexto, FormatoAnterior: risco is null || baseTexto is null || !flagPresente);
+            return new CabecalhoDaSpec(titulo, risco, flag, baseTexto, FormatoAnterior: risco is null || baseTexto is null || !flagPresente, Contract: contract);
         }
     }
 

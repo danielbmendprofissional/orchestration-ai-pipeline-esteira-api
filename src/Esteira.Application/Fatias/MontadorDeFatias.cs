@@ -62,7 +62,7 @@ namespace Esteira.Application.Fatias
                 spec?.Risco, spec is not null, linha.CaminhoSpec, mae?.Iid, estado,
                 estado.FormatoAnterior || spec?.FormatoAnterior == true,
                 MontarDetalhe(linha, mae, bloco, issues, mrs),
-                spec?.Flag ?? true, linha.DependeDe, linha.LimpezaDe, linha.CaminhoSpec is null || spec is not null);
+                spec?.Flag ?? true, linha.DependeDe, linha.LimpezaDe, linha.CaminhoSpec is null || spec is not null, spec?.Contract == true);
         }
 
         // Só leitura do que já veio: filhas pelo título <código>.<N> — …, tasks do bloco, MRs casadas pelo título da Fatia.

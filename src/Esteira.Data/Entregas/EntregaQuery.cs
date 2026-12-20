@@ -1,3 +1,4 @@
+using Esteira.Application.Entregas;
 using Esteira.Application.Entregas.Queries.Obter;
 using Esteira.Data.Common.Persistence;
 using Esteira.Domain.Aplicacoes;
@@ -8,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Esteira.Data.Entregas
 {
     // Leitura da Entrega (EsteiraReadContext, sem tracking) com Fluxos, Fatias e Etapas.
-    public sealed class EntregaQuery(EsteiraReadContext contexto) : IEntregaQuery
+    public sealed class EntregaQuery(EsteiraReadContext contexto, IOpcoesDaOrquestracao? opcoes = null) : IEntregaQuery
     {
         public async Task<EntregaParaLeitura?> ObterAsync(Guid entregaPublicId, CancellationToken cancellationToken = default)
         {
@@ -39,7 +40,63 @@ namespace Esteira.Data.Entregas
 
             var liberacao = await LerLiberacaoAsync(entrega, ids, cancellationToken);
 
-            return new EntregaParaLeitura(entrega, aplicacao.PublicId, aplicacao.Nome, pessoa ?? string.Empty, projetos, orquestracao, liberacao);
+            // E6.5: os rollbacks (qualquer estado) dos Projetos dos Fluxos; a leitura decide o que é "em rollback" e o que só mostra.
+            var rollbacks = await contexto.Set<RollbackDoProjetoEntity>().Where(r => ids.Contains(r.ProjetoId)).OrderBy(r => r.Id).ToListAsync(cancellationToken);
+
+            // E6 review: só com Features:E4 e Features:E6 ligadas (como a leitura decide `e6`) e só o que o cálculo usa. Sem opções, carrega.
+            IReadOnlyList<FluxoEntity>? fluxosDosProjetos = null;
+            IReadOnlyList<(long ProjetoId, long DependeDeProjetoId)>? dependencias = null;
+            if (opcoes is null || (opcoes.E4Ligada && opcoes.E6Ligada))
+            {
+                fluxosDosProjetos = await LerFluxosDosProjetosAsync(entrega, ids, cancellationToken);
+                dependencias = (await contexto.Set<DependenciaProjetoEntity>()
+                    .Where(d => contexto.Set<ProjetoEntity>().Any(p => p.AplicacaoId == entrega.AplicacaoId && p.Id == d.ProjetoId))
+                    .Select(d => new { d.ProjetoId, d.DependeDeProjetoId }).ToListAsync(cancellationToken))
+                    .Select(d => (d.ProjetoId, d.DependeDeProjetoId)).ToList();
+            }
+
+            return new EntregaParaLeitura(entrega, aplicacao.PublicId, aplicacao.Nome, pessoa ?? string.Empty, projetos, orquestracao, liberacao, rollbacks, fluxosDosProjetos, dependencias);
+        }
+
+        // Para cada Fluxo da Entrega: o publicado vivo e não revertido mais recente depois dele (recusa "só o mais recente"), o alvo (o publicado
+        // vivo, não revertido e com SHA logo antes) e os publicados entre o alvo e ele (`contract`). "Depois"/"antes" é a ordem de publicação (fim da prd;
+        // empate pelo Id), como em RegrasDoRollback. Os da Entrega já vêm carregados; só os outros são lidos.
+        private async Task<IReadOnlyList<FluxoEntity>> LerFluxosDosProjetosAsync(EntregaEntity entrega, List<long> projetoIds, CancellationToken ct)
+        {
+            var publicados = (await contexto.Set<FluxoEntity>()
+                .Where(f => projetoIds.Contains(f.ProjetoId) && f.Etapas.Any(e => e.Etapa == EtapaDoFluxo.Prd && e.Estado == EstadoEtapa.Concluido))
+                .Select(f => new
+                {
+                    f.Id,
+                    f.ProjetoId,
+                    Operavel = f.SuperadoEm == null && f.CanceladoEm == null && f.RevertidoEm == null,
+                    TemSha = f.Sha != null,
+                    PublicadoEm = f.Etapas.Where(e => e.Etapa == EtapaDoFluxo.Prd).Select(e => e.UltimoEventoEm).FirstOrDefault()
+                })
+                .ToListAsync(ct))
+                .Select(p => (p.Id, p.ProjetoId, p.Operavel, p.TemSha, Chave: (p.PublicadoEm, p.Id)))
+                .ToList();
+
+            var necessarios = new HashSet<long>();
+            foreach (var f in entrega.Fluxos)
+            {
+                var chave = RegrasDoRollback.ChaveDePublicacao(f);
+                var doProjeto = publicados.Where(p => p.ProjetoId == f.ProjetoId && p.Id != f.Id).ToList();
+                var posterior = doProjeto.Where(p => p.Operavel && p.Chave.CompareTo(chave) > 0).OrderByDescending(p => p.Chave).FirstOrDefault();
+                if (posterior.Id != 0)
+                    necessarios.Add(posterior.Id);
+                var alvo = doProjeto.Where(p => p.Operavel && p.TemSha && p.Chave.CompareTo(chave) < 0).OrderByDescending(p => p.Chave).FirstOrDefault();
+                if (alvo.Id != 0)
+                    foreach (var p in doProjeto.Where(p => p.Chave.CompareTo(alvo.Chave) >= 0 && p.Chave.CompareTo(chave) <= 0))
+                        necessarios.Add(p.Id);
+            }
+
+            var delaEntrega = entrega.Fluxos.Select(f => f.Id).ToHashSet();
+            var faltam = necessarios.Where(i => !delaEntrega.Contains(i)).ToList();
+            var outros = await contexto.Set<FluxoEntity>()
+                .Include(f => f.Fatias).Include(f => f.Etapas).AsSplitQuery()
+                .Where(f => faltam.Contains(f.Id)).ToListAsync(ct);
+            return [.. entrega.Fluxos.Concat(outros).OrderBy(f => f.Id)];
         }
 
         // E7.6: a Liberação da Entrega, os flags de produção dos Projetos dos Fluxos e as divergências abertas deles.

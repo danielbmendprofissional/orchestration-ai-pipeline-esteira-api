@@ -51,7 +51,8 @@ namespace Esteira.Application.Fatias.Decisoes
         IUnitOfWork uow,
         TimeProvider relogio,
         ILogger<ExecutorDeAcaoBot> log,
-        IEntregaRepositorio? entregas = null)
+        IEntregaRepositorio? entregas = null,
+        Esteira.Application.Entregas.Rollback.IRollbackRepositorio? rollbacks = null)
     {
         private const string CodigoIndisponivel = "gitlab.indisponivel";
         private const string CodigoNaoCancelavel = "gitlab.nao-cancelavel";
@@ -64,6 +65,7 @@ namespace Esteira.Application.Fatias.Decisoes
         private const string CodigoSemTriggerToken = "acao-bot.sem-trigger-token";
         private const string CodigoFluxoSemSha = "acao-bot.fluxo-sem-sha";
         private const string CodigoFluxoSemVersao = "acao-bot.fluxo-sem-versao";
+        private const string CodigoSemShaAlvo = "acao-bot.sem-sha-alvo";
         private const string CodigoMrDaFatiaNaoEncontrada = "acao-bot.mr-nao-encontrada";
         private const string StatusVerde = "success";
         private const string DescricaoDoToken = "esteira-acao-";
@@ -130,6 +132,7 @@ namespace Esteira.Application.Fatias.Decisoes
                 TipoAcaoBot.Liberar => await ExecutarLiberarAsync(acao, cancellationToken),
                 TipoAcaoBot.AplicarFlags => await ExecutarLiberarAsync(acao, cancellationToken),
                 TipoAcaoBot.LerFlags => await ExecutarLiberarAsync(acao, cancellationToken),
+                TipoAcaoBot.Reverter => await ExecutarReverterAsync(acao, cancellationToken),
                 _ => ResultadoDaExecucao.NaoImplementada
             };
         }
@@ -222,7 +225,7 @@ namespace Esteira.Application.Fatias.Decisoes
             if (doQa && alvo.Fluxo.Etapa(EtapaDoFluxo.Qa).Estado == EstadoEtapa.Pulada)
                 return await conclusao.ConfirmarAsync(acao, ct);
 
-            if (alvo.Fluxo.Superado)
+            if (!alvo.Fluxo.Vivo)
                 return await conclusao.ConfirmarAsync(acao, ct);
 
             // E4.5: o `reexecutar` repete o que a Etapa pedia: qa dispara o fluxo; hml e prd promovem (prd depois do Atalho dispara o fluxo em production).
@@ -278,7 +281,7 @@ namespace Esteira.Application.Fatias.Decisoes
                 if (doQa && entregas is not null && await entregas.QaPuladoNoBancoAsync(alvo.Fluxo.Id, ct))
                     return await conclusao.ConfirmarAsync(acao, ct);
 
-                if (alvo.Fluxo.Superado || (entregas is not null && await entregas.FluxoSuperadoNoBancoAsync(alvo.Fluxo.Id, ct)))
+                if (!alvo.Fluxo.Operavel || (entregas is not null && await entregas.FluxoSuperadoNoBancoAsync(alvo.Fluxo.Id, ct)))
                     return await conclusao.ConfirmarAsync(acao, ct);
 
                 var pipeline = await gitlab.CriarPipelinePorTriggerAsync(
@@ -321,7 +324,7 @@ namespace Esteira.Application.Fatias.Decisoes
             if (alvo.Fluxo.Versao is not { } versao)
                 return await conclusao.FalharAsync(acao, CodigoFluxoSemVersao, ct);
 
-            if (alvo.Fluxo.Superado || alvo.Fluxo.RotuladoEm is not null)
+            if (!alvo.Fluxo.Vivo || alvo.Fluxo.RotuladoEm is not null)
                 return await conclusao.ConfirmarAsync(acao, ct);
 
             var tag = $"fluxo/{alvo.Fluxo.PublicId}";
@@ -421,6 +424,65 @@ namespace Esteira.Application.Fatias.Decisoes
             return ResultadoDaExecucao.AguardandoPipeline;
         }
 
+        // E6.4: a Ação `reverter` dispara a pipeline `rollback` (production) sobre o SHA alvo, na tag do Fluxo revertido. Como a `liberar`, segue
+        // `executando` com o PipelineId e quem a conclui é o fim da pipeline (webhook); reentrega com PipelineId não cria outra. Ao criar a pipeline
+        // o RollbackDoProjeto vai de `pedido` a `executando` (mesma gravação do PipelineId). O motivo vai em Comentario, o SHA em ShaAlvo.
+        private async Task<ResultadoDaExecucao> ExecutarReverterAsync(AcaoBotEntity acao, CancellationToken ct)
+        {
+            var doGitLab = await contexto.ResolverAsync(acao, ct);
+            if (doGitLab is null)
+                return await conclusao.FalharAsync(acao, CodigoProjetoNaoEncontrado, ct);
+
+            if (acao.PipelineId is not null)
+                return ResultadoDaExecucao.AguardandoPipeline;
+
+            if (string.IsNullOrWhiteSpace(acao.ShaAlvo))
+                return await conclusao.FalharAsync(acao, CodigoSemShaAlvo, ct);
+
+            var alvo = acao.FluxoId is { } fluxoId && entregas is not null
+                ? await entregas.ObterFluxoParaDisparoAsync(fluxoId, ct)
+                : null;
+            if (alvo is null)
+                return await conclusao.FalharAsync(acao, CodigoFluxoSemSha, ct);
+
+            var token = await gitlab.CriarTriggerTokenAsync(
+                doGitLab.Grupo, doGitLab.ProjetoGitLabId, $"{DescricaoDoToken}{acao.ChaveIdempotencia}", ct);
+            if (!token.IsSuccess)
+                return EhTransitorio(token.Errors[0])
+                    ? ResultadoDaExecucao.Transitoria(token.Errors[0].Code)
+                    : await conclusao.FalharAsync(acao, CodigoSemTriggerToken, ct);
+
+            try
+            {
+                var variaveis = new Dictionary<string, string>
+                {
+                    ["PIPELINE_PROCESS"] = "rollback",
+                    ["PIPELINE_ENV"] = "production",
+                    ["ENTREGA_ID"] = alvo.EntregaPublicId.ToString(),
+                    ["FLUXO_ID"] = alvo.Fluxo.PublicId.ToString(),
+                    ["ROLLBACK_SHA"] = acao.ShaAlvo,
+                    ["ROLLBACK_MOTIVO"] = acao.Comentario ?? string.Empty,
+                };
+                var pipeline = await gitlab.CriarPipelinePorTriggerAsync(
+                    doGitLab.Grupo, doGitLab.ProjetoGitLabId, token.Value.Token, $"fluxo/{alvo.Fluxo.PublicId}", variaveis, ct);
+                if (!pipeline.IsSuccess)
+                    return await TratarErroAsync(acao, pipeline.Errors[0], ct);
+
+                acao.RegistrarPipeline(pipeline.Value);
+                if (rollbacks is not null
+                    && await rollbacks.ObterAbertoDoProjetoAsync(acao.ProjetoId, ct) is { Estado: EstadoDoRollback.Pedido } rollback
+                    && rollback.FluxoRevertidoId == acao.FluxoId)
+                    _ = rollback.Iniciar(relogio.GetUtcNow().UtcDateTime);
+                await uow.SaveChangesAsync();
+            }
+            finally
+            {
+                await ApagarTriggerTokenAsync(doGitLab, token.Value.Id, acao);
+            }
+
+            return ResultadoDaExecucao.AguardandoPipeline;
+        }
+
         private static bool EhPromocao(FluxoEntity fluxo, AmbienteDeploy ambiente) => ambiente switch
         {
             AmbienteDeploy.Hml => true,
@@ -501,8 +563,8 @@ namespace Esteira.Application.Fatias.Decisoes
             if (definitivo is not null)
                 return await TratarErroAsync(acao, definitivo, ct);
 
-            // Só o Fluxo Superado perde a tag. O Atalho cancela a pipeline do qa de um Fluxo vivo: a tag é o que a produção publica.
-            if (alvo.Fluxo.Superado)
+            // Só o Fluxo Superado ou cancelado (E6) perde a tag. O Atalho cancela a pipeline do qa de um Fluxo vivo e o revertido mantém a tag: a produção publica por ela e a pipeline `rollback` a usa como ref.
+            if (!alvo.Fluxo.Vivo)
             {
                 var apagou = await gitlab.ApagarTagAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, $"fluxo/{alvo.Fluxo.PublicId}", ct);
                 if (!apagou.IsSuccess)

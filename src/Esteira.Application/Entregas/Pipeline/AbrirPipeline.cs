@@ -74,7 +74,8 @@ namespace Esteira.Application.Entregas.Pipeline
         IOpcoesDaOrquestracao? opcoesDaOrquestracao = null,
         Esteira.Application.Entregas.Notas.IGeradorDeNotas? geradorDeNotas = null,
         ILiberacaoRepositorio? liberacoes = null,
-        Esteira.Application.Interfaces.Fatias.IAcaoBotRepositorio? acoes = null) : IAbrirPipeline
+        Esteira.Application.Interfaces.Fatias.IAcaoBotRepositorio? acoes = null,
+        Esteira.Application.Entregas.Rollback.IRollbackRepositorio? rollbacks = null) : IAbrirPipeline
     {
         private static readonly Erro NaoSuportado = new("pipeline.processo-nao-suportado", "O processo não é suportado por esta versão da Esteira.", TipoErro.Failure);
         private static readonly Erro SemEntrega = new("pipeline.sem-entrega-aberta", "Não há Entrega aberta para este Fluxo.", TipoErro.Conflict);
@@ -84,11 +85,14 @@ namespace Esteira.Application.Entregas.Pipeline
         private static readonly Erro AtalhoObrigatorio = new("pipeline.atalho-obrigatorio", "O Atalho exige atalho_por e atalho_motivo.", TipoErro.Failure);
         private static readonly Erro EtapaAnteriorBloqueada = new("pipeline.etapa-anterior-bloqueada", "Uma Etapa anterior do Fluxo está bloqueada; corrija e reexecute antes de promover.", TipoErro.Conflict);
         private static readonly Erro FluxoSuperado = new("pipeline.fluxo-superado", "O Fluxo foi Superado por outro mais novo.", TipoErro.Conflict);
+        private static readonly Erro FluxoCancelado = new("pipeline.fluxo-cancelado", "O Fluxo foi cancelado.", TipoErro.Conflict);
         private static readonly Erro EtapaPulada = new("pipeline.etapa-pulada", "A Etapa qa deste Fluxo foi pulada pelo Atalho; a pipeline do qa não deve rodar.", TipoErro.Conflict);
         private static readonly Erro SemVersao = new("pipeline.sem-versao", "O Fluxo ainda não tem versão.", TipoErro.Conflict);
         private static readonly Erro VersaoDiferente = new("pipeline.versao-diferente", "A versão difere da gravada no Fluxo.", TipoErro.Conflict);
         private static readonly Erro ProducaoNaoConcluida = new("pipeline.producao-nao-concluida", "A produção do Fluxo ainda não concluiu.", TipoErro.Conflict);
         private static readonly Erro SemAcaoDeFlag = new("pipeline.sem-acao-de-flag", "Não há Ação de liberação ou de flag em execução para este Fluxo.", TipoErro.Conflict);
+        private static readonly Erro SemAcaoDeRollback = new("pipeline.sem-acao-de-rollback", "Não há Ação de rollback em execução para este Fluxo.", TipoErro.Conflict);
+        private static readonly Erro ProjetoEmRollback = new("pipeline.projeto-em-rollback", "O Projeto está em rollback: a correção precisa concluir a produção antes de outro Fluxo ser promovido.", TipoErro.Conflict);
         private const int TentativasDeReserva = 3;
         private static readonly Erro ConflitoDeGravacao = new("pipeline.conflito-de-gravacao", "Outra gravação concorrente no mesmo Fluxo; tente de novo.", TipoErro.Conflict);
         private static readonly Erro CorpoInvalido = new("pipeline.corpo-invalido", "O corpo da requisição é inválido.", TipoErro.Failure);
@@ -109,6 +113,10 @@ namespace Esteira.Application.Entregas.Pipeline
             // E7.3: `liberacao` e `flag` (production) só com Features:E7; sem ela recusa como na E5.
             else if (entrada.Process is "liberacao" or "flag" && entrada.Env == "production" && opcoesDaOrquestracao?.E7Ligada == true)
                 return await AbrirLiberacaoAsync(entrada, cancellationToken);
+            // E6.4: `rollback` (production) do Fluxo revertido, com a Ação `reverter` executando. Só com Features:E6
+            // (o feature_flags completo do banco é da E7); sem ela recusa como na E7.
+            else if (entrada.Process == "rollback" && entrada.Env == "production" && opcoesDaOrquestracao?.E6Ligada == true)
+                return await AbrirRollbackAsync(entrada, cancellationToken);
             else return NaoSuportado;
 
             // 4. Entrega aberta e Fluxo dela, do Projeto do token.
@@ -118,8 +126,8 @@ namespace Esteira.Application.Entregas.Pipeline
             if (entrega is null || fluxo is null || fluxo.ProjetoId != projetoId)
                 return SemEntrega;
             // E4: Fluxo Superado (a Entrega pode já ter encerrado por isso) recusa com o motivo certo, antes de qualquer gravação.
-            if (fluxo.Superado)
-                return FluxoSuperado;
+            if (!fluxo.Vivo)
+                return fluxo.Cancelado ? FluxoCancelado : FluxoSuperado;
             // E4 review r11 (fail-closed): o Atalho pulou o qa; a pipeline que ainda chegou aqui não registra Artefato, Deploy nem muda Etapa.
             if (orquestrador?.Ativo == true && fluxoProcesso && ambiente == AmbienteDeploy.Qa && fluxo.Etapa(EtapaDoFluxo.Qa).Estado == EstadoEtapa.Pulada)
                 return EtapaPulada;
@@ -130,6 +138,11 @@ namespace Esteira.Application.Entregas.Pipeline
             var cadastro = await projetos.ObterAmbienteAsync(fluxo.ProjetoId, ambiente, cancellationToken);
             if (cadastro is null || !cadastro.Habilitado)
                 return Desabilitado;
+
+            // E6.5 (critério 14): Projeto em rollback não promove Fluxo para a produção (`promocao` e `fluxo`, o Atalho não pula). A exceção do hotfix é da E3c.
+            if (ambiente == AmbienteDeploy.Producao && opcoesDaOrquestracao?.E6Ligada == true && rollbacks is not null
+                && await rollbacks.ObterAbertoDoProjetoAsync(fluxo.ProjetoId, cancellationToken) is not null)
+                return ProjetoEmRollback;
 
             // 6. SHA.
             if (promocao)
@@ -332,8 +345,8 @@ namespace Esteira.Application.Entregas.Pipeline
             var fluxo = entrega?.Fluxos.FirstOrDefault(f => f.PublicId == entrada.FluxoId);
             if (entrega is null || fluxo is null || fluxo.ProjetoId != projetoId)
                 return SemEntrega;
-            if (fluxo.Superado)
-                return FluxoSuperado;
+            if (!fluxo.Vivo)
+                return fluxo.Cancelado ? FluxoCancelado : FluxoSuperado;
             if (fluxo.Sha is null)
                 return SemArtefato;
             if (fluxo.Sha != entrada.Sha)
@@ -352,6 +365,29 @@ namespace Esteira.Application.Entregas.Pipeline
             return Result<AbrirPipelineResposta>.Sucesso(new AbrirPipelineResposta(featureFlags, lista, teto));
         }
 
+        // E6.4: o `rollback` confere o Fluxo revertido (Entrega e Projeto do token), a Ação `reverter` executando e o `sha` igual ao ShaAlvo dela (nunca
+        // o SHA do próprio Fluxo: a pipeline publica o Artefato anterior), e responde com os Destinos de produção e o feature_flags completo do
+        // Projeto vindo do banco; nunca grava. Não exige a Entrega aberta: o rollback roda depois de ela concluir.
+        private async Task<Result<AbrirPipelineResposta>> AbrirRollbackAsync(AbrirPipelineEntrada entrada, CancellationToken ct)
+        {
+            var projetoId = await projetosPorCaminho.ObterIdAtivoAsync(entrada.Projeto, ct);
+            var entrega = projetoId is null ? null : await entregas.ObterPorPublicIdAsync(entrada.EntregaId, ct);
+            var fluxo = entrega?.Fluxos.FirstOrDefault(f => f.PublicId == entrada.FluxoId);
+            if (entrega is null || fluxo is null || fluxo.ProjetoId != projetoId)
+                return SemEntrega;
+
+            var acao = acoes is null ? null : await acoes.ObterEmExecucaoDoFluxoAsync(fluxo.Id, Esteira.Domain.Fatias.TipoAcaoBot.Reverter, ct);
+            if (acao is null || liberacoes is null)
+                return SemAcaoDeRollback;
+            if (acao.ShaAlvo != entrada.Sha)
+                return ShaDiferente;
+
+            var lista = await destinos.ListarAsync(fluxo.ProjetoId, AmbienteDeploy.Producao, ct);
+            var teto = await tetoCusto.ObterAsync(entrega.AplicacaoId, ct) ?? opcoesAgentes.TetoCustoPadraoUsd;
+            var featureFlags = fluxo.FeatureFlags(AmbienteDeploy.Producao, await liberacoes.ListarFlagsDeProducaoAsync(fluxo.ProjetoId, ct));
+            return Result<AbrirPipelineResposta>.Sucesso(new AbrirPipelineResposta(featureFlags, lista, teto));
+        }
+
         // E4b.5: o `rotulo` só confere o Fluxo (Entrega, Superado, SHA, versão, prd concluida) e responde 200 mínimo; nunca grava.
         private async Task<Result<AbrirPipelineResposta>> AbrirRotuloAsync(AbrirPipelineEntrada entrada, CancellationToken ct)
         {
@@ -360,8 +396,8 @@ namespace Esteira.Application.Entregas.Pipeline
             var fluxo = entrega?.Fluxos.FirstOrDefault(f => f.PublicId == entrada.FluxoId);
             if (entrega is null || fluxo is null || fluxo.ProjetoId != projetoId)
                 return SemEntrega;
-            if (fluxo.Superado)
-                return FluxoSuperado;
+            if (!fluxo.Vivo)
+                return fluxo.Cancelado ? FluxoCancelado : FluxoSuperado;
             if (entrega.Situacao != SituacaoEntrega.Aberta)
                 return SemEntrega;
             if (fluxo.Sha != entrada.Sha)

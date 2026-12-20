@@ -38,5 +38,20 @@ namespace Esteira.Data.Entregas
                 dependencias[p.Id].Where(publicos.ContainsKey).Select(d => publicos[d]).ToList(),
                 versoes[p.Id].ToList())).ToList();
         }
+
+        public async Task<IReadOnlyList<Guid>> ListarProjetosEmRollbackAsync(Guid aplicacaoPublicId, CancellationToken cancellationToken = default)
+            => await (
+                from r in contexto.Set<RollbackDoProjetoEntity>()
+                join p in contexto.Set<ProjetoEntity>() on r.ProjetoId equals p.Id
+                join a in contexto.Set<AplicacaoEntity>() on p.AplicacaoId equals a.Id
+                where a.PublicId == aplicacaoPublicId && r.EncerradoEm == null
+                select p.PublicId).Distinct().ToListAsync(cancellationToken);
+
+        public async Task<IReadOnlyList<string>> ListarFatiasALimparAsync(Guid aplicacaoPublicId, CancellationToken cancellationToken = default)
+            => await (
+                from c in contexto.Set<CancelamentoDeFatiaEntity>()
+                join a in contexto.Set<AplicacaoEntity>() on c.AplicacaoId equals a.Id
+                where a.PublicId == aplicacaoPublicId && c.Destino == DestinoDoCodigo.Reverter
+                select c.CodigoFatia).Distinct().ToListAsync(cancellationToken);
     }
 }

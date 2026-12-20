@@ -49,6 +49,10 @@ namespace Esteira.Application.Aplicacoes
         // Aprovador de negócio ou MOR (E7b): Excluir uma Fatia aguardando liberação (a limpeza é da E8b).
         ExcluirFatia,
         // Aprovador de negócio, Publicador ou MOR (E7): Desligar e Reaplicar o flag de uma Fatia em produção (resposta a um alerta).
-        AlterarFlag
+        AlterarFlag,
+        // Publicador ou MOR (E6): cancelar Fluxo ou Entrega (socorro; a regra de autoaprovação da E3 não se aplica).
+        CancelarFluxo,
+        // Publicador ou MOR (E6): Rollback de produção, Voltar a Entrega e Reexecutar o rollback.
+        ReverterProducao
     }
 }

@@ -1,10 +1,12 @@
 using Esteira.Api.Erros;
 using Esteira.Api.Features;
 using Esteira.Application.Entregas.Aprovacoes;
+using Esteira.Application.Entregas.Cancelamento;
 using Esteira.Application.Entregas.Liberacao;
 using Esteira.Application.Entregas.Notas;
 using Esteira.Application.Entregas.Orquestracao;
 using Esteira.Application.Entregas.Queries.Obter;
+using Esteira.Application.Entregas.Rollback;
 using Esteira.Domain.Common.Resultados;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
@@ -76,6 +78,100 @@ namespace Esteira.Api.Controllers
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
         public async Task<Result> Substituir(Guid entregaId, Guid fluxoId, [FromBody] MotivoRequest? corpo, CancellationToken cancellationToken)
             => await mediator.Send(new SubstituirFluxoCommand(entregaId, fluxoId, corpo?.Motivo), cancellationToken);
+
+        // E6.2: corpos anuláveis de propósito (a ausência cai em 400 cancelamento.destino-invalido / cancelamento.motivo-invalido, não em 400 de binding).
+        public sealed record CancelarFluxoRequest(string? Destino, string? Motivo, string? Escopo);
+
+        public sealed record CancelarEntregaRequest(string? Destino, string? Motivo);
+
+        // E6.2: Cancelar Fluxo (Publicador ou MOR; 404 igual para sem papel e inexistente, 403 só com papel sem a ação). `escopo` (`entrega-inteira`|`desvincular`)
+        // é obrigatório só se a Entrega tem outro Fluxo vivo (422 cancelamento.escopo-obrigatorio). 409 cancelamento.fluxo-invalido (inclui prd em execução)
+        // e cancelamento.dependente. Sob `Features:E6` (e `Features:E4`).
+        [HttpPost("{entregaId:guid}/fluxos/{fluxoId:guid}/cancelar")]
+        [FeatureFlag("E4")]
+        [FeatureFlag("E6")]
+        [ProducesResponseType(StatusCodes.Status202Accepted)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status422UnprocessableEntity)]
+        public async Task<IActionResult> CancelarFluxo(Guid entregaId, Guid fluxoId, [FromBody] CancelarFluxoRequest? corpo, CancellationToken cancellationToken)
+        {
+            var resultado = await mediator.Send(new CancelarFluxoCommand(entregaId, fluxoId, corpo?.Destino, corpo?.Motivo, corpo?.Escopo), cancellationToken);
+            return resultado.IsSuccess ? Accepted() : new ObjectResult(resultado);
+        }
+
+        // E6.2: cancela a Entrega inteira (todos os Fluxos vivos, mesmo destino e motivo). Mesmas permissões e erros do Cancelar Fluxo, sem escopo.
+        [HttpPost("{entregaId:guid}/cancelar")]
+        [FeatureFlag("E4")]
+        [FeatureFlag("E6")]
+        [ProducesResponseType(StatusCodes.Status202Accepted)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        public async Task<IActionResult> CancelarEntrega(Guid entregaId, [FromBody] CancelarEntregaRequest? corpo, CancellationToken cancellationToken)
+        {
+            var resultado = await mediator.Send(new CancelarEntregaCommand(entregaId, corpo?.Destino, corpo?.Motivo), cancellationToken);
+            return resultado.IsSuccess ? Accepted() : new ObjectResult(resultado);
+        }
+
+        // E6.3: corpo anulável de propósito (a ausência cai em 400 rollback.motivo-invalido, não em 400 de binding).
+        public sealed record RollbackRequest(string? Motivo, bool? IgnorarContract, string? MotivoContract);
+
+        // E6.3: Rollback de produção de um Fluxo (só `producao`, prd concluida ou falhou, não revertido) para o Artefato anterior do Projeto.
+        // Publicador ou MOR (404 igual para sem papel e inexistente, 403 só com papel sem a ação); motivo 10 a 2000. 409: rollback.fluxo-invalido,
+        // rollback.sem-versao-anterior, rollback.ja-em-rollback, rollback.contract-aplicado (cita Fatia e Fluxo), rollback.dependente-ligado.
+        // `ignorarContract` + `motivoContract` só para o MOR (403 rollback.ignorar-contract-so-mor). Sob `Features:E6` (e `Features:E4`).
+        [HttpPost("{entregaId:guid}/fluxos/{fluxoId:guid}/rollback")]
+        [FeatureFlag("E4")]
+        [FeatureFlag("E6")]
+        [ProducesResponseType(StatusCodes.Status202Accepted)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        public async Task<IActionResult> PedirRollback(Guid entregaId, Guid fluxoId, [FromBody] RollbackRequest? corpo, CancellationToken cancellationToken)
+        {
+            var resultado = await mediator.Send(new PedirRollbackCommand(entregaId, fluxoId, corpo?.Motivo, corpo?.IgnorarContract, corpo?.MotivoContract), cancellationToken);
+            return resultado.IsSuccess ? Accepted() : new ObjectResult(resultado);
+        }
+
+        // E6.3: Voltar a Entrega: um Rollback por Fluxo publicado, o front antes da API. Mesmo corpo, permissões e erros; se algum Projeto não pode, 409 e nada é gravado.
+        [HttpPost("{entregaId:guid}/rollback")]
+        [FeatureFlag("E4")]
+        [FeatureFlag("E6")]
+        [ProducesResponseType(StatusCodes.Status202Accepted)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        public async Task<IActionResult> VoltarEntrega(Guid entregaId, [FromBody] RollbackRequest? corpo, CancellationToken cancellationToken)
+        {
+            var resultado = await mediator.Send(new VoltarEntregaCommand(entregaId, corpo?.Motivo, corpo?.IgnorarContract, corpo?.MotivoContract), cancellationToken);
+            return resultado.IsSuccess ? Accepted() : new ObjectResult(resultado);
+        }
+
+        // E6.4: Reexecutar o rollback que falhou (tentativa + 1, Ação nova com chave nova). Sem corpo. Publicador ou MOR (404 igual para sem papel e
+        // inexistente, 403 só com papel sem a ação). 409 rollback.reexecucao-invalida se o rollback do Fluxo não está `falhou`. Sob `Features:E6` (e `Features:E4`).
+        [HttpPost("{entregaId:guid}/fluxos/{fluxoId:guid}/rollback/reexecutar")]
+        [FeatureFlag("E4")]
+        [FeatureFlag("E6")]
+        [ProducesResponseType(StatusCodes.Status202Accepted)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        public async Task<IActionResult> ReexecutarRollback(Guid entregaId, Guid fluxoId, CancellationToken cancellationToken)
+        {
+            var resultado = await mediator.Send(new ReexecutarRollbackCommand(entregaId, fluxoId), cancellationToken);
+            return resultado.IsSuccess ? Accepted() : new ObjectResult(resultado);
+        }
 
         // Corpo opcional do Reexecutar (E4.8): `reconstruir: true` pede "Reexecutar reconstruindo a imagem" (Aprovador técnico ou MOR).
         public sealed record ReexecutarRequest(bool? Reconstruir);

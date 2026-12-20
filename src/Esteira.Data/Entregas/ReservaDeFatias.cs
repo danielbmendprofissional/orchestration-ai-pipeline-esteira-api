@@ -18,7 +18,7 @@ namespace Esteira.Data.Entregas
                 from ff in contexto.Set<FluxoFatiaEntity>().AsNoTracking()
                 join f in contexto.Set<FluxoEntity>().AsNoTracking() on ff.FluxoId equals f.Id
                 join e in contexto.Set<EntregaEntity>().AsNoTracking() on f.EntregaId equals e.Id
-                where e.AplicacaoId == aplicacaoId && e.Situacao == SituacaoEntrega.Aberta && f.SuperadoEm == null
+                where e.AplicacaoId == aplicacaoId && e.Situacao == SituacaoEntrega.Aberta && f.SuperadoEm == null && f.CanceladoEm == null
                       && maiusculos.Contains(ff.CodigoFatia.ToUpper())
                 select ff.CodigoFatia.ToUpper())
                 .Distinct().ToListAsync(cancellationToken);

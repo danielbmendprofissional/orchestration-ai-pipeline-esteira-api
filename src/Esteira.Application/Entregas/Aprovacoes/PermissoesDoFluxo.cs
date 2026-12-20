@@ -12,7 +12,15 @@ namespace Esteira.Application.Entregas.Aprovacoes
         // E7.6: só com Features:E7 (omitidos da resposta quando nulos).
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? PodeLiberar = null,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? PodeDesligar = null,
-        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? PodeReaplicar = null);
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? PodeReaplicar = null,
+        // E6.5: só com Features:E6 (omitidos quando nulos). `MotivoDeNaoPoder`: botão (`cancelar`, `reverter`, `voltarEntrega`) -> código do erro que a rota devolveria.
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? PodeCancelar = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? PodeReverter = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? PodeVoltarEntrega = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, string>? MotivoDeNaoPoder = null,
+        // E6 review: `PodeDesvincular` (cancelar só este Fluxo e desvincular o outro) e `PodeCancelarEntrega` (cancelar a Entrega inteira); chaves `desvincular`/`cancelarEntrega` em MotivoDeNaoPoder.
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? PodeDesvincular = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? PodeCancelarEntrega = null);
 
     // Permissões do Fluxo na leitura da Entrega (spec 05). Mesmas regras das rotas de DecidirEtapaHandler: o papel vem de
     // AcessoAplicacao.Pode(operação), o estado é o que a transição do domínio exige e "quem abriu" só barra aprovar/confirmar
@@ -32,8 +40,8 @@ namespace Esteira.Application.Entregas.Aprovacoes
             if (!e3Ligada)
                 return new PermissoesDoFluxoDto(false, false, false, false, false, podeSubstituir, podeReexecutar);
 
-            // Superado não aceita decisão humana (Substituir e Reexecutar já recusam por conta própria).
-            if (fluxo.Superado)
+            // Superado, cancelado ou revertido não aceita decisão humana (Substituir e Reexecutar já recusam por conta própria).
+            if (!fluxo.Operavel)
                 return new PermissoesDoFluxoDto(false, false, false, false, false, podeSubstituir, podeReexecutar);
 
             var naoDecide = leitorAbriu && !acesso.EhMor;
@@ -60,12 +68,12 @@ namespace Esteira.Application.Entregas.Aprovacoes
 
         // Mesma regra da rota Reexecutar: Etapa falhou de Fluxo vivo e o papel certo.
         public static bool PodeReexecutar(FluxoEntity fluxo, EtapaFluxoEntity etapa, AcessoAplicacao acesso)
-            => !fluxo.Superado && etapa.Etapa is EtapaDoFluxo.Qa or EtapaDoFluxo.Hml or EtapaDoFluxo.Prd
+            => fluxo.Operavel && etapa.Etapa is EtapaDoFluxo.Qa or EtapaDoFluxo.Hml or EtapaDoFluxo.Prd
                 && etapa.Estado == EstadoEtapa.Falhou && acesso.Pode(OperacaoDeReexecutar(etapa.Etapa));
 
         // Mesma regra da rota Substituir: Fluxo vivo na fila do hml e Publicador (ou MOR).
         public static bool PodeSubstituir(FluxoEntity fluxo, AcessoAplicacao acesso, bool naFilaDoHml)
-            => !fluxo.Superado && naFilaDoHml && acesso.Pode(OperacaoAplicacao.Substituir);
+            => fluxo.Operavel && naFilaDoHml && acesso.Pode(OperacaoAplicacao.Substituir);
 
         private static bool Decidida(EtapaFluxoEntity e) => e.Estado is EstadoEtapa.Concluido or EstadoEtapa.Reprovada;
     }

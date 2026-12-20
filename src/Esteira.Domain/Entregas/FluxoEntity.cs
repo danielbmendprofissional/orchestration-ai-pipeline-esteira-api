@@ -57,7 +57,7 @@ namespace Esteira.Domain.Entregas
         }
 
         // E4b: minor <-> major enquanto a prd não foi confirmada e não há número. Mesmo tipo: sucesso sem mudança.
-        public bool TipoTravado => Superado || Versao is not null || Etapa(EtapaDoFluxo.Prd).ConfirmadaEm is not null;
+        public bool TipoTravado => Superado || Cancelado || Versao is not null || Etapa(EtapaDoFluxo.Prd).ConfirmadaEm is not null;
 
         public Result AlterarTipoDaMudanca(TipoMudanca tipo)
         {
@@ -121,13 +121,13 @@ namespace Esteira.Domain.Entregas
         // E4: no qa, o Fluxo mais velho do mesmo Projeto, ainda vivo e com o qa não aprovado (concluido/pulada seguem), é Superado.
         public bool ElegivelParaSuperarNoQa(FluxoEntity novo)
         {
-            if (Superado || novo.ProjetoId != ProjetoId || Id >= novo.Id)
+            if (!Operavel || novo.ProjetoId != ProjetoId || Id >= novo.Id)
                 return false;
 
             return Etapa(EtapaDoFluxo.Qa).Estado is not (EstadoEtapa.Concluido or EstadoEtapa.Pulada);
         }
 
-        // E4 (ADR-0021): quando a ocupação do Ambiente é liberada. falhou e bloqueada mantêm. `reservouProducao`: o Fluxo acabou de
+        // E4 (ADR-0021): quando a ocupação do Ambiente é liberada. O Fluxo Revertido (E6) é terminal e também libera. falhou e bloqueada mantêm. `reservouProducao`: o Fluxo acabou de
         // reservar a produção (o hml sai junto). qa não tem ocupação.
         public bool DeveLiberarOcupacao(AmbienteDeploy ambiente, bool reservouProducao)
         {
@@ -135,9 +135,9 @@ namespace Esteira.Domain.Entregas
 
             return ambiente switch
             {
-                AmbienteDeploy.Hml => Superado || reservouProducao
+                AmbienteDeploy.Hml => Superado || Cancelado || Revertido || reservouProducao
                     || Etapa(EtapaDoFluxo.Hml).Estado is EstadoEtapa.Reprovada or EstadoEtapa.Pulada,
-                AmbienteDeploy.Producao => Superado || Etapa(EtapaDoFluxo.Prd).Estado == EstadoEtapa.Concluido,
+                AmbienteDeploy.Producao => Superado || Cancelado || Revertido || Etapa(EtapaDoFluxo.Prd).Estado == EstadoEtapa.Concluido,
                 _ => false
             };
         }
@@ -155,7 +155,7 @@ namespace Esteira.Domain.Entregas
                 if (fluxo._fatias.Any(f => f.CodigoFatia == codigo))
                     return new Erro("entrega.fatia-duplicada", $"A Fatia {codigo} aparece mais de uma vez no mesmo Projeto.", TipoErro.Validation);
 
-                fluxo._fatias.Add(new FluxoFatiaEntity(codigo, fatia.ComFlag));
+                fluxo._fatias.Add(new FluxoFatiaEntity(codigo, fatia.ComFlag, fatia.ComContract));
             }
 
             fluxo._etapas.Add(new EtapaFluxoEntity(EtapaDoFluxo.Abertura, EstadoEtapa.Concluido, abertaEm));
@@ -228,10 +228,11 @@ namespace Esteira.Domain.Entregas
     {
         private FluxoFatiaEntity() { }
 
-        internal FluxoFatiaEntity(string codigoFatia, bool comFlag)
+        internal FluxoFatiaEntity(string codigoFatia, bool comFlag, bool comContract = false)
         {
             CodigoFatia = codigoFatia;
             ComFlag = comFlag;
+            ComContract = comContract;
         }
 
         public long FluxoId { get; private set; }
@@ -239,5 +240,7 @@ namespace Esteira.Domain.Entregas
         public string CodigoFatia { get; private set; } = default!;
         // Espelha `flag: sim|não` da spec no momento da abertura.
         public bool ComFlag { get; private set; }
+        // E6: espelha `contract: sim|não` da spec da Fatia na abertura (a Fatia roda migração `contract`); ausente = false.
+        public bool ComContract { get; private set; }
     }
 }

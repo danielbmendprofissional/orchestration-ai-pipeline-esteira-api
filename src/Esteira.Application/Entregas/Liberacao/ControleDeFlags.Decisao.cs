@@ -43,6 +43,10 @@ namespace Esteira.Application.Entregas.Liberacao
             if (projetos is null || acoes is null || notas is null || uow is null || auditoria is null || publicador is null)
                 throw new InvalidOperationException("ControleDeFlags sem as dependências da decisão da Liberação.");
 
+            var emRollback = await ConferirProjetoEmRollbackAsync(entrega, fatias, cancellationToken);
+            if (!emRollback.IsSuccess)
+                return emRollback;
+
             // Regra da E3: quem abriu o Fluxo (a Entrega) não libera; o MOR libera, marcado como autoaprovação e com motivo.
             var autoaprovacao = entrega.AbertaPorPessoaId == contexto.PessoaId;
             var motivo = contexto.MotivoAutoaprovacao?.Trim();
@@ -56,7 +60,7 @@ namespace Esteira.Application.Entregas.Liberacao
 
             var agora = relogio.GetUtcNow().UtcDateTime;
             var codigos = fatias.Select(f => (f ?? string.Empty).Trim().ToUpperInvariant()).Distinct().ToList();
-            var vivos = entrega.Fluxos.Where(f => !f.Superado).ToList();
+            var vivos = entrega.Fluxos.Where(f => f.Vivo).ToList();
 
             // Fatia api + frontend com Fluxo fora da produção: só vale enquanto a decisão cabe (decidida é decidida).
             if (entrega.LiberacaoDecididaEm is null)

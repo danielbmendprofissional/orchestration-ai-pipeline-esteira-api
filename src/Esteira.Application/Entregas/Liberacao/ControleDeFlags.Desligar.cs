@@ -46,6 +46,10 @@ namespace Esteira.Application.Entregas.Liberacao
             if (entrega is null)
                 return Result.Falha(FlagErros.NaoEstaLigada(codigo));
 
+            var emRollback = await ConferirProjetoEmRollbackAsync(entrega, [codigo], cancellationToken);
+            if (!emRollback.IsSuccess)
+                return emRollback;
+
             var (arestas, nomes, daEsteira) = await ProjetosDaFatiaAsync(contexto.AplicacaoId, cancellationToken);
             var linhas = (await LinhasDaFatiaAsync(entrega, codigo, daEsteira, cancellationToken)).Where(l => l.Linha.Ligado).ToList();
             if (linhas.Count == 0)
@@ -102,6 +106,10 @@ namespace Esteira.Application.Entregas.Liberacao
             var entrega = liberacao is null ? null : await liberacoes.ObterEntregaAsync(liberacao.EntregaId, cancellationToken);
             if (liberacao is null || entrega is null || liberacao.SemFlag)
                 return Result.Falha(FlagErros.SemEstado(codigo));
+
+            var emRollback = await ConferirProjetoEmRollbackAsync(entrega, [codigo], cancellationToken);
+            if (!emRollback.IsSuccess)
+                return emRollback;
 
             // Fatia que falhou ao liberar: reaplicar é reexecutar a Liberação (as Ações Liberar, tentativa +1).
             if (liberacao.Estado == EstadoLiberacao.FalhaAoLiberar)
@@ -162,7 +170,7 @@ namespace Esteira.Application.Entregas.Liberacao
             EntregaEntity entrega, string codigo, HashSet<long> daEsteira, CancellationToken ct)
         {
             var linhas = new List<(FluxoEntity, FlagDoAmbienteEntity)>();
-            foreach (var fluxo in entrega.Fluxos.Where(f => !f.Superado && !daEsteira.Contains(f.ProjetoId) && f.Fatias.Any(x => x.CodigoFatia == codigo && x.ComFlag)))
+            foreach (var fluxo in entrega.Fluxos.Where(f => f.Vivo && !daEsteira.Contains(f.ProjetoId) && f.Fatias.Any(x => x.CodigoFatia == codigo && x.ComFlag)))
                 if (await liberacoes.ObterFlagAsync(fluxo.ProjetoId, codigo, ct) is { } linha)
                     linhas.Add((fluxo, linha));
 

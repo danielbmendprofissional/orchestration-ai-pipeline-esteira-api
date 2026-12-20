@@ -626,6 +626,65 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                     b.ToTable("RegistroAuditoria", "esteira");
                 });
 
+            modelBuilder.Entity("Esteira.Domain.Entregas.CancelamentoDeFatiaEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("AplicacaoId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("CanceladoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CanceladoPorNome")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("CanceladoPorSub")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("CodigoFatia")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Destino")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<long>("FluxoId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Motivo")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<Guid>("PublicId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PublicId")
+                        .IsUnique();
+
+                    b.HasIndex("AplicacaoId", "CodigoFatia");
+
+                    b.HasIndex("FluxoId", "CodigoFatia")
+                        .IsUnique();
+
+                    b.ToTable("CancelamentoDeFatia", "esteira", t =>
+                        {
+                            t.HasCheckConstraint("CK_CancelamentoDeFatia_Destino", "\"Destino\" IN ('reverter', 'absorver')");
+                        });
+                });
+
             modelBuilder.Entity("Esteira.Domain.Entregas.DeployEntity", b =>
                 {
                     b.Property<long>("Id")
@@ -970,8 +1029,29 @@ namespace Esteira.Data.Common.Persistence.Migracoes
 
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
 
+                    b.Property<DateTime?>("CanceladoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CanceladoPorNome")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("CanceladoPorSub")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("DestinoDoCodigo")
+                        .HasColumnType("text");
+
+                    b.Property<long?>("DesvinculadaDeEntregaId")
+                        .HasColumnType("bigint");
+
                     b.Property<long>("EntregaId")
                         .HasColumnType("bigint");
+
+                    b.Property<string>("MotivoCancelamento")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
 
                     b.Property<DateTime?>("NotasGeradasEm")
                         .HasColumnType("timestamp with time zone");
@@ -981,6 +1061,12 @@ namespace Esteira.Data.Common.Persistence.Migracoes
 
                     b.Property<Guid>("PublicId")
                         .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("RevertidoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("RevertidoPorRollbackId")
+                        .HasColumnType("bigint");
 
                     b.Property<DateTime?>("RotuladoEm")
                         .HasColumnType("timestamp with time zone");
@@ -1032,6 +1118,8 @@ namespace Esteira.Data.Common.Persistence.Migracoes
 
                     b.ToTable("Fluxo", "esteira", t =>
                         {
+                            t.HasCheckConstraint("CK_Fluxo_CancelamentoCompleto", "(\"CanceladoEm\" IS NULL AND \"CanceladoPorSub\" IS NULL AND \"CanceladoPorNome\" IS NULL AND \"MotivoCancelamento\" IS NULL AND \"DestinoDoCodigo\" IS NULL) OR (\"CanceladoEm\" IS NOT NULL AND \"CanceladoPorSub\" IS NOT NULL AND \"CanceladoPorNome\" IS NOT NULL AND \"MotivoCancelamento\" IS NOT NULL AND \"DestinoDoCodigo\" IN ('reverter', 'absorver'))");
+
                             t.HasCheckConstraint("CK_Fluxo_ShaHex", "\"Sha\" IS NULL OR \"Sha\" ~ '^[0-9a-f]{40}$'");
                         });
                 });
@@ -1047,6 +1135,11 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                     b.Property<string>("CodigoFatia")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<bool>("ComContract")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<bool>("ComFlag")
                         .HasColumnType("boolean");
@@ -1307,6 +1400,105 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                         });
                 });
 
+            modelBuilder.Entity("Esteira.Domain.Entregas.RollbackDoProjetoEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime?>("ConcluidoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("ContractIgnorado")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
+                    b.Property<DateTime?>("EncerradoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("EncerradoPorFluxoId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("EntregaId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Estado")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<long>("FluxoAlvoId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("FluxoRevertidoId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Motivo")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<string>("MotivoContract")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<DateTime>("PedidoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PedidoPorNome")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("PedidoPorSub")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<long>("ProjetoId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("ProximoDaCadeiaId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("PublicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ShaAlvo")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<int>("Tentativa")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1);
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EntregaId");
+
+                    b.HasIndex("ProjetoId")
+                        .IsUnique()
+                        .HasFilter("\"EncerradoEm\" IS NULL");
+
+                    b.HasIndex("PublicId")
+                        .IsUnique();
+
+                    b.ToTable("RollbackDoProjeto", "esteira", t =>
+                        {
+                            t.HasCheckConstraint("CK_RollbackDoProjeto_ShaHex", "\"ShaAlvo\" ~ '^[0-9a-f]{40}$'");
+                        });
+                });
+
             modelBuilder.Entity("Esteira.Domain.Eventos.WebhookProjetoEntity", b =>
                 {
                     b.Property<long>("Id")
@@ -1536,6 +1728,10 @@ namespace Esteira.Data.Common.Persistence.Migracoes
 
                     b.Property<long?>("ReexecucaoDeAcaoId")
                         .HasColumnType("bigint");
+
+                    b.Property<string>("ShaAlvo")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
 
                     b.Property<string>("Tipo")
                         .IsRequired()
@@ -1827,6 +2023,21 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 
+            modelBuilder.Entity("Esteira.Domain.Entregas.CancelamentoDeFatiaEntity", b =>
+                {
+                    b.HasOne("Esteira.Domain.Aplicacoes.AplicacaoEntity", null)
+                        .WithMany()
+                        .HasForeignKey("AplicacaoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Esteira.Domain.Entregas.FluxoEntity", null)
+                        .WithMany()
+                        .HasForeignKey("FluxoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Esteira.Domain.Entregas.DeployEntity", b =>
                 {
                     b.HasOne("Esteira.Domain.Entregas.EtapaFluxoEntity", null)
@@ -1955,6 +2166,21 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                     b.HasOne("Esteira.Domain.Entregas.FluxoEntity", null)
                         .WithMany()
                         .HasForeignKey("FluxoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Esteira.Domain.Aplicacoes.ProjetoEntity", null)
+                        .WithMany()
+                        .HasForeignKey("ProjetoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Esteira.Domain.Entregas.RollbackDoProjetoEntity", b =>
+                {
+                    b.HasOne("Esteira.Domain.Entregas.EntregaEntity", null)
+                        .WithMany()
+                        .HasForeignKey("EntregaId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 

@@ -17,7 +17,7 @@ using MediatR;
 
 namespace Esteira.Application.Entregas.Commands.Abrir
 {
-    public sealed record FatiaParaAbrir(string Codigo, bool ComFlag);
+    public sealed record FatiaParaAbrir(string Codigo, bool ComFlag, bool ComContract = false);
 
     public sealed record FluxoParaAbrir(Guid ProjetoId, TipoMudanca TipoMudanca, IReadOnlyList<FatiaParaAbrir> Fatias);
 
@@ -43,6 +43,8 @@ namespace Esteira.Application.Entregas.Commands.Abrir
         IPublishEndpoint? publicador = null,
         IOpcoesDaOrquestracao? orquestracao = null,
         IConsultasDaOrquestracao? consultas = null,
+        Esteira.Application.Entregas.Cancelamento.ICancelamentoDeFatiaRepositorio? cancelamentos = null,
+        Esteira.Application.Entregas.Rollback.IRollbackRepositorio? rollbacks = null,
         IReservaDeFatias? reserva = null) : IRequestHandler<AbrirEntregaCommand, Result<Guid>>
     {
         private static readonly Erro SemPermissao = new(
@@ -100,12 +102,30 @@ namespace Esteira.Application.Entregas.Commands.Abrir
                 var qa = await projetos.ObterAmbienteAsync(projeto.Id, AmbienteDeploy.Qa, cancellationToken);
                 fluxos.Add(new FluxoDaEntrega(
                     projeto, qa?.Habilitado ?? false, item.TipoMudanca,
-                    (item.Fatias ?? []).Select(f => new FatiaDaEntrega(f.Codigo, f.ComFlag)).ToList()));
+                    (item.Fatias ?? []).Select(f => new FatiaDaEntrega(f.Codigo, f.ComFlag, f.ComContract)).ToList()));
             }
 
             var entrega = EntregaEntity.Abrir(aplicacao, pessoa, fluxos, relogio.GetUtcNow().UtcDateTime, request.Nome);
             if (!entrega.IsSuccess)
                 return Result<Guid>.Falha(entrega.Errors.ToArray());
+
+            // E6.2 (critério 3): Fatia cancelada com destino `reverter` espera a limpeza (E8/E8b): fora da seleção de Entrega nova.
+            if (orquestracao?.E6Ligada == true && cancelamentos is not null)
+            {
+                var codigos = request.Fluxos.SelectMany(f => f.Fatias ?? []).Select(f => f.Codigo.Trim().ToUpperInvariant()).Distinct().ToList();
+                var abertos = codigos.Count == 0 ? [] : await cancelamentos.CodigosAbertosAsync(id.Value, codigos, cancellationToken);
+                if (abertos.Count > 0)
+                    return Result<Guid>.Falha(new Erro("entrega.fatia-a-limpar",
+                        $"A Fatia {string.Join(", ", abertos.OrderBy(c => c, StringComparer.Ordinal))} foi cancelada com destino `reverter` e a limpeza dela ainda não terminou.",
+                        TipoErro.Conflict));
+            }
+
+            // E6.5 (critério 14): Projeto em rollback (do pedido até a correção concluir a prd) não recebe Entrega nova. A exceção do hotfix é da E3c.
+            if (orquestracao?.E6Ligada == true && rollbacks is not null)
+                foreach (var projeto in fluxos.Select(f => f.Projeto).Where(p => !p.DaPropriaEsteira).DistinctBy(p => p.Id))
+                    if (await rollbacks.ObterAbertoDoProjetoAsync(projeto.Id, cancellationToken) is not null)
+                        return Result<Guid>.Falha(new Erro("entrega.projeto-em-rollback",
+                            $"O Projeto {projeto.Nome} está em rollback: a correção precisa ser publicada antes de uma Entrega nova tocá-lo.", TipoErro.Conflict));
 
             // E4.2: com Features:E4, a `main` de cada Projeto do esquema precisa de pipeline verde ANTES de gravar qualquer coisa.
             var disparos = new List<(FluxoEntity Fluxo, ProjetoEntity Projeto)>();

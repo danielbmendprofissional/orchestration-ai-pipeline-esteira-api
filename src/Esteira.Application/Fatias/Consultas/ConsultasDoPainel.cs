@@ -173,7 +173,7 @@ namespace Esteira.Application.Fatias.Consultas
             app.Id, app.Nome, app.Sigla, f.Codigo, PainelErros.Cortar(f.Titulo), PainelErros.Texto(estado),
             f.Estado.Progresso, f.Estado.EmCorrecao, f.FormatoAnterior, f.Risco, PainelErros.Cortar(f.Status), f.StatusReconhecido,
             f.Repositorios.Select(PainelErros.Texto).ToList(), f.SpecDisponivel, rev?.Acoes, rev?.Review, rev?.Decisao,
-            f.Flag, (f.DependeDe ?? []).Select(d => PainelErros.Cortar(d, 20)).ToList(), entregaId, liberacao, permissoes);
+            f.Flag, (f.DependeDe ?? []).Select(d => PainelErros.Cortar(d, 20)).ToList(), entregaId, liberacao, permissoes, f.Contract);
 
         private static List<FatiaDoPainelDto> Ordenar(
             List<(FatiaDoPainelDto Item, string Nome, int Ordem, EstadoDaFatia Estado)> linhas, string? campo, bool desc)

@@ -30,7 +30,7 @@ namespace Esteira.Application.Entregas.Notas
 
             var estado = RegrasDasNotas.Estado(fluxo);
             var lidas = await notas.ObterAsync(fluxo.Id, cancellationToken);
-            var escreve = acesso.Pode(OperacaoAplicacao.EditarNotas) && estado != "indisponivel" && !fluxo.Superado;
+            var escreve = acesso.Pode(OperacaoAplicacao.EditarNotas) && estado != "indisponivel" && fluxo.Vivo;
 
             var lista = estado == "indisponivel"
                 ? []
@@ -68,8 +68,8 @@ namespace Esteira.Application.Entregas.Notas
 
             if (!RegrasDasNotas.HmlComecou(fluxo))
                 return Result.Falha(NotasErros.FluxoSemHml);
-            if (fluxo.Superado)
-                return Result.Falha(NotasErros.FluxoSuperado);
+            if (!fluxo.Vivo)
+                return Result.Falha(RegrasDasNotas.RecusaDeEscrita(fluxo));
 
             return await gerador.GerarAsync(entrega.AplicacaoId, fluxo, cancellationToken);
         }
@@ -95,8 +95,8 @@ namespace Esteira.Application.Entregas.Notas
                 return (null, Result.Falha(EntregaErros.NaoEncontrada));
             if (!acesso.Pode(OperacaoAplicacao.EditarNotas))
                 return (null, Result.Falha(AutorizacaoAplicacao.PapelInsuficiente));
-            if (fluxo.Superado)
-                return (null, Result.Falha(NotasErros.FluxoSuperado));
+            if (!fluxo.Vivo)
+                return (null, Result.Falha(RegrasDasNotas.RecusaDeEscrita(fluxo)));
 
             var codigo = (codigoFatia ?? string.Empty).Trim().ToUpperInvariant();
             var nota = await notas.ObterPorCodigoAsync(fluxo.Id, codigo, ct);

@@ -18,14 +18,20 @@ namespace Esteira.Application.Entregas.Queries.Abertura
     public interface IAberturaQuery
     {
         Task<IReadOnlyList<ProjetoDaAbertura>> ListarProjetosAsync(Guid aplicacaoPublicId, CancellationToken cancellationToken = default);
+
+        // E6.7: PublicId dos Projetos da Aplicação com rollback ainda não encerrado ("em rollback": não recebem Entrega nova).
+        Task<IReadOnlyList<Guid>> ListarProjetosEmRollbackAsync(Guid aplicacaoPublicId, CancellationToken cancellationToken = default);
+
+        // E6.7: códigos das Fatias canceladas com destino `reverter` (a limpeza delas ainda é devida): ficam fora da seleção de Entrega nova.
+        Task<IReadOnlyList<string>> ListarFatiasALimparAsync(Guid aplicacaoPublicId, CancellationToken cancellationToken = default);
     }
 
-    public sealed record ProjetoDaAberturaDto(Guid Id, string Nome, string? Repositorio, string? VersaoEmProducao, IReadOnlyList<Guid> DependeDe);
+    public sealed record ProjetoDaAberturaDto(Guid Id, string Nome, string? Repositorio, string? VersaoEmProducao, IReadOnlyList<Guid> DependeDe, bool EmRollback = false);
 
     // `Projetos`: Projetos do cadastro que a Fatia toca (Repositório do mapa -> Projeto da mesma stack). `EntregaId` preenchido = `EmEntrega`.
     public sealed record FatiaDaAberturaDto(
         string Codigo, string Titulo, IReadOnlyList<Guid> Projetos, bool Flag, string? Risco, IReadOnlyList<string> DependeDe,
-        bool EmEntrega, Guid? EntregaId);
+        bool EmEntrega, Guid? EntregaId, bool Contract = false, bool ALimpar = false);
 
     public sealed record PermissoesDaAberturaDto(bool PodeAbrir);
 
@@ -54,7 +60,7 @@ namespace Esteira.Application.Entregas.Queries.Abertura
 
     public sealed class ObterAberturaHandler(
         IPainelAplicacaoQuery aplicacoes, IPainelDeFatias painel, IEntregasDasFatiasQuery entregas, IAberturaQuery abertura,
-        IAcessoAplicacaoQuery acesso, IAutorizacaoAplicacao autorizacao, IUsuarioAtual usuario)
+        IAcessoAplicacaoQuery acesso, IAutorizacaoAplicacao autorizacao, IUsuarioAtual usuario, IOpcoesDaOrquestracao? opcoes = null)
         : IRequestHandler<ObterAberturaQuery, Result<AberturaDto>>
     {
         public async Task<Result<AberturaDto>> Handle(ObterAberturaQuery request, CancellationToken cancellationToken)
@@ -80,18 +86,24 @@ namespace Esteira.Application.Entregas.Queries.Abertura
             var porRepositorio = traducao.Mapa;
             IReadOnlyList<Guid> Tocados(IEnumerable<RepositorioFatia> repos) => traducao.Tocados(repos);
 
+            // E6.7: com Features:E6 desligada a leitura é a da E1a (nada de rollback, limpeza nem contract).
+            var e6 = opcoes?.E6Ligada == true;
+            var emRollback = e6 ? (await abertura.ListarProjetosEmRollbackAsync(app.Id, cancellationToken)).ToHashSet() : [];
+            var aLimpar = e6 ? (await abertura.ListarFatiasALimparAsync(app.Id, cancellationToken)).Select(c => c.ToUpperInvariant()).ToHashSet() : [];
+
             var prontas = resultado.Fatias.Where(f => f.Estado.Estado == EstadoDaFatia.ProntaParaEntrega).ToList();
             var fatias = prontas.Select(f =>
             {
                 var tem = EntregaDe(emEntrega, f.Codigo, out var entregaId);
                 return new FatiaDaAberturaDto(
-                    f.Codigo, PainelErros.Cortar(f.Titulo), Tocados(f.Repositorios), f.Flag, f.Risco, f.DependeDe ?? [], tem, tem ? entregaId : null);
+                    f.Codigo, PainelErros.Cortar(f.Titulo), Tocados(f.Repositorios), f.Flag, f.Risco, f.DependeDe ?? [], tem, tem ? entregaId : null,
+                    e6 && f.Contract, aLimpar.Contains(f.Codigo.ToUpperInvariant()));
             }).ToList();
 
             return Result<AberturaDto>.Sucesso(new AberturaDto(
                 app.Id,
                 projetos.Select(p => new ProjetoDaAberturaDto(
-                    p.Id, p.Nome, p.Repositorio is { } r ? PainelErros.Texto(r) : null, MaiorVersao(p.Versoes), p.DependeDe)).ToList(),
+                    p.Id, p.Nome, p.Repositorio is { } r ? PainelErros.Texto(r) : null, MaiorVersao(p.Versoes), p.DependeDe, emRollback.Contains(p.Id))).ToList(),
                 fatias,
                 new PermissoesDaAberturaDto(permissao.Pode(OperacaoAplicacao.AbrirEntrega)),
                 new AvisosDaAberturaDto(VaoJunto(prontas, emEntrega, porRepositorio), Limpezas(resultado.Fatias, porRepositorio),

@@ -51,10 +51,23 @@ namespace Esteira.Data.Entregas.Write
             // E4: Superado; nunca volta. SuperadoPorFluxoId sem FK de propósito (o Fluxo que superou pode ser apagado com a Entrega dele).
             b.Property(x => x.SuperadoEm);
             b.Property(x => x.SuperadoPorFluxoId);
+            // E6: Cancelamento (os cinco campos juntos e uma vez) e reversão; RevertidoPorRollbackId/DesvinculadaDeEntregaId sem FK de propósito (rastro, como o Superado).
+            b.Property(x => x.CanceladoEm);
+            b.Property(x => x.CanceladoPorSub).HasMaxLength(200);
+            b.Property(x => x.CanceladoPorNome).HasMaxLength(200);
+            b.Property(x => x.MotivoCancelamento).HasMaxLength(FluxoEntity.MotivoMaximo);
+            b.Property(x => x.DestinoDoCodigo).HasConversion(new EnumKebabConverter<DestinoDoCodigo>());
+            b.Property(x => x.RevertidoEm);
+            b.Property(x => x.RevertidoPorRollbackId);
+            b.Property(x => x.DesvinculadaDeEntregaId);
             // Concorrência otimista (ADR-0009): a coluna de sistema xmin do PostgreSQL, sem coluna própria.
             b.Property<uint>("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
             b.HasIndex(x => new { x.EntregaId, x.ProjetoId }).IsUnique();
             b.ToTable(t => t.HasCheckConstraint("CK_Fluxo_ShaHex", "\"Sha\" IS NULL OR \"Sha\" ~ '^[0-9a-f]{40}$'"));
+            // E6: os cinco campos do Cancelamento vêm juntos (todos ou nenhum) e o destino é reverter ou absorver.
+            b.ToTable(t => t.HasCheckConstraint("CK_Fluxo_CancelamentoCompleto",
+                "(\"CanceladoEm\" IS NULL AND \"CanceladoPorSub\" IS NULL AND \"CanceladoPorNome\" IS NULL AND \"MotivoCancelamento\" IS NULL AND \"DestinoDoCodigo\" IS NULL) "
+                + "OR (\"CanceladoEm\" IS NOT NULL AND \"CanceladoPorSub\" IS NOT NULL AND \"CanceladoPorNome\" IS NOT NULL AND \"MotivoCancelamento\" IS NOT NULL AND \"DestinoDoCodigo\" IN ('reverter', 'absorver'))"));
             b.HasOne<ProjetoEntity>().WithMany().HasForeignKey(x => x.ProjetoId).OnDelete(DeleteBehavior.Restrict);
             b.HasMany(x => x.Fatias).WithOne().HasForeignKey(f => f.FluxoId).OnDelete(DeleteBehavior.Cascade);
             b.Navigation(x => x.Fatias).UsePropertyAccessMode(PropertyAccessMode.Field);
@@ -91,6 +104,8 @@ namespace Esteira.Data.Entregas.Write
         {
             b.ConfigurarBase("FluxoFatia");
             b.Property(x => x.CodigoFatia).IsRequired();
+            // E6: nasce false; a Abertura grava true quando a spec da Fatia declara `contract: sim`.
+            b.Property(x => x.ComContract).HasDefaultValue(false);
             b.HasIndex(x => new { x.FluxoId, x.CodigoFatia }).IsUnique();
         }
     }
@@ -254,6 +269,52 @@ namespace Esteira.Data.Entregas.Write
             b.HasIndex(x => new { x.ProjetoId, x.Ambiente, x.CodigoFatia }).IsUnique().HasFilter("\"ResolvidaEm\" IS NULL");
             b.ToTable(t => t.HasCheckConstraint("CK_DivergenciaDeFlag_SoProducao", "\"Ambiente\" = 'producao'"));
             b.HasOne<ProjetoEntity>().WithMany().HasForeignKey(x => x.ProjetoId).OnDelete(DeleteBehavior.Restrict);
+        }
+    }
+}
+
+namespace Esteira.Data.Entregas.Write
+{
+    // E6 (spec 11-cancelamento-e-rollback.md, "Dados"): no máximo um rollback não encerrado por Projeto (a invariante é do banco, ADR-0009);
+    // xmin como token de concorrência (webhook × comando). FluxoRevertidoId/FluxoAlvoId/EncerradoPorFluxoId sem FK de propósito (rastro).
+    internal sealed class RollbackDoProjetoConfiguration : IEntityTypeConfiguration<RollbackDoProjetoEntity>
+    {
+        public void Configure(EntityTypeBuilder<RollbackDoProjetoEntity> b)
+        {
+            b.ConfigurarBase("RollbackDoProjeto");
+            b.Property(x => x.ShaAlvo).IsRequired().HasMaxLength(40);
+            b.Property(x => x.Motivo).IsRequired().HasMaxLength(FluxoEntity.MotivoMaximo);
+            b.Property(x => x.PedidoPorSub).IsRequired().HasMaxLength(200);
+            b.Property(x => x.PedidoPorNome).IsRequired().HasMaxLength(200);
+            b.Property(x => x.Estado).HasConversion(new EnumKebabConverter<EstadoDoRollback>());
+            b.Property(x => x.ContractIgnorado).HasDefaultValue(false);
+            b.Property(x => x.MotivoContract).HasMaxLength(FluxoEntity.MotivoMaximo);
+            b.Property(x => x.Tentativa).HasDefaultValue(1);
+            b.Property<uint>("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
+            b.HasIndex(x => x.ProjetoId).IsUnique().HasFilter("\"EncerradoEm\" IS NULL");
+            b.HasIndex(x => x.EntregaId);
+            b.ToTable(t => t.HasCheckConstraint("CK_RollbackDoProjeto_ShaHex", "\"ShaAlvo\" ~ '^[0-9a-f]{40}$'"));
+            b.HasOne<ProjetoEntity>().WithMany().HasForeignKey(x => x.ProjetoId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<EntregaEntity>().WithMany().HasForeignKey(x => x.EntregaId).OnDelete(DeleteBehavior.Restrict);
+        }
+    }
+
+    // E6: uma linha por Fluxo cancelado e Fatia dele; só `reverter` fica aberto (E8/E8b fecham).
+    internal sealed class CancelamentoDeFatiaConfiguration : IEntityTypeConfiguration<CancelamentoDeFatiaEntity>
+    {
+        public void Configure(EntityTypeBuilder<CancelamentoDeFatiaEntity> b)
+        {
+            b.ConfigurarBase("CancelamentoDeFatia");
+            b.Property(x => x.CodigoFatia).IsRequired();
+            b.Property(x => x.Destino).HasConversion(new EnumKebabConverter<DestinoDoCodigo>());
+            b.Property(x => x.Motivo).IsRequired().HasMaxLength(FluxoEntity.MotivoMaximo);
+            b.Property(x => x.CanceladoPorSub).IsRequired().HasMaxLength(200);
+            b.Property(x => x.CanceladoPorNome).IsRequired().HasMaxLength(200);
+            b.HasIndex(x => new { x.FluxoId, x.CodigoFatia }).IsUnique();
+            b.HasIndex(x => new { x.AplicacaoId, x.CodigoFatia });
+            b.ToTable(t => t.HasCheckConstraint("CK_CancelamentoDeFatia_Destino", "\"Destino\" IN ('reverter', 'absorver')"));
+            b.HasOne<AplicacaoEntity>().WithMany().HasForeignKey(x => x.AplicacaoId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<FluxoEntity>().WithMany().HasForeignKey(x => x.FluxoId).OnDelete(DeleteBehavior.Cascade);
         }
     }
 }

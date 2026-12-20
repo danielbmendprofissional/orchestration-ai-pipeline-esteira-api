@@ -50,6 +50,10 @@ namespace Esteira.Application.Entregas.Orquestracao
         // E4.8 (critério 27): com Artefato registrado (Sha) reaproveita a imagem (processo `promocao`); sem ele, ou com `reconstruir`, reconstrói
         // (processo `fluxo`). No qa o reaproveitamento exige `Orquestracao:ReaproveitarArtefatoNoQa`. A escolha vai na Ação e na auditoria.
         Task<Result> ReexecutarAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, EtapaFluxoEntity etapa, CancellationToken cancellationToken = default, bool reconstruir = false);
+
+        // E6.2 (Cancelamento): o Fluxo foi cancelado. Pede a Ação `cancelar-pipeline` (pipeline em curso e, no executor, a tag `fluxo/<id>`), tira o Fluxo
+        // das filas e libera o que ele ocupa no hml e na produção, promovendo o primeiro de cada fila. Inerte sem Features:E4 e no Projeto da própria Esteira.
+        Task<Result> AoCancelarAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default);
     }
 
     public static class OrquestracaoErros
@@ -57,6 +61,13 @@ namespace Esteira.Application.Entregas.Orquestracao
         public static readonly Erro NaoEstaNaFila = new("fluxo.nao-esta-na-fila", "O Fluxo não está na fila do hml.", TipoErro.Conflict);
         // Fluxo Superado nunca volta: nenhuma decisão humana (aprovar, reprovar, confirmar produção, Atalho) vale mais.
         public static readonly Erro FluxoSuperado = new("fluxo.superado", "O Fluxo foi Superado por outro mais novo; não aceita mais decisões.", TipoErro.Conflict);
+        public static readonly Erro FluxoCancelado = new("fluxo.cancelado", "O Fluxo foi cancelado; não aceita mais decisões.", TipoErro.Conflict);
+        public static readonly Erro FluxoRevertido = new("fluxo.revertido", "O Fluxo foi revertido (rollback); não aceita mais decisões.", TipoErro.Conflict);
+
+        // E6.5: por que o Fluxo não aceita decisão humana (Superado, cancelado ou revertido); nulo se aceita.
+        public static Erro? RecusaDecisao(FluxoEntity fluxo)
+            => fluxo.Superado ? FluxoSuperado : fluxo.Cancelado ? FluxoCancelado : fluxo.Revertido ? FluxoRevertido : null;
+
         public static readonly Erro ReexecucaoInvalida = new("etapa.reexecucao-invalida", "Só uma Etapa que falhou pode ser reexecutada.", TipoErro.Conflict);
         // E4b.2: dois Fluxos do Projeto disputaram o mesmo número X.Y.Z; o índice único (ProjetoId, Versao) decide e o perdedor tenta de novo.
         public static readonly Erro RotuloReaplicacaoInvalida = new("rotulo.reaplicacao-invalida", "Só um rótulo que falhou pode ser reaplicado.", TipoErro.Conflict);

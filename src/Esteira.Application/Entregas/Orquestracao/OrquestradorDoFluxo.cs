@@ -20,7 +20,8 @@ namespace Esteira.Application.Entregas.Orquestracao
         IOpcoesDaOrquestracao opcoes, IOcupacaoAmbienteRepositorio ocupacoes, IFilaAmbienteRepositorio fila, IAcaoBotRepositorio acoes,
         IEntregaRepositorio entregas, IProjetoRepositorio projetos, IUnitOfWork uow, IAuditoria auditoria, IPublishEndpoint publicador,
         TimeProvider relogio, IConsultasDaOrquestracao? consultas = null,
-        Esteira.Application.Entregas.Liberacao.IControleDeFlags? controleDeFlags = null) : IOrquestradorDoFluxo
+        Esteira.Application.Entregas.Liberacao.IControleDeFlags? controleDeFlags = null,
+        Esteira.Application.Entregas.Rollback.IRollbackDeProducao? rollbackDeProducao = null) : IOrquestradorDoFluxo
     {
         public bool Ativo => opcoes.E4Ligada;
 
@@ -64,6 +65,16 @@ namespace Esteira.Application.Entregas.Orquestracao
             if (!Ativo)
                 return semPedido;
 
+            // E6.4: a prd concluiu; se o Projeto está em rollback concluido e este Fluxo é a correção (posterior ao revertido), a trava termina.
+            // Mesma transação de quem concluiu. A versão deste Fluxo (AtribuirVersaoAsync) já saiu da maior publicada, inclusive a revertida.
+            if (rollbackDeProducao is not null
+                && (await entregas.ObterFluxoParaDisparoAsync(fluxoId, cancellationToken))?.Fluxo is { } concluido)
+            {
+                var encerrada = await rollbackDeProducao.AoConcluirCorrecaoAsync(contexto, concluido, cancellationToken);
+                if (!encerrada.IsSuccess)
+                    return encerrada;
+            }
+
             // E7: a prd concluiu; cria a Liberação da Fatia quando este era o último Fluxo dela. Mesma transação de quem concluiu.
             if (opcoes.E7Ligada && controleDeFlags is not null)
             {
@@ -81,7 +92,7 @@ namespace Esteira.Application.Entregas.Orquestracao
 
             var alvo = await entregas.ObterFluxoParaDisparoAsync(fluxoId, cancellationToken);
             var fluxo = alvo?.Fluxo;
-            if (fluxo is null || fluxo.Superado || fluxo.Versao is null || fluxo.RotuladoEm is not null
+            if (fluxo is null || !fluxo.Vivo || fluxo.Versao is null || fluxo.RotuladoEm is not null
                 || await DaPropriaEsteiraAsync(fluxo.ProjetoId, cancellationToken))
                 return semPedido;
 
@@ -145,7 +156,7 @@ namespace Esteira.Application.Entregas.Orquestracao
         // liberação de um nunca promove outro que também está sendo Superado agora.
         public async Task<Result> AoSuperarAsync(ContextoDaOrquestracao contexto, FluxoEntity novoFluxo, CancellationToken cancellationToken = default)
         {
-            if (!Ativo || consultas is null || novoFluxo.Superado || await DaPropriaEsteiraAsync(novoFluxo.ProjetoId, cancellationToken))
+            if (!Ativo || consultas is null || !novoFluxo.Vivo || await DaPropriaEsteiraAsync(novoFluxo.ProjetoId, cancellationToken))
                 return Result.Sucesso();
 
             var agora = relogio.GetUtcNow().UtcDateTime;
@@ -197,6 +208,43 @@ namespace Esteira.Application.Entregas.Orquestracao
             return Result.Sucesso();
         }
 
+        // E6.2: Ação `cancelar-pipeline` (chave com a tentativa 1, para não colidir com a do Atalho/Superado, que usam a 0) para a pipeline da
+        // Etapa em execução (a mais adiantada; sem nenhuma, só a tag), depois tira o Fluxo das filas e solta o que ele ocupa, promovendo a fila.
+        public async Task<Result> AoCancelarAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default)
+        {
+            if (!Ativo || await DaPropriaEsteiraAsync(fluxo.ProjetoId, cancellationToken))
+                return Result.Sucesso();
+
+            var agora = relogio.GetUtcNow().UtcDateTime;
+            var emCurso = new[] { EtapaDoFluxo.Prd, EtapaDoFluxo.Hml, EtapaDoFluxo.Qa }
+                .Select(fluxo.Etapa).FirstOrDefault(e => e.Estado == EstadoEtapa.Executando && e.PipelineGitLabId is not null)
+                ?? fluxo.Etapa(EtapaDoFluxo.Qa);
+            var ambienteDaAcao = emCurso.Etapa switch { EtapaDoFluxo.Hml => AmbienteDeploy.Hml, EtapaDoFluxo.Prd => AmbienteDeploy.Producao, _ => AmbienteDeploy.Qa };
+            var pedido = await PedirCancelamentoAsync(contexto, contexto.AplicacaoId, fluxo, ambienteDaAcao, emCurso.Etapa, agora, cancellationToken, tentativa: 1);
+            if (!pedido.IsSuccess)
+                return pedido;
+
+            Auditar(contexto, fluxo, ambienteDaAcao, "cancelou a pipeline (Cancelamento)");
+            foreach (var ambiente in new[] { AmbienteDeploy.Hml, AmbienteDeploy.Producao })
+            {
+                var naFila = (await fila.ListarAsync(fluxo.ProjetoId, ambiente, cancellationToken)).FirstOrDefault(f => f.FluxoId == fluxo.Id);
+                if (naFila is not null)
+                {
+                    fila.Remover(naFila);
+                    Auditar(contexto, fluxo, ambiente, "saiu da fila");
+                }
+
+                var ocupante = await ocupacoes.ObterAsync(fluxo.ProjetoId, ambiente, cancellationToken);
+                if (ocupante?.FluxoId == fluxo.Id)
+                {
+                    var liberada = await AoLiberarAsync(contexto, fluxo.ProjetoId, ambiente, cancellationToken);
+                    if (!liberada.IsSuccess)
+                        return liberada;
+                }
+            }
+
+            return Result.Sucesso();
+        }
         public async Task<Result> SubstituirAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default)
         {
             if (await InertoAsync(fluxo, cancellationToken))
@@ -252,9 +300,9 @@ namespace Esteira.Application.Entregas.Orquestracao
 
         // Ação `cancelar-pipeline` do Fluxo Superado: leva o PipelineGitLabId da Etapa (se houver); o executor também apaga a tag `fluxo/<id>` quando o Fluxo é Superado (no Atalho a tag fica: a produção publica por ela).
         private async Task<Result> PedirCancelamentoAsync(
-            ContextoDaOrquestracao contexto, long aplicacaoId, FluxoEntity fluxo, AmbienteDeploy ambiente, EtapaDoFluxo etapa, DateTime agora, CancellationToken ct, long? pipelineDaAcao = null)
+            ContextoDaOrquestracao contexto, long aplicacaoId, FluxoEntity fluxo, AmbienteDeploy ambiente, EtapaDoFluxo etapa, DateTime agora, CancellationToken ct, long? pipelineDaAcao = null, int tentativa = 0)
         {
-            var acao = AcaoBotEntity.CriarDeFluxo(aplicacaoId, fluxo.ProjetoId, fluxo.Id, TipoAcaoBot.CancelarPipeline, ambiente, 0, contexto.PessoaId, agora);
+            var acao = AcaoBotEntity.CriarDeFluxo(aplicacaoId, fluxo.ProjetoId, fluxo.Id, TipoAcaoBot.CancelarPipeline, ambiente, tentativa, contexto.PessoaId, agora);
             if (!acao.IsSuccess)
                 return Result.Falha([.. acao.Errors]);
             if ((pipelineDaAcao ?? fluxo.Etapa(etapa).PipelineGitLabId) is { } pipelineId)
@@ -404,7 +452,7 @@ namespace Esteira.Application.Entregas.Orquestracao
         // (ProjetoId, Versao) é a defesa final: a perdedora da corrida sobe ViolacaoDeUnicidade no commit de quem decide.
         private async Task<Result> AtribuirVersaoAsync(FluxoEntity fluxo, CancellationToken ct)
         {
-            if (!opcoes.E4bLigada || fluxo.Versao is not null || fluxo.Superado || await DaPropriaEsteiraAsync(fluxo.ProjetoId, ct))
+            if (!opcoes.E4bLigada || fluxo.Versao is not null || !fluxo.Vivo || await DaPropriaEsteiraAsync(fluxo.ProjetoId, ct))
                 return Result.Sucesso();
 
             VersaoPublicada? maior = null;
@@ -418,14 +466,14 @@ namespace Esteira.Application.Entregas.Orquestracao
             return fluxo.AtribuirVersao(VersaoPublicada.Proxima(fluxo.TipoMudanca, maior));
         }
 
-        // O primeiro da fila (FIFO) que ainda vale entra: sai da fila, reserva e Ação, na mesma transação. Superado é descartado.
+        // O primeiro da fila (FIFO) que ainda vale entra: sai da fila, reserva e Ação, na mesma transação. Superado, cancelado e revertido são descartados.
         private async Task<Result> PromoverProximoAsync(ContextoDaOrquestracao contexto, long projetoId, AmbienteDeploy ambiente, CancellationToken ct)
         {
             foreach (var entrada in await fila.ListarAsync(projetoId, ambiente, ct))
             {
                 fila.Remover(entrada);
                 var alvo = await entregas.ObterFluxoParaDisparoAsync(entrada.FluxoId, ct);
-                if (alvo is null || alvo.Fluxo.Superado)
+                if (alvo is null || !alvo.Fluxo.Operavel)
                     continue;
 
                 // Descarrega a liberação e a saída da fila antes da reserva seguinte (mesma transação).
@@ -438,7 +486,7 @@ namespace Esteira.Application.Entregas.Orquestracao
         }
 
         private async Task<bool> InertoAsync(FluxoEntity fluxo, CancellationToken ct)
-            => !Ativo || fluxo.Superado || await DaPropriaEsteiraAsync(fluxo.ProjetoId, ct);
+            => !Ativo || !fluxo.Operavel || await DaPropriaEsteiraAsync(fluxo.ProjetoId, ct);
 
         // ADR-0025: os repositórios da própria Esteira ficam fora do esquema.
         private async Task<bool> DaPropriaEsteiraAsync(long projetoId, CancellationToken ct)

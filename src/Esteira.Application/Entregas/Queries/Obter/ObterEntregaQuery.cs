@@ -32,7 +32,12 @@ namespace Esteira.Application.Entregas.Queries.Obter
     // A Entrega (com Fluxos, Fatias e Etapas) e os nomes que a resposta precisa; AplicacaoId vem de Entrega.AplicacaoId.
     public sealed record EntregaParaLeitura(
         EntregaEntity Entrega, Guid AplicacaoPublicId, string AplicacaoNome, string AbertaPorNome, IReadOnlyList<ProjetoDoFluxo> Projetos,
-        OrquestracaoDaLeitura? Orquestracao = null, LiberacaoDaLeitura? Liberacao = null);
+        OrquestracaoDaLeitura? Orquestracao = null, LiberacaoDaLeitura? Liberacao = null,
+        IReadOnlyList<Esteira.Domain.Entregas.RollbackDoProjetoEntity>? Rollbacks = null,
+        // E6 review: todos os Fluxos (com Etapas e Fatias) dos Projetos da Entrega e as dependências da Aplicação (ProjetoId depende de DependeDeProjetoId);
+        // base de `alvoDoRollback`, `podeReverter` e `podeDesvincular`. Ausentes: só os Fluxos da própria Entrega e nenhuma dependência.
+        IReadOnlyList<Esteira.Domain.Entregas.FluxoEntity>? FluxosDosProjetos = null,
+        IReadOnlyList<(long ProjetoId, long DependeDeProjetoId)>? Dependencias = null);
 
     // E7.6: o que a Liberação tem sobre a Entrega. Fatias = as LiberacaoDaFatia da Entrega; Flags = as linhas de flag de produção dos Projetos dos
     // Fluxos; Divergentes = (Projeto, Fatia) com DivergenciaDeFlag aberta.
@@ -68,7 +73,9 @@ namespace Esteira.Application.Entregas.Queries.Obter
     // E7.6: `Liberacao` só com Features:E7 e a Fatia já com Liberação (o Fluxo chegou à produção); senão sai omitido.
     public sealed record FatiaDaEntregaDto(
         string Codigo, bool ComFlag, bool FlagLigadoNoQaAteOProximoDeploy = false,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LiberacaoDaFatiaDto? Liberacao = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] LiberacaoDaFatiaDto? Liberacao = null,
+        // E6.5: só com Features:E6.
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? ComContract = null);
 
     // E7.6: Estado em kebab-case (aguardando, liberando, liberada, falha-ao-liberar); DecididaPor nulo sem decisão.
     public sealed record LiberacaoDaFatiaDto(string Estado, bool SemFlag, string? DecididaPor, bool Autoaprovacao);
@@ -95,7 +102,20 @@ namespace Esteira.Application.Entregas.Queries.Obter
     public sealed record FluxoDaEntregaDto(
         Guid Id, IdNomeDto Projeto, string TipoMudanca, string? Sha, IReadOnlyList<FatiaDaEntregaDto> Fatias, IReadOnlyList<EtapaDto> Etapas,
         PermissoesDoFluxoDto Permissoes, string Estado, int? PosicaoNaFila, Guid? OcupadoPor, Guid? SuperadoPor, VersaoDoFluxoDto? Versao = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<FlagDeProducaoDto>? FlagsDeProducao = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<FlagDeProducaoDto>? FlagsDeProducao = null,
+        // E6.5: só com Features:E6 e só no Fluxo cancelado / com rollback.
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CancelamentoDoFluxoDto? Cancelamento = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RollbackDoFluxoDto? Rollback = null,
+        // E6 review: o que o rollback deste Fluxo publicado devolveria (SHA e versão do Fluxo anterior); nulo (omitido) sem alvo ou sem Features:E6.
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AlvoDoRollbackDto? AlvoDoRollback = null);
+
+    public sealed record AlvoDoRollbackDto(string Sha, string? Versao);
+
+    // E6.5: Destino em kebab-case (reverter, absorver); `Por` é o nome de quem cancelou.
+    public sealed record CancelamentoDoFluxoDto(string Destino, string Motivo, string Por, DateTime Em);
+
+    // E6.5: Estado em kebab-case (pedido, executando, concluido, falhou); `Por` é o nome de quem pediu.
+    public sealed record RollbackDoFluxoDto(string Estado, string ShaAlvo, string Motivo, string Por, bool ContractIgnorado);
 
     public sealed record EntregaDto(
         Guid Id, IdNomeDto Aplicacao, NomeDto AbertaPor, DateTime AbertaEm, string Estado, string? VezDe, IReadOnlyList<FluxoDaEntregaDto> Fluxos,
@@ -126,10 +146,16 @@ namespace Esteira.Application.Entregas.Queries.Obter
             var e3 = opcoes?.E3Ligada ?? false;
             // E7 só vale com a E4 (a Liberação parte da produção concluída pelo bot); desligada, a leitura é a da E5.
             var e7 = (orquestracao?.E4Ligada ?? false) && (orquestracao?.E7Ligada ?? false);
+            // E6 só vale com a E4; desligada, a leitura é a da E7 (sem cancelamento, rollback, contract nem em-rollback).
+            var e6 = (orquestracao?.E4Ligada ?? false) && (orquestracao?.E6Ligada ?? false);
+            var rollbacks = e6 ? leitura.Rollbacks ?? [] : [];
+            var contextoE6 = new LeituraDoCancelamentoERollback.Contexto(
+                rollbacks, leitura.FluxosDosProjetos ?? entrega.Fluxos, leitura.Dependencias ?? [], projetos);
+            var emRollback = LeituraDoCancelamentoERollback.FluxosEmRollback(entrega, rollbacks);
             var dadosE7 = e7 ? leitura.Liberacao ?? new LiberacaoDaLeitura([], [], []) : null;
             var estado = dadosE7 is null
-                ? entrega.Estado
-                : entrega.EstadoComLiberacao([.. dadosE7.Fatias.Where(l => l.DecididaEm is not null && !l.LiberadaDepois).Select(l => l.Estado)]);
+                ? EstadoDaEntrega.Calcular(entrega.Fluxos, emRollback)
+                : entrega.EstadoComLiberacao([.. dadosE7.Fatias.Where(l => l.DecididaEm is not null && !l.LiberadaDepois).Select(l => l.Estado)], emRollback);
             var abriu = false;
             if ((e3 || e7) && pessoas is not null && usuario is not null)
                 abriu = (await pessoas.ObterPorSubAsync(usuario.Id, cancellationToken))?.Id == entrega.AbertaPorPessoaId;
@@ -145,14 +171,14 @@ namespace Esteira.Application.Entregas.Queries.Obter
             var fluxos = entrega.Fluxos.Select(f =>
             {
                 var projeto = projetos.GetValueOrDefault(f.ProjetoId);
-                var naFila = f.Superado ? null : o?.Fila.FirstOrDefault(x => x.FluxoId == f.Id);
-                var estadoDoFluxo = EstadoDoFluxo.Calcular(f, emFila: naFila is not null);
+                var naFila = !f.Vivo ? null : o?.Fila.FirstOrDefault(x => x.FluxoId == f.Id);
+                var estadoDoFluxo = EstadoDoFluxo.Calcular(f, emFila: naFila is not null, projetoEmRollback: e6 && LeituraDoCancelamentoERollback.ProjetoEmRollback(rollbacks, f.ProjetoId));
                 return new FluxoDaEntregaDto(
                     f.PublicId,
                     new IdNomeDto(projeto?.PublicId ?? Guid.Empty, projeto?.Nome ?? string.Empty),
                     EnumKebab.Texto(f.TipoMudanca),
                     f.Sha,
-                    f.Fatias.Select(x => new FatiaDaEntregaDto(x.CodigoFatia, x.ComFlag, x.ComFlag && FlagLigadoNoQa(o, f), LiberacaoDaFatia(dadosE7, x.CodigoFatia))).ToList(),
+                    f.Fatias.Select(x => new FatiaDaEntregaDto(x.CodigoFatia, x.ComFlag, x.ComFlag && FlagLigadoNoQa(o, f), LiberacaoDaFatia(dadosE7, x.CodigoFatia), e6 ? x.ComContract : null)).ToList(),
                     f.Etapas.OrderBy(e => e.Etapa).Select(e => new EtapaDto(
                         EnumKebab.Texto(e.Etapa),
                         EnumKebab.Texto(e.Estado),
@@ -168,15 +194,20 @@ namespace Esteira.Application.Entregas.Queries.Obter
                         e4 ? e.TentativasDeDisparo : 0,
                         DeploysDaEtapa(o, e),
                         e4 && PermissoesDoFluxo.PodeReexecutar(f, e, acesso))).ToList(),
-                    PermissoesDaLiberacao(
-                        PermissoesDaVersao(PermissoesDoFluxo.Calcular(f, acesso, abriu, e3, e4, naFilaDoHml: naFila?.Ambiente == AmbienteDeploy.Hml), e4b, entrega, f, acesso, o, agora, prazo),
-                        dadosE7, estado, f, acesso, abriu),
+                    PermissoesDoCancelamentoERollback(
+                        PermissoesDaLiberacao(
+                            PermissoesDaVersao(PermissoesDoFluxo.Calcular(f, acesso, abriu, e3, e4, naFilaDoHml: naFila?.Ambiente == AmbienteDeploy.Hml), e4b, entrega, f, acesso, o, agora, prazo),
+                            dadosE7, estado, f, acesso, abriu),
+                        e6, entrega, f, acesso, contextoE6),
                     EnumKebab.Texto(estadoDoFluxo.Estado),
                     naFila?.Posicao,
                     OcupadoPor(o, naFila, f),
                     PublicIdDoFluxo(o, f.SuperadoPorFluxoId),
                     e4b ? VersaoDoFluxo(f, projeto, o) : null,
-                    FlagsDeProducao(dadosE7, f));
+                    FlagsDeProducao(dadosE7, f),
+                    e6 ? LeituraDoCancelamentoERollback.Cancelamento(f) : null,
+                    e6 ? LeituraDoCancelamentoERollback.Rollback(f, rollbacks) : null,
+                    e6 ? LeituraDoCancelamentoERollback.Alvo(f, contextoE6) : null);
             }).ToList();
 
             return Result<EntregaDto>.Sucesso(new EntregaDto(
@@ -189,6 +220,11 @@ namespace Esteira.Application.Entregas.Queries.Obter
                 fluxos,
                 entrega.Nome));
         }
+
+        // E6.5: as três permissões novas e os motivos saem das mesmas regras das rotas; sem Features:E6 ficam nulas (omitidas).
+        private static PermissoesDoFluxoDto PermissoesDoCancelamentoERollback(
+            PermissoesDoFluxoDto basica, bool e6, EntregaEntity entrega, FluxoEntity fluxo, AcessoAplicacao acesso, LeituraDoCancelamentoERollback.Contexto contexto)
+            => e6 ? LeituraDoCancelamentoERollback.Permissoes(basica, entrega, fluxo, acesso, contexto) : basica;
 
         // E7.6: as três permissões novas saem dos predicados das rotas (RegrasDaLiberacao); sem Features:E7 ficam nulas (campo omitido).
         private static PermissoesDoFluxoDto PermissoesDaLiberacao(
@@ -233,7 +269,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
         {
             string? prevista = null;
             var provisoria = false;
-            if (fluxo.Versao is null && !fluxo.Superado && projeto is { DaPropriaEsteira: false }
+            if (fluxo.Versao is null && fluxo.Vivo && projeto is { DaPropriaEsteira: false }
                 && o?.VersoesDosProjetos is { } versoes)
             {
                 // Projeto sem nenhuma versão gravada não tem chave no dicionário: a primeira prevista é 1.0.0.

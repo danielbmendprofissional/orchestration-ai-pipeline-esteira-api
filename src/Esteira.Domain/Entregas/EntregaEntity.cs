@@ -5,7 +5,7 @@ using Esteira.Domain.Common.Validations;
 
 namespace Esteira.Domain.Entregas
 {
-    public sealed record FatiaDaEntrega(string Codigo, bool ComFlag);
+    public sealed record FatiaDaEntrega(string Codigo, bool ComFlag, bool ComContract = false);
 
     // Um Projeto tocado pela Entrega. QaHabilitado: o Ambiente qa do Projeto está habilitado no cadastro.
     public sealed record FluxoDaEntrega(ProjetoEntity Projeto, bool QaHabilitado, TipoMudanca TipoMudanca, IReadOnlyList<FatiaDaEntrega> Fatias);
@@ -32,8 +32,8 @@ namespace Esteira.Domain.Entregas
         public EstadoDaEntrega Estado => EstadoDaEntrega.Calcular(_fluxos);
 
         // E7: estado com a Liberação (só com Features:E7). `selecionadas` são os estados das Fatias escolhidas na decisão.
-        public EstadoDaEntrega EstadoComLiberacao(IReadOnlyCollection<EstadoLiberacao> selecionadas)
-            => EstadoDaEntrega.Calcular(_fluxos, new LiberacaoDaEntrega(LiberacaoDecididaEm, selecionadas));
+        public EstadoDaEntrega EstadoComLiberacao(IReadOnlyCollection<EstadoLiberacao> selecionadas, IReadOnlyCollection<long>? fluxosEmRollback = null)
+            => EstadoDaEntrega.Calcular(_fluxos, new LiberacaoDaEntrega(LiberacaoDecididaEm, selecionadas), fluxosEmRollback);
 
         // E7: confere sem gravar se a decisão da Liberação cabe agora: Entrega publicada (todos os Fluxos vivos com a prd concluida) e ainda não decidida.
         public Result PodeDecidirLiberacao()
@@ -68,6 +68,35 @@ namespace Esteira.Domain.Entregas
 
             Situacao = SituacaoEntrega.Encerrada;
             return true;
+        }
+
+        // E6: sem Fluxo vivo e com algum cancelado, a Entrega acaba cancelada (encerrada pelo humano). Devolve se encerrou agora.
+        public bool EncerrarSeCancelada()
+        {
+            if (Situacao != SituacaoEntrega.Aberta || _fluxos.Any(f => f.Vivo) || !_fluxos.Any(f => f.Cancelado))
+                return false;
+
+            Situacao = SituacaoEntrega.Cancelada;
+            return true;
+        }
+
+        // E6.2 (desvincular): os Fluxos dados passam para uma Entrega própria (mesma Aplicação, aberta por quem abriu a original), com Etapas,
+        // ocupação e versão intactas. Guarda de onde saíram. A Entrega nova ainda precisa ser gravada por quem chama.
+        public EntregaEntity Desvincular(IReadOnlyCollection<FluxoEntity> fluxos)
+        {
+            Guard.AgainstNull(fluxos, nameof(fluxos));
+
+            var nova = new EntregaEntity { AplicacaoId = AplicacaoId, Situacao = SituacaoEntrega.Aberta, AbertaPorPessoaId = AbertaPorPessoaId, AbertaEm = AbertaEm };
+            foreach (var fluxo in fluxos)
+            {
+                if (!_fluxos.Remove(fluxo))
+                    throw new ArgumentException("O Fluxo não pertence a esta Entrega.", nameof(fluxos));
+
+                fluxo.RegistrarOrigemDoDesvinculo(Id);
+                nova._fluxos.Add(fluxo);
+            }
+
+            return nova;
         }
 
         // E4: todos os Fluxos Superados encerra a Entrega (as Fatias voltam a Prontas para Entrega). Devolve se encerrou agora.

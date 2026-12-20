@@ -13,7 +13,7 @@ namespace Esteira.Data.Entregas
                 .Include(e => e.Fluxos).ThenInclude(f => f.Fatias)
                 .AsSplitQuery()
                 .Where(e => e.Situacao == SituacaoEntrega.Aberta
-                    && e.Fluxos.Any(f => f.ProjetoId == projetoId && f.Id < ateFluxoId && f.SuperadoEm == null))
+                    && e.Fluxos.Any(f => f.ProjetoId == projetoId && f.Id < ateFluxoId && f.SuperadoEm == null && f.CanceladoEm == null))
                 .OrderBy(e => e.Id)
                 .ToListAsync(cancellationToken);
 
@@ -30,7 +30,7 @@ namespace Esteira.Data.Entregas
                 from etapa in contexto.Set<EtapaFluxoEntity>().AsNoTracking()
                 join fluxo in contexto.Set<FluxoEntity>().AsNoTracking() on etapa.FluxoId equals fluxo.Id
                 join entrega in contexto.Set<EntregaEntity>().AsNoTracking() on fluxo.EntregaId equals entrega.Id
-                where ids.Contains(fluxo.ProjetoId) && fluxo.SuperadoEm == null && entrega.Situacao == SituacaoEntrega.Aberta
+                where ids.Contains(fluxo.ProjetoId) && fluxo.SuperadoEm == null && fluxo.CanceladoEm == null && entrega.Situacao == SituacaoEntrega.Aberta
                     && (etapa.Etapa == EtapaDoFluxo.Hml || etapa.Etapa == EtapaDoFluxo.Prd)
                     && (etapa.Estado == EstadoEtapa.Falhou || etapa.Estado == EstadoEtapa.Bloqueada)
                 orderby etapa.Id

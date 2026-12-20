@@ -166,7 +166,7 @@ namespace Esteira.Application.Entregas.Commands.Abrir
                 selecao.Select((f, i) => new FluxoParaAbrir(
                     f.ProjetoId, tipos[i],
                     f.Fatias!.Select(c => c.Trim().ToUpperInvariant()).Distinct()
-                        .Select(c => new FatiaParaAbrir(porCodigo[c].Codigo, porCodigo[c].Flag)).ToList())).ToList(),
+                        .Select(c => new FatiaParaAbrir(porCodigo[c].Codigo, porCodigo[c].Flag, porCodigo[c].Contract)).ToList())).ToList(),
                 nomeLimpo, ReservarFatias: true);
             return await mediator.Send(comando, cancellationToken);
         }

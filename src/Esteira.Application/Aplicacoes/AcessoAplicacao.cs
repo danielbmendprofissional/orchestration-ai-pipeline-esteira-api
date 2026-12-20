@@ -22,6 +22,7 @@ namespace Esteira.Application.Aplicacoes
             OperacaoAplicacao.ConfirmarProducao => Papeis.Contains(PapelAplicacao.Publicador),
             OperacaoAplicacao.UsarAtalho => Papeis.Contains(PapelAplicacao.Publicador),
             OperacaoAplicacao.Substituir => Papeis.Contains(PapelAplicacao.Publicador),
+            OperacaoAplicacao.CancelarFluxo or OperacaoAplicacao.ReverterProducao => Papeis.Contains(PapelAplicacao.Publicador),
             OperacaoAplicacao.Reexecutar => Papeis.Contains(PapelAplicacao.AprovadorTecnico),
             OperacaoAplicacao.ReexecutarProducao => Papeis.Contains(PapelAplicacao.Publicador),
             OperacaoAplicacao.AlterarTipoDaMudanca => Papeis.Contains(PapelAplicacao.Publicador),

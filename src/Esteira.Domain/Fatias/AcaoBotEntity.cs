@@ -7,7 +7,7 @@ namespace Esteira.Domain.Fatias
 {
     // Persistidos como texto em kebab-case (abrir-review, aprovar, reprovar / pedida, executando...).
     // E4: DispararFluxo, Promover, Reexecutar e CancelarPipeline são Ações do Fluxo (sem Fatia nem MR); ComentarAtalho posta na MR da Fatia.
-    public enum TipoAcaoBot { AbrirReview, Aprovar, Reprovar, Reabrir, DispararFluxo, Promover, Reexecutar, CancelarPipeline, ComentarAtalho, Rotular, Liberar, AplicarFlags, LerFlags }
+    public enum TipoAcaoBot { AbrirReview, Aprovar, Reprovar, Reabrir, DispararFluxo, Promover, Reexecutar, CancelarPipeline, ComentarAtalho, Rotular, Liberar, AplicarFlags, LerFlags, Reverter }
 
     public enum EstadoAcaoBot { Pedida, Executando, Confirmada, Falhou, Cancelada }
 
@@ -41,10 +41,12 @@ namespace Esteira.Domain.Fatias
         // E4: Ações do Fluxo guardam o Fluxo e o Ambiente alvo (nulos nas de MR). FatiaCodigo é nulo nelas e MrIid fica 0.
         public long? FluxoId { get; private set; }
         public AmbienteDeploy? Ambiente { get; private set; }
+        // E6: o SHA alvo do Rollback na Ação `reverter` (o Motivo vai em Comentario). Nulo nas demais.
+        public string? ShaAlvo { get; private set; }
 
         private static bool EhDeFluxo(TipoAcaoBot tipo)
             => tipo is TipoAcaoBot.DispararFluxo or TipoAcaoBot.Promover or TipoAcaoBot.Reexecutar or TipoAcaoBot.CancelarPipeline or TipoAcaoBot.Rotular
-                or TipoAcaoBot.Liberar or TipoAcaoBot.AplicarFlags or TipoAcaoBot.LerFlags;
+                or TipoAcaoBot.Liberar or TipoAcaoBot.AplicarFlags or TipoAcaoBot.LerFlags or TipoAcaoBot.Reverter;
 
         // <aplicação>:<fluxo>:<tipo>:<ambiente>:<tentativa>[:p<pipeline>] (o cancelamento da pipeline órfã leva a pipeline para não colidir com outro cancelar-pipeline do ambiente).
         public static string MontarChaveDeFluxo(long aplicacaoId, long fluxoId, TipoAcaoBot tipo, AmbienteDeploy ambiente, int tentativa, long? pipelineId = null)
@@ -53,7 +55,7 @@ namespace Esteira.Domain.Fatias
         // Ação do Fluxo (E4): outbox da orquestração, sem Fatia nem MR. Tipo de MR aqui é erro de programação.
         public static Result<AcaoBotEntity> CriarDeFluxo(
             long aplicacaoId, long projetoId, long fluxoId, TipoAcaoBot tipo, AmbienteDeploy ambiente, int tentativa,
-            long pedidaPorPessoaId, DateTime pedidaEm, string? comentario = null, long? pipelineNaChave = null, long? dependeDeAcaoId = null)
+            long pedidaPorPessoaId, DateTime pedidaEm, string? comentario = null, long? pipelineNaChave = null, long? dependeDeAcaoId = null, string? shaAlvo = null)
         {
             Guard.AgainstInvalidEnum<TipoAcaoBot>(tipo, nameof(tipo));
             Guard.AgainstInvalidEnum<AmbienteDeploy>(ambiente, nameof(ambiente));
@@ -73,6 +75,7 @@ namespace Esteira.Domain.Fatias
                 ChaveIdempotencia = MontarChaveDeFluxo(aplicacaoId, fluxoId, tipo, ambiente, tentativa, pipelineNaChave),
                 PedidaPorPessoaId = pedidaPorPessoaId,
                 Comentario = comentario,
+                ShaAlvo = shaAlvo,
                 PedidaEm = pedidaEm,
                 AtualizadaEm = pedidaEm
             });
@@ -191,6 +194,7 @@ namespace Esteira.Domain.Fatias
             TipoAcaoBot.Liberar => "liberar",
             TipoAcaoBot.AplicarFlags => "aplicar-flags",
             TipoAcaoBot.LerFlags => "ler-flags",
+            TipoAcaoBot.Reverter => "reverter",
             _ => throw new ArgumentOutOfRangeException(nameof(tipo))
         };
 
