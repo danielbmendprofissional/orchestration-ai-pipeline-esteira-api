@@ -216,7 +216,8 @@ namespace Esteira.Application.Entregas.Queries.Abertura
                     continue;
 
                 var alvo = todas.FirstOrDefault(f => f.Codigo.Equals(x.CodigoFatia, StringComparison.OrdinalIgnoreCase));
-                Adicionar(alvo?.Repositorios ?? [], new LimpezaPendenteDto(linha, x.CodigoFatia, x.BloqueiaAbertura(limpezaFeita: false), exclusoes!.Issue(x)));
+                // Sem a Fatia no mapa os repositórios são desconhecidos: vale para todos os Projetos da Aplicação (nunca deixa de bloquear).
+                Adicionar(alvo?.Repositorios ?? [.. porRepositorio.Keys], new LimpezaPendenteDto(linha, x.CodigoFatia, x.BloqueiaAbertura(limpezaFeita: false), exclusoes!.Issue(x)));
             }
 
             return porProjeto.Select(p => new LimpezasDoProjetoDto(p.Key, p.Value)).ToList();

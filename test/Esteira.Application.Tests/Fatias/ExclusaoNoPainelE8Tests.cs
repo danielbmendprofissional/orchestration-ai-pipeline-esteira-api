@@ -103,6 +103,29 @@ namespace Esteira.Application.Tests.Fatias
         }
 
         [Fact]
+        public async Task PodePedirLimpeza_so_sem_issue_e_para_quem_tem_ExcluirFatia()
+        {
+            var r = await Listar("todas");
+            r.Value.Itens.Single(i => i.Codigo == "X2").Exclusao!.PodePedirLimpeza.Should().BeTrue();
+            r.Value.Itens.Single(i => i.Codigo == "X1").Exclusao!.PodePedirLimpeza.Should().BeFalse("a issue já existe");
+
+            Papeis(PapelAplicacao.Membro);
+            r = await Listar("todas");
+            r.Value.Itens.Single(i => i.Codigo == "X2").Exclusao!.PodePedirLimpeza.Should().BeFalse("sem ExcluirFatia");
+        }
+
+        [Fact]
+        public async Task PodePedirLimpeza_e_falso_sem_workspace_cadastrado()
+        {
+            var semWorkspace = Alfa with { WorkspaceId = null, WorkspaceCaminho = null };
+            _apps.ListarVisiveisAsync("sub-1", false, Arg.Any<CancellationToken>()).Returns([semWorkspace]);
+
+            var r = await Listar("todas");
+
+            r.Value.Itens.Single(i => i.Codigo == "X2").Exclusao!.PodePedirLimpeza.Should().BeFalse("sem workspace não há onde criar a issue");
+        }
+
+        [Fact]
         public async Task Fatia_excluida_nunca_aparece_na_aba_prontas()
         {
             var r = await Listar("prontas");

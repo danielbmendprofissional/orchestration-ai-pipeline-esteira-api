@@ -50,7 +50,8 @@ namespace Esteira.Application.Fatias
                     return (EstadoDaFatia.Excluida, null, new PermissoesDaLiberacaoDto(false, false),
                         new ExclusaoDaFatiaDto(
                             PainelErros.Cortar(x.ExcluidaPorNome), PainelErros.Cortar(x.MotivoExclusao, 2000),
-                            Math.Max(0, (int)(_agora - x.ExcluidaEm).TotalDays), x.SemFlag, issue));
+                            Math.Max(0, (int)(_agora - x.ExcluidaEm).TotalDays), x.SemFlag, issue,
+                            issue is null && app.WorkspaceId is not null && dados.Acesso.Pode(OperacaoAplicacao.ExcluirFatia)));
                 }
 
                 var livre = fatia.Estado.Estado == EstadoDaFatia.ProntaParaEntrega && fatia.FlagConhecido && entregaId is null

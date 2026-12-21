@@ -196,6 +196,18 @@ namespace Esteira.Application.Tests.Entregas
         }
 
         [Fact]
+        public async Task Limpezas_da_exclusao_sem_flag_cuja_fatia_sumiu_do_mapa_ainda_bloqueia_em_todos_os_projetos_da_aplicacao()
+        {
+            Fatias(Fatia("A1", EstadoDaFatia.ProntaParaEntrega)); // X1 saiu do mapa: sem linha, sem repositórios conhecidos
+
+            var r = await Obter();
+
+            var itens = r.Value.Avisos.LimpezasPendentes.SelectMany(l => l.Itens).ToList();
+            itens.Should().NotBeEmpty("a exclusão sem flag não pode deixar de bloquear só porque o mapa perdeu a linha");
+            itens.Should().OnlyContain(i => i.Fatia == "X1" && i.Bloqueia);
+        }
+
+        [Fact]
         public async Task Limpezas_com_a_linha_L_pendente_no_mapa_nao_duplica_o_item()
         {
             Fatias(

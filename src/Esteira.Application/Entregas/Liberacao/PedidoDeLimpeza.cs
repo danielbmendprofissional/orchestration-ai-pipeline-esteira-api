@@ -39,7 +39,14 @@ namespace Esteira.Application.Entregas.Liberacao
         Task<Result<long>> PedirAsync(DestinoDaLimpeza destino, string codigoFatia, string motivo, string excluidaPor, CancellationToken cancellationToken = default);
     }
 
-    public sealed class PedidoDeLimpeza(IGitLab gitlab) : IPedidoDeLimpeza
+    // Exclusão mútua do listar+criar da issue de limpeza por chave (Aplicação+Fatia): dois pedidos simultâneos nunca criam duas issues.
+    // O lock vale até o `DisposeAsync` do retorno (a espera cabe na vida do pedido; sem tempo-limite próprio além do cancelamento).
+    public interface ITravaDaLimpeza
+    {
+        Task<IAsyncDisposable> TravarAsync(string chave, CancellationToken cancellationToken = default);
+    }
+
+    public sealed class PedidoDeLimpeza(IGitLab gitlab, ITravaDaLimpeza? trava = null) : IPedidoDeLimpeza
     {
         public const string Rotulo = "ready-for-human";
 
@@ -47,6 +54,13 @@ namespace Esteira.Application.Entregas.Liberacao
 
         public async Task<Result<long>> PedirAsync(
             DestinoDaLimpeza destino, string codigoFatia, string motivo, string excluidaPor, CancellationToken cancellationToken = default)
+        {
+            await using var _ = trava is null ? null : await trava.TravarAsync($"limpeza:{destino.WorkspaceId}:{codigoFatia.ToUpperInvariant()}", cancellationToken);
+            return await ListarECriarAsync(destino, codigoFatia, motivo, excluidaPor, cancellationToken);
+        }
+
+        private async Task<Result<long>> ListarECriarAsync(
+            DestinoDaLimpeza destino, string codigoFatia, string motivo, string excluidaPor, CancellationToken cancellationToken)
         {
             var titulo = Titulo(codigoFatia);
 
@@ -62,14 +76,21 @@ namespace Esteira.Application.Entregas.Liberacao
             return await gitlab.CriarIssueAsync(destino.GrupoCaminho, destino.WorkspaceId, titulo, Descricao(destino, codigoFatia, motivo, excluidaPor), [Rotulo], cancellationToken);
         }
 
+        // Nome é dado de fora: sem quebra de linha nem crase (não abre título, lista nem bloco) e entre crases.
+        private static string NomeSeguro(string nome)
+        {
+            var linhas = nome.Replace("`", "").Split(['\r', '\n', '\u2028', '\u2029'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            return $"`{string.Join(' ', linhas)}`";
+        }
+
         private static string Descricao(DestinoDaLimpeza destino, string codigo, string motivo, string excluidaPor)
         {
             var d = new StringBuilder();
-            d.AppendLine($"A Fatia {codigo} foi excluída enquanto Pronta para Entrega por {excluidaPor}.");
+            d.AppendLine($"A Fatia {codigo} foi excluída enquanto Pronta para Entrega por {NomeSeguro(excluidaPor)}.");
             d.AppendLine();
             d.AppendLine("**Motivo:**");
             d.AppendLine();
-            d.AppendLine(string.Join('\n', motivo.Split('\n').Select(l => "> " + l)));
+            d.AppendLine(string.Join('\n', motivo.ReplaceLineEndings("\n").Split('\n').Select(l => "> " + l)));
             if (destino.Links.Count > 0)
             {
                 d.AppendLine();
@@ -81,7 +102,7 @@ namespace Esteira.Application.Entregas.Liberacao
 
             d.AppendLine();
             d.AppendLine($"Rode `/fatia {codigo}-L` nesta issue.");
-            return d.ToString();
+            return d.ToString().ReplaceLineEndings("\n");
         }
     }
 }

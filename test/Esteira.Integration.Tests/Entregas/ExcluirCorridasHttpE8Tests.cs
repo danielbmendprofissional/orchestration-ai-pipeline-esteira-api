@@ -61,7 +61,8 @@ namespace Esteira.Integration.Tests.Entregas
         {
             public volatile Barreira? DepoisDeLerPronta;
             public volatile Barreira? DepoisDeListarEntregas;
-            public volatile Barreira? DepoisDeListarIssues;
+            public volatile Barreira? AntesDoPedidoDeLimpeza;
+            public readonly AsyncLocal<bool> EmPedido = new();
             public Func<Task>? AoLerPronta;
             public int Criacoes;
             public readonly ConcurrentDictionary<string, long> Issues = new();
@@ -89,6 +90,17 @@ namespace Esteira.Integration.Tests.Entregas
             }
         }
 
+        // Os dois pedidos chegam juntos ao PedidoDeLimpeza (a leitura do Painel, antes, também lista issues e por isso não serve de ponto de barreira).
+        private sealed class PedidoComBarreira(IPedidoDeLimpeza interno, Controle controle) : IPedidoDeLimpeza
+        {
+            public async Task<Result<long>> PedirAsync(DestinoDaLimpeza destino, string codigoFatia, string motivo, string excluidaPor, CancellationToken cancellationToken = default)
+            {
+                if (controle.AntesDoPedidoDeLimpeza is { } b) await b.EsperarAsync();
+                controle.EmPedido.Value = true;
+                return await interno.PedirAsync(destino, codigoFatia, motivo, excluidaPor, cancellationToken);
+            }
+        }
+
         private readonly InfraestruturaFixture _infra;
         private readonly Controle _c = new();
         private readonly WebApplicationFactory<Program> _api;
@@ -111,8 +123,10 @@ namespace Esteira.Integration.Tests.Entregas
                         .Returns(Task.FromResult(Result<IReadOnlyList<MergeRequestGitLabDto>>.Sucesso([])));
                     gitlab.ListarIssuesAsync(Arg.Any<string>(), Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(async _ =>
                     {
+                        // Enxerga o que existe no instante da listagem e, dentro do pedido de limpeza, demora um pouco antes de devolver: sem serializar
+                        // o listar+criar os dois pedidos veem "nenhuma issue" e criam duas; com o lock o segundo só lista depois de o primeiro criar.
                         IReadOnlyList<IssueGitLabDto> lista = [.. _c.Issues.Select(i => new IssueGitLabDto(i.Value, i.Key, "opened", [PedidoDeLimpeza.Rotulo]))];
-                        if (_c.DepoisDeListarIssues is { } b) await b.EsperarAsync();
+                        if (_c.EmPedido.Value) await Task.Delay(300);
                         return Result<IReadOnlyList<IssueGitLabDto>>.Sucesso(lista);
                     });
                     gitlab.CriarIssueAsync(Arg.Any<string>(), Arg.Any<long>(), Arg.Any<string>(), Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
@@ -128,6 +142,10 @@ namespace Esteira.Integration.Tests.Entregas
 
                     s.RemoveAll<IEntregasDasFatiasQuery>();
                     s.AddScoped<IEntregasDasFatiasQuery>(sp => new EntregasComBarreira(ActivatorUtilities.CreateInstance<EntregasDasFatiasQuery>(sp), _c));
+                    var original = s.Single(d => d.ServiceType == typeof(IPedidoDeLimpeza));
+                    s.Remove(original);
+                    s.AddScoped<IPedidoDeLimpeza>(sp => new PedidoComBarreira(
+                        (IPedidoDeLimpeza)ActivatorUtilities.CreateInstance(sp, original.ImplementationType!), _c));
                     s.RemoveAll<IFatiaProntaParaExcluir>();
                     s.AddScoped<IFatiaProntaParaExcluir>(sp => new ProntaComBarreira(ActivatorUtilities.CreateInstance<FatiaProntaParaExcluir>(sp), _c));
                 });
@@ -319,10 +337,10 @@ namespace Esteira.Integration.Tests.Entregas
                 ctx.Add(FatiaExcluidaEntity.Excluir(c.AplicacaoId, "B2", false, c.Negocio1, "Pessoa", Motivo, DateTime.UtcNow).Value);
                 await ctx.SaveChangesAsync(Ct);
             }
-            _c.DepoisDeListarIssues = new Barreira(2);
+            _c.AntesDoPedidoDeLimpeza = new Barreira(2);
 
             var r = await Task.WhenAll(ReenviarAsync(c, "B2", s1), ReenviarAsync(c, "B2", s2));
-            _c.DepoisDeListarIssues = null;
+            _c.AntesDoPedidoDeLimpeza = null;
 
             SemErro500(r);
             _c.Criacoes.Should().Be(1, "nunca duas issues para a mesma Fatia");

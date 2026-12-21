@@ -40,6 +40,22 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
                 Arg.Is<IReadOnlyList<string>>(l => l.Count == 1 && l[0] == "ready-for-human"), Arg.Any<CancellationToken>());
         }
 
+        [Fact, DisplayName("2: o nome de quem excluiu não injeta markdown nem quebra de linha; o motivo com CRLF fica todo citado")]
+        public async Task DescricaoSegura()
+        {
+            string? descricao = null;
+            _gitlab.CriarIssueAsync(Arg.Any<string>(), Arg.Any<long>(), Arg.Any<string>(), Arg.Do<string>(d => descricao = d), Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>())
+                .Returns(Result<long>.Sucesso(55));
+
+            await new PedidoDeLimpeza(_gitlab).PedirAsync(_destino, "B3", "linha um\r\n# linha dois\rlinha tres", "Beto`\r\n## Titulo falso", Ct);
+
+            descricao.Should().NotBeNull();
+            descricao!.Should().NotContain("\r");
+            descricao.Split('\n').Should().NotContain(l => l.StartsWith("## Titulo"));
+            descricao.Should().Contain("por `Beto ## Titulo falso`");
+            descricao.Should().Contain("> linha um\n> # linha dois\n> linha tres");
+        }
+
         [Fact, DisplayName("3: já existe issue aberta com o título: devolve a existente e não cria outra")]
         public async Task JaExiste()
         {
