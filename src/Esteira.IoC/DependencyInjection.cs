@@ -67,6 +67,7 @@ namespace Esteira.IoC
             services.AddScoped<Esteira.Domain.Entregas.IFatiaExcluidaRepositorio, Esteira.Data.Entregas.FatiaExcluidaRepositorio>();
             services.AddScoped<Esteira.Application.Entregas.Liberacao.IControleDeFlags, Esteira.Application.Entregas.Liberacao.ControleDeFlags>();
             services.AddScoped<Esteira.Application.Entregas.Liberacao.IFatiaProntaParaExcluir, Esteira.Application.Entregas.Liberacao.FatiaProntaParaExcluir>();
+            services.AddScoped<Esteira.Application.Entregas.Liberacao.IPedidoDeLimpeza, Esteira.Application.Entregas.Liberacao.PedidoDeLimpeza>();
             services.AddScoped<Esteira.Domain.Entregas.IInsumoDasNotasRepositorio, Esteira.Data.Entregas.InsumoDasNotasRepositorio>();
             services.AddScoped<Esteira.Application.Entregas.Notas.INotasQuery, Esteira.Data.Entregas.NotasQuery>();
             services.AddScoped<Esteira.Application.Entregas.Notas.IGeradorDeNotas, Esteira.Application.Entregas.Notas.GeradorDeNotas>();

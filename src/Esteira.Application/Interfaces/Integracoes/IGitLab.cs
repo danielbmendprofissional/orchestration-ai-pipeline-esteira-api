@@ -146,5 +146,12 @@ namespace Esteira.Application.Interfaces.Integracoes
         // Conteúdo do arquivo `caminho` do artefato do job. 404 (job sem artefato, expirado ou apagado) -> gitlab.artefato-ausente (NotFound).
         Task<Result<string>> ObterArtefatoDoJobAsync(
             string grupoCaminho, long projetoId, long jobId, string caminho, CancellationToken cancellationToken = default);
+
+        // ---- Limpeza da Fatia (E8) ----
+
+        // Cria a issue no projeto (o workspace) e devolve o iid. Precisa do escopo `api` do token e do papel de Reporter ou mais no projeto.
+        // 401/403 -> gitlab.sem-permissao; o resto -> gitlab.indisponivel.
+        Task<Result<long>> CriarIssueAsync(
+            string grupoCaminho, long projetoId, string titulo, string descricao, IReadOnlyList<string> labels, CancellationToken cancellationToken = default);
     }
 }

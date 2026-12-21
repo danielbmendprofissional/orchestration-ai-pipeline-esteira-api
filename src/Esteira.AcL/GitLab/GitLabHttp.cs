@@ -284,6 +284,22 @@ namespace Esteira.AcL.GitLab
             return await LerJsonAsync(mensagem, raiz => raiz.GetProperty("id").GetInt64(), cancellationToken);
         }
 
+        public async Task<Result<long>> CriarIssueAsync(
+            string grupoCaminho, long projetoId, string titulo, string descricao, IReadOnlyList<string> labels, CancellationToken cancellationToken = default)
+        {
+            var resposta = await ExecutarAsync(
+                grupoCaminho, HttpMethod.Post, $"api/v4/projects/{projetoId}/issues",
+                CorpoJson(new { title = titulo, description = descricao, labels = string.Join(',', labels) }), cancellationToken);
+            if (resposta.Erro is not null)
+                return Result<long>.Falha(resposta.Erro);
+
+            using var mensagem = resposta.Mensagem!;
+            if (!mensagem.IsSuccessStatusCode)
+                return Result<long>.Falha(ErroDeEscritaDoProjeto(mensagem.StatusCode));
+
+            return await LerJsonAsync(mensagem, raiz => raiz.GetProperty("iid").GetInt64(), cancellationToken);
+        }
+
         public Task<Result<MergeRequestDaAcaoGitLabDto>> FecharMergeRequestAsync(
             string grupoCaminho, long projetoId, long mrIid, CancellationToken cancellationToken = default)
             => AlterarEstadoMrAsync(grupoCaminho, projetoId, mrIid, "close", cancellationToken: cancellationToken);

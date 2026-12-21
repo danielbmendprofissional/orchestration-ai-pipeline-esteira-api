@@ -26,7 +26,7 @@ namespace Esteira.Application.Entregas.Liberacao
     }
 
     // A Fatia Pronta que o Excluir leu do GitLab: `SemFlag` vem da spec (`flag: não`).
-    public sealed record FatiaProntaLida(string Codigo, bool SemFlag);
+    public sealed record FatiaProntaLida(string Codigo, bool SemFlag, DestinoDaLimpeza? Destino = null);
 
     // E8.2: relê a Fatia no GitLab (sem o instantâneo de 60 s, como o PreparadorDeDecisao) e confere que está Pronta, fora de Entrega
     // aberta e com flag conhecido. GitLab fora = recusa (fail-closed, ADR-0008). Nada é gravado aqui.
@@ -70,7 +70,7 @@ namespace Esteira.Application.Entregas.Liberacao
             if (!fatia.FlagConhecido)
                 return Result<FatiaProntaLida>.Falha(ExclusaoErros.FlagDesconhecido(fatia.Codigo));
 
-            return Result<FatiaProntaLida>.Sucesso(new FatiaProntaLida(fatia.Codigo.ToUpperInvariant(), !fatia.Flag));
+            return Result<FatiaProntaLida>.Sucesso(new FatiaProntaLida(fatia.Codigo.ToUpperInvariant(), !fatia.Flag, DestinoDaLimpeza.De(app, fatia)));
         }
     }
 }

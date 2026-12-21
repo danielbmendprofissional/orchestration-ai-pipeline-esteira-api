@@ -2,6 +2,8 @@ using Esteira.Application.Aplicacoes;
 using Esteira.Application.Common.Extensions;
 using Esteira.Application.Eventos;
 using Esteira.Application.Interfaces.Aplicacoes;
+using Esteira.Application.Interfaces.Auditoria;
+using Esteira.Domain.Aplicacoes;
 using Esteira.Application.Interfaces.UnitOfWork;
 using Esteira.Application.Interfaces.Usuario;
 using Esteira.Domain.Common.Resultados;
@@ -14,13 +16,14 @@ namespace Esteira.Application.Entregas.Liberacao
     public sealed record ExcluirFatiaCommand(Guid AplicacaoId, string? CodigoFatia, string? Motivo) : IRequest<Result<FatiaExcluidaDto>>;
 
     // `Estado` em kebab-case: excluida.
-    public sealed record FatiaExcluidaDto(string CodigoFatia, string Estado, bool? SemFlag = null);
+    public sealed record FatiaExcluidaDto(string CodigoFatia, string Estado, bool? SemFlag = null, IssueDeLimpezaDto? IssueDeLimpeza = null);
 
     // E7b.4: Excluir a Fatia aguardando liberação. A autorização parte da Aplicação da rota: inexistente e sem papel respondem o mesmo 404; papel sem
     // a ação (Aprovador de negócio ou MOR), 403. Uma única transação; a corrida (token da Liberação, índice único) vira 409, nunca 500.
     public sealed class ExcluirFatiaHandler(
         IAutorizacaoAplicacao autorizacao, IPessoaRepositorio pessoas, IControleDeFlags controle, IUnitOfWork uow, IUsuarioAtual usuario,
-        IAcessoAplicacaoQuery acesso, IPublicadorDeEventos eventos, ILiberacaoRepositorio liberacoes, ILogger<ExcluirFatiaHandler>? log = null, IOpcoesDaEntrega? opcoes = null, IFatiaProntaParaExcluir? pronta = null)
+        IAcessoAplicacaoQuery acesso, IPublicadorDeEventos eventos, ILiberacaoRepositorio liberacoes, ILogger<ExcluirFatiaHandler>? log = null, IOpcoesDaEntrega? opcoes = null, IFatiaProntaParaExcluir? pronta = null,
+        IFatiaExcluidaRepositorio? exclusoes = null, IPedidoDeLimpeza? limpeza = null, IAuditoria? auditoria = null)
         : IRequestHandler<ExcluirFatiaCommand, Result<FatiaExcluidaDto>>
     {
         public async Task<Result<FatiaExcluidaDto>> Handle(ExcluirFatiaCommand request, CancellationToken cancellationToken)
@@ -81,11 +84,59 @@ namespace Esteira.Application.Entregas.Liberacao
             }
 
             if (lida is not null)
-                return Result<FatiaExcluidaDto>.Sucesso(new FatiaExcluidaDto(lida.Codigo, "excluida", lida.SemFlag));
+                return Result<FatiaExcluidaDto>.Sucesso(new FatiaExcluidaDto(lida.Codigo, "excluida", lida.SemFlag,
+                    await PedirLimpezaAsync(lida, usuario.Nome, aplicacaoId.Value, cancellationToken)));
 
             var liberacao = await liberacoes.ObterAsync(aplicacaoId.Value, codigo, cancellationToken);
             await PublicarAsync(request.AplicacaoId, liberacao, codigo, cancellationToken);
             return Result<FatiaExcluidaDto>.Sucesso(new FatiaExcluidaDto(codigo, EnumKebab.Texto(liberacao?.Estado ?? EstadoLiberacao.Excluida)));
+        }
+
+        // E8.3: depois do commit da exclusão, fora da transação. Falha do GitLab nunca desfaz a exclusão: devolve nulo (o reenvio procura a issue
+        // pelo título). Se a issue existe mas o número não foi gravado, devolve o número mesmo assim.
+        private async Task<IssueDeLimpezaDto?> PedirLimpezaAsync(FatiaProntaLida lida, string nome, long aplicacaoId, CancellationToken ct)
+        {
+            if (lida.Destino is null || limpeza is null || exclusoes is null)
+                return null;
+
+            try
+            {
+                var linha = await exclusoes.ObterAsync(aplicacaoId, lida.Codigo, ct);
+                if (linha is null)
+                    return null;
+
+                var pedido = await limpeza.PedirAsync(lida.Destino, lida.Codigo, linha.MotivoExclusao, nome, ct);
+                if (!pedido.IsSuccess)
+                {
+                    log?.LogWarning("A exclusão da Fatia {Fatia} foi gravada, mas a issue de limpeza não: {Erro}", lida.Codigo, pedido.Errors[0].Code);
+                    return null;
+                }
+
+                var issue = lida.Destino.Issue(pedido.Value);
+                try
+                {
+                    await uow.BeginTransactionAsync();
+                    linha.RegistrarIssueDeLimpeza(pedido.Value);
+                    auditoria?.Registrar("FatiaExcluida", linha.PublicId, AcaoAuditoria.Alterou, null, new { fatia = lida.Codigo, issueDeLimpeza = pedido.Value },
+                        new DadosDoRegistro(aplicacaoId, CategoriaAuditoria.Liberacao, UsuarioNome: nome,
+                            Verbo: "pediu a limpeza da Fatia", ObjetoCodigo: lida.Codigo));
+                    await uow.SaveChangesAsync();
+                    await uow.CommitAsync();
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    await uow.RollbackAsync();
+                    uow.DescartarRastreamento();
+                    log?.LogWarning(ex, "A issue de limpeza #{Numero} da Fatia {Fatia} foi criada, mas o número não foi gravado", pedido.Value, lida.Codigo);
+                }
+
+                return issue;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log?.LogWarning(ex, "A exclusão da Fatia {Fatia} foi gravada, mas o pedido da issue de limpeza falhou", lida.Codigo);
+                return null;
+            }
         }
 
         // Depois do commit. Falha do tempo real nunca desfaz o comando.
