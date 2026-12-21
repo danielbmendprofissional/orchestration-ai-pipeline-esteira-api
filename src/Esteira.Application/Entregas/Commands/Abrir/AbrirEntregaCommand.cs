@@ -45,7 +45,9 @@ namespace Esteira.Application.Entregas.Commands.Abrir
         IConsultasDaOrquestracao? consultas = null,
         Esteira.Application.Entregas.Cancelamento.ICancelamentoDeFatiaRepositorio? cancelamentos = null,
         Esteira.Application.Entregas.Rollback.IRollbackRepositorio? rollbacks = null,
-        IReservaDeFatias? reserva = null) : IRequestHandler<AbrirEntregaCommand, Result<Guid>>
+        IReservaDeFatias? reserva = null,
+        IFatiaExcluidaRepositorio? exclusoesDeFatias = null,
+        IOpcoesDaEntrega? opcoesDaEntrega = null) : IRequestHandler<AbrirEntregaCommand, Result<Guid>>
     {
         private static readonly Erro SemPermissao = new(
             "entrega.sem-permissao", "Só Membro da Aplicação ou MOR abre uma Entrega.", TipoErro.Forbidden);
@@ -86,6 +88,13 @@ namespace Esteira.Application.Entregas.Commands.Abrir
                 var ocupadas = await reserva.TravarEListarEmEntregaAsync(id.Value, codigos, cancellationToken);
                 if (ocupadas.Count > 0)
                     return Result<Guid>.Falha(AberturaDeEntrega.FatiaEmEntrega(ocupadas[0]));
+
+                // E8.5 (critério 10): Excluir × Abrir. Com o lock da Aplicação, a abertura relê as exclusões gravadas pelo Excluir que acabou de commitar.
+                if (opcoesDaEntrega?.E8Ligada == true && exclusoesDeFatias is not null)
+                    foreach (var codigo in codigos)
+                        if (await exclusoesDeFatias.ObterAsync(id.Value, codigo, cancellationToken) is not null)
+                            return Result<Guid>.Falha(new Erro("entrega.fatia-nao-pronta",
+                                $"A Fatia {codigo} não está Pronta para Entrega.", TipoErro.Conflict));
             }
 
             var pessoa = await pessoas.ObterPorSubAsync(usuario.Id, cancellationToken);

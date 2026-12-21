@@ -19,6 +19,11 @@ namespace Esteira.Application.Entregas.Liberacao
                 || await liberacoes.ObterAsync(contexto.AplicacaoId, codigo, cancellationToken) is not null)
                 return Result.Falha(ExclusaoErros.FatiaNaoPronta(codigo));
 
+            // E8.5 (critério 10): Excluir × Abrir. Mesmo lock por Aplicação da abertura; relê "consta de Fluxo aberto" depois dele, pois a leitura
+            // anterior (GitLab + Entregas) foi feita sem o lock e uma abertura pode ter commitado no meio.
+            if (reserva is not null && (await reserva.TravarEListarEmEntregaAsync(contexto.AplicacaoId, [codigo], cancellationToken)).Count > 0)
+                return Result.Falha(ExclusaoErros.FatiaEmEntrega(codigo));
+
             var exclusao = FatiaExcluidaEntity.Excluir(contexto.AplicacaoId, codigo, semFlag, contexto.Sub, contexto.Nome, motivo ?? string.Empty,
                 relogio.GetUtcNow().UtcDateTime);
             if (!exclusao.IsSuccess)
