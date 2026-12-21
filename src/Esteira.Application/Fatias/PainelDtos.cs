@@ -10,7 +10,11 @@ namespace Esteira.Application.Fatias
         Decisoes.AcoesDaFatiaDto? Acoes = null, Decisoes.ReviewDaFatiaDto? Review = null, string? Decisao = null,
         bool Flag = true, IReadOnlyList<string>? DependeDe = null, Guid? EntregaId = null,
         LiberacaoDaFatiaDto? Liberacao = null, PermissoesDaLiberacaoDto? Permissoes = null,
-        bool Contract = false);
+        bool Contract = false, ExclusaoDaFatiaDto? Exclusao = null);
+
+    // E8: a Fatia excluída enquanto Pronta (`FatiaExcluida`); só com `Features:E8` ligada. `IssueDeLimpeza` nulo = o GitLab falhou ao criar.
+    public sealed record ExclusaoDaFatiaDto(
+        string ExcluidaPor, string Motivo, int IdadeDias, bool SemFlag, Entregas.Liberacao.IssueDeLimpezaDto? IssueDeLimpeza);
 
     // E7b: só nas linhas aguardando-liberacao/liberada/excluida (nulo nas demais, e com `Features:E7b` desligada).
     // `Estado`: aguardando | liberando | liberada | falha-ao-liberar | excluida. `IdadeDias`: dias inteiros desde a publicação (UTC).
