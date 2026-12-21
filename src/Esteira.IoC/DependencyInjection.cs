@@ -64,6 +64,7 @@ namespace Esteira.IoC
             // E5: Notas de entrega (`Features:E5`, lida pelo OpcoesDaOrquestracao).
             services.AddScoped<Esteira.Domain.Entregas.INotasRepositorio, Esteira.Data.Entregas.NotasRepositorio>();
             services.AddScoped<Esteira.Domain.Entregas.ILiberacaoRepositorio, Esteira.Data.Entregas.LiberacaoRepositorio>();
+            services.AddScoped<Esteira.Domain.Entregas.IFatiaExcluidaRepositorio, Esteira.Data.Entregas.FatiaExcluidaRepositorio>();
             services.AddScoped<Esteira.Application.Entregas.Liberacao.IControleDeFlags, Esteira.Application.Entregas.Liberacao.ControleDeFlags>();
             services.AddScoped<Esteira.Domain.Entregas.IInsumoDasNotasRepositorio, Esteira.Data.Entregas.InsumoDasNotasRepositorio>();
             services.AddScoped<Esteira.Application.Entregas.Notas.INotasQuery, Esteira.Data.Entregas.NotasQuery>();

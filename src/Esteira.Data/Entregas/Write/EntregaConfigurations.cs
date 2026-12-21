@@ -255,6 +255,22 @@ namespace Esteira.Data.Entregas.Write
         }
     }
 
+    // E8: uma linha por Aplicação e Fatia excluída enquanto Pronta; nunca desfeita. A unicidade é a defesa final contra duas exclusões simultâneas.
+    internal sealed class FatiaExcluidaConfiguration : IEntityTypeConfiguration<FatiaExcluidaEntity>
+    {
+        public void Configure(EntityTypeBuilder<FatiaExcluidaEntity> b)
+        {
+            b.ConfigurarBase("FatiaExcluida");
+            b.Property(x => x.CodigoFatia).IsRequired();
+            b.Property(x => x.ExcluidaPorSub).IsRequired().HasMaxLength(200);
+            b.Property(x => x.ExcluidaPorNome).IsRequired().HasMaxLength(200);
+            b.Property(x => x.MotivoExclusao).IsRequired().HasMaxLength(2000);
+            b.Property<uint>("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
+            b.HasIndex(x => new { x.AplicacaoId, x.CodigoFatia }).IsUnique();
+            b.HasOne<AplicacaoEntity>().WithMany().HasForeignKey(x => x.AplicacaoId).OnDelete(DeleteBehavior.Restrict);
+        }
+    }
+
     // E7: no máximo uma divergência aberta (ResolvidaEm nulo) por Projeto, Ambiente e Fatia.
     internal sealed class DivergenciaDeFlagConfiguration : IEntityTypeConfiguration<DivergenciaDeFlagEntity>
     {
