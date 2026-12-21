@@ -36,7 +36,7 @@ namespace Esteira.Data.Entregas
             {
                 try
                 {
-                    await contexto.Database.ExecuteSqlAsync($"SELECT pg_advisory_unlock(hashtextextended({chave}, 0))");
+                    await contexto.Database.ExecuteSqlAsync($"SELECT pg_advisory_unlock(hashtextextended({chave}, 0))", CancellationToken.None);
                 }
                 finally
                 {
