@@ -35,6 +35,7 @@ namespace Esteira.Integration.Tests.Aplicacoes
             public Task<bool> SiglaExisteAsync(string sigla, long? exceto, CancellationToken cancellationToken = default) => interno.SiglaExisteAsync(sigla, exceto, cancellationToken);
             public Task<bool> GrupoVinculadoAsync(long grupoGitLabId, CancellationToken cancellationToken = default) => interno.GrupoVinculadoAsync(grupoGitLabId, cancellationToken);
             public Task<decimal?> ObterTetoCustoGravadoAsync(long id, CancellationToken cancellationToken = default) => interno.ObterTetoCustoGravadoAsync(id, cancellationToken);
+            public Task<int> ObterPrazoLimpezaGravadoAsync(long id, CancellationToken cancellationToken = default) => interno.ObterPrazoLimpezaGravadoAsync(id, cancellationToken);
             public Task AdicionarAsync(AplicacaoEntity aplicacao, CancellationToken cancellationToken = default) => interno.AdicionarAsync(aplicacao, cancellationToken);
             public Task AdicionarPoliticaAsync(PoliticaSeveridadeEntity politica, CancellationToken cancellationToken = default) => interno.AdicionarPoliticaAsync(politica, cancellationToken);
             public Task<PoliticaSeveridadeEntity?> ObterPoliticaAsync(long aplicacaoId, AmbientePolitica ambiente, CancellationToken cancellationToken = default) => interno.ObterPoliticaAsync(aplicacaoId, ambiente, cancellationToken);

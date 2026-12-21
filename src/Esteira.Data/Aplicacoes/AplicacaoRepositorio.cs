@@ -24,6 +24,13 @@ namespace Esteira.Data.Aplicacoes
                 .Where(a => a.Id == id).Select(a => a.TetoCustoAgentesUsd).SingleAsync(cancellationToken);
         }
 
+        public async Task<int> ObterPrazoLimpezaGravadoAsync(long id, CancellationToken cancellationToken = default)
+        {
+            contexto.ChangeTracker.Clear();
+            return await contexto.Set<AplicacaoEntity>().AsNoTracking()
+                .Where(a => a.Id == id).Select(a => a.PrazoLimpezaDias).SingleAsync(cancellationToken);
+        }
+
         public async Task AdicionarAsync(AplicacaoEntity aplicacao, CancellationToken cancellationToken = default)
             => await contexto.Set<AplicacaoEntity>().AddAsync(aplicacao, cancellationToken);
 

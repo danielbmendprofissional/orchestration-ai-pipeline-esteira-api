@@ -16,6 +16,9 @@ namespace Esteira.Application.Interfaces.Aplicacoes
         // e lê do banco o teto que a outra requisição gravou.
         Task<decimal?> ObterTetoCustoGravadoAsync(long id, CancellationToken cancellationToken = default);
 
+        // E8b: o mesmo para o prazo da limpeza.
+        Task<int> ObterPrazoLimpezaGravadoAsync(long id, CancellationToken cancellationToken = default);
+
         Task AdicionarAsync(AplicacaoEntity aplicacao, CancellationToken cancellationToken = default);
 
         Task AdicionarPoliticaAsync(PoliticaSeveridadeEntity politica, CancellationToken cancellationToken = default);

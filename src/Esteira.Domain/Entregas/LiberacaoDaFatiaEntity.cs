@@ -33,6 +33,26 @@ namespace Esteira.Domain.Entregas
         public string? ExcluidaPorNome { get; private set; }
         public string? MotivoExclusao { get; private set; }
 
+        // E8b: número da issue "Limpeza da Fatia <código>" da exclusão (nulo = exclusão anterior à E8b ou o GitLab falhou).
+        public long? IssueDeLimpezaNumero { get; private set; }
+
+        // Gravado uma vez, só depois de excluída; repetir o mesmo número é idempotente.
+        public Result RegistrarIssueDeLimpeza(long numero)
+        {
+            if (Estado != EstadoLiberacao.Excluida)
+                return Result.Falha(new Erro("exclusao.nao-encontrada", $"A Fatia {CodigoFatia} não foi excluída.", TipoErro.NotFound));
+
+            if (IssueDeLimpezaNumero is null)
+            {
+                IssueDeLimpezaNumero = numero;
+                return Result.Sucesso();
+            }
+
+            return IssueDeLimpezaNumero == numero
+                ? Result.Sucesso()
+                : Result.Falha(new Erro("exclusao.issue-ja-registrada", $"A Fatia {CodigoFatia} já tem a issue de limpeza #{IssueDeLimpezaNumero}.", TipoErro.Conflict));
+        }
+
         // A decisão da Liberação: só a Fatia com flag e aguardando vai a liberando (a pipeline aplica o flag no cluster).
         public bool PodeSerDecidida => !SemFlag && Estado == EstadoLiberacao.Aguardando;
 
