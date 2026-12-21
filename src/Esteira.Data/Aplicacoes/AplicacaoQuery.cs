@@ -78,6 +78,7 @@ namespace Esteira.Data.Aplicacoes
                 Grupo = app.GrupoGitLabCaminho,
                 Ativa = app.Ativa,
                 TetoCusto = new Esteira.Application.Aplicacoes.Commands.DefinirTetoCusto.TetoCustoDto { TetoCustoUsd = app.TetoCustoAgentesUsd },
+                PrazoDias = app.PrazoLimpezaDias,
                 Workspace = app.WorkspaceGitLabId is { } wsId && app.WorkspaceGitLabCaminho is { } wsCaminho
                     ? new WorkspaceDto { ProjetoGitLabId = wsId, Caminho = wsCaminho }
                     : null,

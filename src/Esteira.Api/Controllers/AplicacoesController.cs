@@ -6,6 +6,7 @@ using Esteira.Application.Aplicacoes;
 using Esteira.Application.Aplicacoes.Commands.Alterar;
 using Esteira.Application.Aplicacoes.Commands.AlterarPolitica;
 using Esteira.Application.Aplicacoes.Commands.CadastrarProjeto;
+using Esteira.Application.Aplicacoes.Commands.DefinirPrazoLimpeza;
 using Esteira.Application.Aplicacoes.Commands.DefinirTetoCusto;
 using Esteira.Application.Aplicacoes.Commands.DefinirWorkspace;
 using Esteira.Application.Aplicacoes.Commands.Criar;
@@ -16,6 +17,7 @@ using Esteira.Application.Aplicacoes.Queries.ListarPapeis;
 using Esteira.Application.Aplicacoes.Queries.ListarProjetosGitLab;
 using Esteira.Application.Aplicacoes.Queries.Obter;
 using Esteira.Application.Common.Paginacao;
+using Esteira.Application.Entregas;
 using Esteira.Domain.Common.Resultados;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
@@ -39,6 +41,8 @@ namespace Esteira.Api.Controllers
         public sealed record DefinirWorkspaceRequest(long? ProjetoGitLabId);
 
         public sealed record DefinirTetoCustoRequest(decimal? TetoCustoUsd);
+
+        public sealed record DefinirPrazoLimpezaRequest(decimal? PrazoDias);
 
         public sealed record VincularPapelRequest(string? Usuario, string? Papel);
 
@@ -129,6 +133,29 @@ namespace Esteira.Api.Controllers
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status422UnprocessableEntity)]
         public async Task<Result<TetoCustoDto>> DefinirTetoCusto(Guid id, [FromBody] DefinirTetoCustoRequest corpo, CancellationToken cancellationToken)
             => await mediator.Send(new DefinirTetoCustoCommand(id, corpo.TetoCustoUsd), cancellationToken);
+
+        // E8b.1: prazo da limpeza de Fatia excluída (só MOR, a permissão do teto de custo). Flag própria Features:E8b (além da A1 do controller);
+        // `{ prazoDias: null }` ou corpo vazio restaura 30. Valor não inteiro: 400 aplicacao.prazo-limpeza-invalido.
+        [HttpPut("{id:guid}/prazo-limpeza")]
+        [FeatureFlag("E8b")]
+        [ProducesResponseType<PrazoLimpezaDto>(StatusCodes.Status200OK)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        public async Task<Result<PrazoLimpezaDto>> DefinirPrazoLimpeza(Guid id, [FromBody] DefinirPrazoLimpezaRequest? corpo, [FromServices] IOpcoesDaEntrega opcoes, CancellationToken cancellationToken)
+        {
+            // A E8b só vale com E8 (e as suas dependências) também ligadas: sem elas a rota não existe (critério 11).
+            if (!opcoes.E8bLigada)
+                return AutorizacaoAplicacao.NaoEncontrada;
+
+            // Recebido como decimal para que "45.5" caia no erro de domínio e não no 400 genérico do corpo; corpo vazio restaura 30.
+            if (corpo?.PrazoDias is { } d && (d != decimal.Truncate(d) || d < int.MinValue || d > int.MaxValue))
+                return Result<PrazoLimpezaDto>.Falha(new Erro("aplicacao.prazo-limpeza-invalido", "Informe um prazo de limpeza de 7 a 365 dias.", TipoErro.Validation));
+
+            return await mediator.Send(new DefinirPrazoLimpezaCommand(id, (int?)corpo?.PrazoDias), cancellationToken);
+        }
 
         [HttpGet("{id:guid}/gitlab/projetos")]
         [ProducesResponseType<IReadOnlyList<ProjetoGitLabItemDto>>(StatusCodes.Status200OK)]

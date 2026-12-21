@@ -5,7 +5,8 @@ namespace Esteira.Application.Interfaces.Fatias
     // E7b: a `LiberacaoDaFatia` como o Painel a lê. `EntregaId` é o PublicId da Entrega de origem (ADR-0014); o `long` interno não sai.
     public sealed record LiberacaoNoPainel(
         string CodigoFatia, EstadoLiberacao Estado, bool SemFlag, DateTime CriadaEm, bool LiberadaDepois,
-        string? DecididaPorNome, string? ExcluidaPorNome, string? MotivoExclusao, Guid EntregaId, bool EntregaDecidida);
+        string? DecididaPorNome, string? ExcluidaPorNome, string? MotivoExclusao, Guid EntregaId, bool EntregaDecidida,
+        DateTime? ExcluidaEm = null, long? IssueDeLimpezaNumero = null);
 
     // E8: a `FatiaExcluida` (Fatia excluída enquanto Pronta) como o Painel a lê.
     public sealed record ExclusaoNoPainel(

@@ -18,7 +18,8 @@ namespace Esteira.Application.Entregas.Liberacao
     // perdedor bate no token da linha; recarrega e devolve o número do vencedor.
     public sealed class PedirLimpezaHandler(
         IAutorizacaoAplicacao autorizacao, IAcessoAplicacaoQuery acesso, IFatiaExcluidaRepositorio exclusoes, IPedidoDeLimpeza limpeza,
-        IPainelAplicacaoQuery apps, IPainelDeFatias painel, IUsuarioAtual usuario, IUnitOfWork uow, IAuditoria auditoria, IOpcoesDaEntrega opcoes)
+        IPainelAplicacaoQuery apps, IPainelDeFatias painel, IUsuarioAtual usuario, IUnitOfWork uow, IAuditoria auditoria, IOpcoesDaEntrega opcoes,
+        ILiberacaoRepositorio? liberacoes = null)
         : IRequestHandler<PedirLimpezaCommand, Result<FatiaExcluidaDto>>
     {
         public static readonly Erro NaoEncontrada = new(
@@ -40,16 +41,30 @@ namespace Esteira.Application.Entregas.Liberacao
                 return AutorizacaoAplicacao.PapelInsuficiente;
 
             var codigo = (request.CodigoFatia ?? string.Empty).Trim().ToUpperInvariant();
+            // E8b.2: a FatiaExcluida (Pronta excluída) tem precedência; senão, com E8b, a Liberação em `excluida` (aguardando excluída).
             var linha = await exclusoes.ObterAsync(aplicacaoId.Value, codigo, cancellationToken);
-            if (linha is null)
+            LiberacaoDaFatiaEntity? lib = null;
+            if (linha is null && opcoes.E8bLigada && liberacoes is not null)
+            {
+                lib = await liberacoes.ObterAsync(aplicacaoId.Value, codigo, cancellationToken);
+                if (lib?.Estado != EstadoLiberacao.Excluida)
+                    lib = null;
+            }
+
+            if (linha is null && lib is null)
                 return NaoEncontrada;
 
             var app = (await apps.ListarVisiveisAsync(usuario.Id, usuario.EhMor, cancellationToken)).FirstOrDefault(a => a.Id == request.AplicacaoId);
             if (app is null)
                 return AutorizacaoAplicacao.NaoEncontrada;
 
-            if (linha.IssueDeLimpezaNumero is { } existente)
-                return Resposta(linha, DestinoDaLimpeza.De(app, null), existente);
+            var semFlag = linha?.SemFlag ?? false;
+            var motivo = linha is not null ? linha.MotivoExclusao : lib!.MotivoExclusao ?? string.Empty;
+            var excluidaPor = linha is not null ? linha.ExcluidaPorNome : lib!.ExcluidaPorNome ?? string.Empty;
+            var numeroGravado = linha is not null ? linha.IssueDeLimpezaNumero : lib!.IssueDeLimpezaNumero;
+
+            if (numeroGravado is { } existente)
+                return Resposta(codigo, semFlag, DestinoDaLimpeza.De(app, null), existente);
 
             // Links são de cortesia: o instantâneo do Painel pode não ter mais a Fatia ou estar fora; a issue sai sem eles.
             var lido = await painel.ObterAsync(app.Entrada, cancellationToken);
@@ -60,20 +75,29 @@ namespace Esteira.Application.Entregas.Liberacao
             if (destino is null)
                 return Fatias.Consultas.PainelErros.SemWorkspace;
 
-            var pedido = await limpeza.PedirAsync(destino, codigo, linha.MotivoExclusao, linha.ExcluidaPorNome, cancellationToken);
+            var pedido = await limpeza.PedirAsync(destino, codigo, motivo, excluidaPor, cancellationToken);
             if (!pedido.IsSuccess)
                 return Result<FatiaExcluidaDto>.Falha([.. pedido.Errors]);
 
             await uow.BeginTransactionAsync();
             try
             {
-                linha.RegistrarIssueDeLimpeza(pedido.Value);
-                auditoria.Registrar("FatiaExcluida", linha.PublicId, AcaoAuditoria.Alterou, null, new { fatia = codigo, issueDeLimpeza = pedido.Value },
+                var registrado = linha is not null
+                    ? linha.RegistrarIssueDeLimpeza(pedido.Value)
+                    : lib!.RegistrarIssueDeLimpeza(pedido.Value);
+                if (!registrado.IsSuccess)
+                {
+                    await uow.RollbackAsync();
+                    uow.DescartarRastreamento();
+                    return Result<FatiaExcluidaDto>.Falha([.. registrado.Errors]);
+                }
+                auditoria.Registrar(linha is not null ? "FatiaExcluida" : "LiberacaoDaFatia", linha?.PublicId ?? lib!.PublicId, AcaoAuditoria.Alterou, null,
+                    new { fatia = codigo, issueDeLimpeza = pedido.Value },
                     new DadosDoRegistro(aplicacaoId.Value, CategoriaAuditoria.Liberacao, UsuarioNome: usuario.Nome,
                         Verbo: "pediu a limpeza da Fatia", ObjetoCodigo: codigo));
                 await uow.SaveChangesAsync();
                 await uow.CommitAsync();
-                return Resposta(linha, destino, pedido.Value);
+                return Resposta(codigo, semFlag, destino, pedido.Value);
             }
             catch (Exception ex) when (ex is ConcorrenciaOtimistaException or ViolacaoDeUnicidadeException)
             {
@@ -81,9 +105,11 @@ namespace Esteira.Application.Entregas.Liberacao
                 uow.DescartarRastreamento();
 
                 // Outro reenvio gravou antes: o vencedor decide (mesmo número ou o dele; nunca 500).
-                var vencedora = await exclusoes.ObterAsync(aplicacaoId.Value, codigo, cancellationToken);
-                return vencedora?.IssueDeLimpezaNumero is { } numero
-                    ? Resposta(vencedora, destino, numero)
+                var numero = linha is not null
+                    ? (await exclusoes.ObterAsync(aplicacaoId.Value, codigo, cancellationToken))?.IssueDeLimpezaNumero
+                    : (await liberacoes!.ObterAsync(aplicacaoId.Value, codigo, cancellationToken))?.IssueDeLimpezaNumero;
+                return numero is { } n
+                    ? Resposta(codigo, semFlag, destino, n)
                     : ExclusaoErros.Conflito;
             }
             catch
@@ -93,7 +119,7 @@ namespace Esteira.Application.Entregas.Liberacao
             }
         }
 
-        private static Result<FatiaExcluidaDto> Resposta(FatiaExcluidaEntity linha, DestinoDaLimpeza? destino, long numero)
-            => Result<FatiaExcluidaDto>.Sucesso(new(linha.CodigoFatia, "excluida", linha.SemFlag, destino?.Issue(numero) ?? new IssueDeLimpezaDto(numero, null)));
+        private static Result<FatiaExcluidaDto> Resposta(string codigo, bool semFlag, DestinoDaLimpeza? destino, long numero)
+            => Result<FatiaExcluidaDto>.Sucesso(new(codigo, "excluida", semFlag, destino?.Issue(numero) ?? new IssueDeLimpezaDto(numero, null)));
     }
 }

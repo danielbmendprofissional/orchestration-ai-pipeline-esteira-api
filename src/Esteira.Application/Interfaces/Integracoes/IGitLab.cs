@@ -153,5 +153,16 @@ namespace Esteira.Application.Interfaces.Integracoes
         // 401/403 -> gitlab.sem-permissao; o resto -> gitlab.indisponivel.
         Task<Result<long>> CriarIssueAsync(
             string grupoCaminho, long projetoId, string titulo, string descricao, IReadOnlyList<string> labels, CancellationToken cancellationToken = default);
+
+        // ---- Lembrete de limpeza (E8b) ----
+
+        // Corpos das notas da issue (paginado por dentro), para o lembrete procurar o marcador `<!-- esteira-limpeza:<CÓDIGO>:<AAAA-Www> -->`.
+        // 404 -> gitlab.issue-nao-encontrada; 401/403 -> gitlab.sem-permissao; o resto -> gitlab.indisponivel.
+        Task<Result<IReadOnlyList<string>>> ListarNotasDaIssueAsync(
+            string grupoCaminho, long projetoId, long iid, CancellationToken cancellationToken = default);
+
+        // Cria uma nota na issue e devolve o id dela. Mesmos erros de ListarNotasDaIssueAsync.
+        Task<Result<long>> ComentarIssueAsync(
+            string grupoCaminho, long projetoId, long iid, string corpo, CancellationToken cancellationToken = default);
     }
 }

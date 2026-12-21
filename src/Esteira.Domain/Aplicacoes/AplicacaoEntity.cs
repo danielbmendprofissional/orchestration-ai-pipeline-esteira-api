@@ -43,6 +43,28 @@ namespace Esteira.Domain.Aplicacoes
             return Result.Sucesso();
         }
 
+        // E8b: prazo da limpeza de uma Fatia excluída, em dias (7 a 365; padrão 30). Passado o prazo a Fatia fica `vencida`.
+        public const int PrazoLimpezaPadraoDias = 30;
+        public const int PrazoLimpezaMinimoDias = 7;
+        public const int PrazoLimpezaMaximoDias = 365;
+        public int PrazoLimpezaDias { get; private set; } = PrazoLimpezaPadraoDias;
+
+        // Nulo restaura o padrão (30).
+        public Result DefinirPrazoLimpeza(int? dias)
+        {
+            if (dias is null)
+            {
+                PrazoLimpezaDias = PrazoLimpezaPadraoDias;
+                return Result.Sucesso();
+            }
+
+            if (dias < PrazoLimpezaMinimoDias || dias > PrazoLimpezaMaximoDias)
+                return Result.Falha(new Erro("aplicacao.prazo-limpeza-invalido", "Informe um prazo de limpeza de 7 a 365 dias.", TipoErro.Validation));
+
+            PrazoLimpezaDias = dias.Value;
+            return Result.Sucesso();
+        }
+
         public Result DefinirWorkspace(long projetoGitLabId, string? caminho)
         {
             if (projetoGitLabId <= 0 || string.IsNullOrWhiteSpace(caminho))

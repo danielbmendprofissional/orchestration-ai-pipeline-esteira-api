@@ -261,6 +261,11 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
 
+                    b.Property<int>("PrazoLimpezaDias")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(30);
+
                     b.Property<Guid>("PublicId")
                         .HasColumnType("uuid");
 
@@ -297,6 +302,8 @@ namespace Esteira.Data.Common.Persistence.Migracoes
 
                     b.ToTable("Aplicacao", "esteira", t =>
                         {
+                            t.HasCheckConstraint("CK_Aplicacao_PrazoLimpezaDiasFaixa", "\"PrazoLimpezaDias\" >= 7 AND \"PrazoLimpezaDias\" <= 365");
+
                             t.HasCheckConstraint("CK_Aplicacao_TetoCustoAgentesFaixa", "\"TetoCustoAgentesUsd\" IS NULL OR (\"TetoCustoAgentesUsd\" >= 0.10 AND \"TetoCustoAgentesUsd\" <= 50.00)");
 
                             t.HasCheckConstraint("CK_Aplicacao_WorkspaceCoerente", "(\"WorkspaceGitLabId\" IS NULL AND \"WorkspaceGitLabCaminho\" IS NULL) OR (\"WorkspaceGitLabId\" IS NOT NULL AND \"WorkspaceGitLabCaminho\" IS NOT NULL)");
@@ -1313,6 +1320,9 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                     b.Property<string>("ExcluidaPorSub")
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)");
+
+                    b.Property<long?>("IssueDeLimpezaNumero")
+                        .HasColumnType("bigint");
 
                     b.Property<bool>("LiberadaDepois")
                         .ValueGeneratedOnAdd()

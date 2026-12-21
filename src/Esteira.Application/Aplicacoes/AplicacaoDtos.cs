@@ -103,5 +103,7 @@ namespace Esteira.Application.Aplicacoes
         public List<ProjetoResumoDto> Projetos { get; set; } = [];
         public List<PapelResumoDto> Papeis { get; set; } = [];
         public Esteira.Application.Aplicacoes.Commands.DefinirTetoCusto.TetoCustoDto TetoCusto { get; set; } = new();
+        // E8b: prazo da limpeza em dias; nulo (omitido) com `Features:E8b` desligada.
+        public int? PrazoDias { get; set; }
     }
 }

@@ -1,6 +1,7 @@
 using Esteira.Application.Aplicacoes;
 using Esteira.Application.Common.Extensions;
 using Esteira.Application.Eventos;
+using Esteira.Application.Fatias;
 using Esteira.Application.Interfaces.Aplicacoes;
 using Esteira.Application.Interfaces.Auditoria;
 using Esteira.Domain.Aplicacoes;
@@ -23,7 +24,8 @@ namespace Esteira.Application.Entregas.Liberacao
     public sealed class ExcluirFatiaHandler(
         IAutorizacaoAplicacao autorizacao, IPessoaRepositorio pessoas, IControleDeFlags controle, IUnitOfWork uow, IUsuarioAtual usuario,
         IAcessoAplicacaoQuery acesso, IPublicadorDeEventos eventos, ILiberacaoRepositorio liberacoes, ILogger<ExcluirFatiaHandler>? log = null, IOpcoesDaEntrega? opcoes = null, IFatiaProntaParaExcluir? pronta = null,
-        IFatiaExcluidaRepositorio? exclusoes = null, IPedidoDeLimpeza? limpeza = null, IAuditoria? auditoria = null)
+        IFatiaExcluidaRepositorio? exclusoes = null, IPedidoDeLimpeza? limpeza = null, IAuditoria? auditoria = null,
+        IPainelAplicacaoQuery? apps = null, IPainelDeFatias? painel = null)
         : IRequestHandler<ExcluirFatiaCommand, Result<FatiaExcluidaDto>>
     {
         public async Task<Result<FatiaExcluidaDto>> Handle(ExcluirFatiaCommand request, CancellationToken cancellationToken)
@@ -89,7 +91,67 @@ namespace Esteira.Application.Entregas.Liberacao
 
             var liberacao = await liberacoes.ObterAsync(aplicacaoId.Value, codigo, cancellationToken);
             await PublicarAsync(request.AplicacaoId, liberacao, codigo, cancellationToken);
-            return Result<FatiaExcluidaDto>.Sucesso(new FatiaExcluidaDto(codigo, EnumKebab.Texto(liberacao?.Estado ?? EstadoLiberacao.Excluida)));
+            var issueAguardando = opcoes?.E8bLigada == true && liberacao is { Estado: EstadoLiberacao.Excluida }
+                ? await PedirLimpezaDaLiberacaoAsync(liberacao, request.AplicacaoId, aplicacaoId.Value, cancellationToken)
+                : null;
+            return Result<FatiaExcluidaDto>.Sucesso(new FatiaExcluidaDto(codigo, EnumKebab.Texto(liberacao?.Estado ?? EstadoLiberacao.Excluida), IssueDeLimpeza: issueAguardando));
+        }
+
+        // E8b.2: o mesmo desenho do ramo da Pronta para a Fatia aguardando excluída. Depois do commit, fora da transação; falha do GitLab
+        // nunca desfaz a exclusão (nulo; o reenvio procura a issue pelo título). Os links vêm do instantâneo do Painel, de cortesia.
+        private async Task<IssueDeLimpezaDto?> PedirLimpezaDaLiberacaoAsync(LiberacaoDaFatiaEntity liberacao, Guid aplicacaoPublica, long aplicacaoId, CancellationToken ct)
+        {
+            if (limpeza is null || apps is null || painel is null)
+                return null;
+
+            try
+            {
+                var app = (await apps.ListarVisiveisAsync(usuario.Id, usuario.EhMor, ct)).FirstOrDefault(a => a.Id == aplicacaoPublica);
+                if (app is null)
+                    return null;
+
+                var lido = await painel.ObterAsync(app.Entrada, ct);
+                var fatia = lido.Situacao == SituacaoDoPainel.Ok
+                    ? lido.Fatias.FirstOrDefault(f => string.Equals(f.Codigo, liberacao.CodigoFatia, StringComparison.OrdinalIgnoreCase))
+                    : null;
+                var destino = DestinoDaLimpeza.De(app, fatia);
+                if (destino is null)
+                    return null;
+
+                var pedido = await limpeza.PedirAsync(destino, liberacao.CodigoFatia, liberacao.MotivoExclusao ?? string.Empty, usuario.Nome, ct);
+                if (!pedido.IsSuccess)
+                {
+                    log?.LogWarning("A exclusão da Fatia {Fatia} foi gravada, mas a issue de limpeza não: {Erro}", liberacao.CodigoFatia, pedido.Errors[0].Code);
+                    return null;
+                }
+
+                var issue = destino.Issue(pedido.Value);
+                try
+                {
+                    await uow.BeginTransactionAsync();
+                    var registrado = liberacao.RegistrarIssueDeLimpeza(pedido.Value);
+                    if (!registrado.IsSuccess)
+                        throw new InvalidOperationException(registrado.Errors[0].Code);
+                    auditoria?.Registrar("LiberacaoDaFatia", liberacao.PublicId, AcaoAuditoria.Alterou, null, new { fatia = liberacao.CodigoFatia, issueDeLimpeza = pedido.Value },
+                        new DadosDoRegistro(aplicacaoId, CategoriaAuditoria.Liberacao, UsuarioNome: usuario.Nome,
+                            Verbo: "pediu a limpeza da Fatia", ObjetoCodigo: liberacao.CodigoFatia));
+                    await uow.SaveChangesAsync();
+                    await uow.CommitAsync();
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    await uow.RollbackAsync();
+                    uow.DescartarRastreamento();
+                    log?.LogWarning(ex, "A issue de limpeza #{Numero} da Fatia {Fatia} foi criada, mas o número não foi gravado", pedido.Value, liberacao.CodigoFatia);
+                }
+
+                return issue;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log?.LogWarning(ex, "A exclusão da Fatia {Fatia} foi gravada, mas o pedido da issue de limpeza falhou", liberacao.CodigoFatia);
+                return null;
+            }
         }
 
         // E8.3: depois do commit da exclusão, fora da transação. Falha do GitLab nunca desfaz a exclusão: devolve nulo (o reenvio procura a issue
@@ -116,7 +178,9 @@ namespace Esteira.Application.Entregas.Liberacao
                 try
                 {
                     await uow.BeginTransactionAsync();
-                    linha.RegistrarIssueDeLimpeza(pedido.Value);
+                    var registrado = linha.RegistrarIssueDeLimpeza(pedido.Value);
+                    if (!registrado.IsSuccess)
+                        throw new InvalidOperationException(registrado.Errors[0].Code);
                     auditoria?.Registrar("FatiaExcluida", linha.PublicId, AcaoAuditoria.Alterou, null, new { fatia = lida.Codigo, issueDeLimpeza = pedido.Value },
                         new DadosDoRegistro(aplicacaoId, CategoriaAuditoria.Liberacao, UsuarioNome: nome,
                             Verbo: "pediu a limpeza da Fatia", ObjetoCodigo: lida.Codigo));

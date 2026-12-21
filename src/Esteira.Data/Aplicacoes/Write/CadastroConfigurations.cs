@@ -35,12 +35,15 @@ namespace Esteira.Data.Aplicacoes.Write
             b.HasIndex(x => x.GrupoGitLabId).IsUnique();
             // P1: workspace opcional; os dois campos juntos ou nenhum (também no banco).
             b.Property(x => x.TetoCustoAgentesUsd).HasColumnType("numeric(6,2)");
+            // E8b: prazo da limpeza, padrão 30 (7 a 365).
+            b.Property(x => x.PrazoLimpezaDias).HasDefaultValue(30);
             // X3: concorrência otimista (ADR-0009) pela coluna de sistema xmin do PostgreSQL, sem coluna própria nem migration.
             b.Property<uint>("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
             b.ToTable(t =>
             {
                 t.HasCheckConstraint("CK_Aplicacao_WorkspaceCoerente",
                     "(\"WorkspaceGitLabId\" IS NULL AND \"WorkspaceGitLabCaminho\" IS NULL) OR (\"WorkspaceGitLabId\" IS NOT NULL AND \"WorkspaceGitLabCaminho\" IS NOT NULL)");
+                t.HasCheckConstraint("CK_Aplicacao_PrazoLimpezaDiasFaixa", "\"PrazoLimpezaDias\" >= 7 AND \"PrazoLimpezaDias\" <= 365");
                 // X3: teto de custo dos agentes, nulo (padrão da Esteira) ou entre 0.10 e 50.00.
                 t.HasCheckConstraint("CK_Aplicacao_TetoCustoAgentesFaixa",
                     "\"TetoCustoAgentesUsd\" IS NULL OR (\"TetoCustoAgentesUsd\" >= 0.10 AND \"TetoCustoAgentesUsd\" <= 50.00)");

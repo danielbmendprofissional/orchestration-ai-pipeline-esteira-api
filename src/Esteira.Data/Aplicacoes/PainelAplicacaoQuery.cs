@@ -17,7 +17,7 @@ namespace Esteira.Data.Aplicacoes
             var apps = await contexto.Set<AplicacaoEntity>()
                 .Where(a => a.Ativa && (ehMor || papeis.Any(p => p.AplicacaoId == a.Id && p.Usuario == sub)))
                 .OrderBy(a => a.Nome).ThenBy(a => a.Id)
-                .Select(a => new { a.Id, a.PublicId, a.Nome, a.Sigla, a.GrupoGitLabCaminho, a.WorkspaceGitLabId, a.WorkspaceGitLabCaminho })
+                .Select(a => new { a.Id, a.PublicId, a.Nome, a.Sigla, a.GrupoGitLabCaminho, a.WorkspaceGitLabId, a.WorkspaceGitLabCaminho, a.PrazoLimpezaDias })
                 .ToListAsync(cancellationToken);
 
             var ids = apps.Select(a => a.Id).ToList();
@@ -31,7 +31,7 @@ namespace Esteira.Data.Aplicacoes
             return apps.Select(a => new AplicacaoNoPainel(
                 a.PublicId, a.Nome, a.Sigla, a.GrupoGitLabCaminho, a.WorkspaceGitLabId, a.WorkspaceGitLabCaminho,
                 projetos[a.Id].Select(p => new ProjetoNoPainel(
-                    p.Stack == Stack.Dotnet ? RepositorioFatia.Api : RepositorioFatia.Frontend, p.ProjetoGitLabId, p.Caminho, p.Id)).ToList()))
+                    p.Stack == Stack.Dotnet ? RepositorioFatia.Api : RepositorioFatia.Frontend, p.ProjetoGitLabId, p.Caminho, p.Id)).ToList(), a.PrazoLimpezaDias))
                 .ToList();
         }
     }

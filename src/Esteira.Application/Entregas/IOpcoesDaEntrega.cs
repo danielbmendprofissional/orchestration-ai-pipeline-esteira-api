@@ -10,6 +10,12 @@ namespace Esteira.Application.Entregas
 
         // `Features:E8` (só `true` liga; ausente = desligado): Excluir a Fatia Pronta para Entrega. Só vale com `E1a`, `E7b`, `E7`, `E4` e `P1` ligadas.
         bool E8Ligada => false;
+
+        // `Features:E8b` (só `true` liga; ausente = desligado): limpeza pendente, prazo por Aplicação e lembrete. Só vale com `A1`, `E8` (e as dela) ligadas.
+        bool E8bLigada => false;
+
+        // `Limpeza:IntervaloDoLembreteMinutos` (padrão 360): cadência do lembrete semanal do bot na issue de limpeza (E8b).
+        int IntervaloDoLembreteDeLimpezaMinutos => 360;
     }
 }
 

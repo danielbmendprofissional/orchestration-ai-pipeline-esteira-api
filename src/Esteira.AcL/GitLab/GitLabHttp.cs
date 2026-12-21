@@ -53,6 +53,9 @@ namespace Esteira.AcL.GitLab
         private static readonly Erro SemPermissao = new(
             "gitlab.sem-permissao", "O bot do GitLab não tem permissão para esta operação.", TipoErro.Forbidden);
 
+        private static readonly Erro IssueNaoEncontrada = new(
+            "gitlab.issue-nao-encontrada", "A issue não foi encontrada no GitLab.", TipoErro.NotFound);
+
         private static readonly Erro MrNaoEncontrada = new(
             "gitlab.mr-nao-encontrada", "A merge request não foi encontrada no GitLab.", TipoErro.NotFound);
 
@@ -226,8 +229,16 @@ namespace Esteira.AcL.GitLab
             return await LerJsonAsync(mensagem, MapearMr, cancellationToken);
         }
 
-        public async Task<Result<IReadOnlyList<string>>> ListarNotasMergeRequestAsync(
+        public Task<Result<IReadOnlyList<string>>> ListarNotasMergeRequestAsync(
             string grupoCaminho, long projetoId, long mrIid, CancellationToken cancellationToken = default)
+            => ListarNotasAsync(grupoCaminho, $"api/v4/projects/{projetoId}/merge_requests/{mrIid}/notes", ErroDeMr, cancellationToken);
+
+        public Task<Result<IReadOnlyList<string>>> ListarNotasDaIssueAsync(
+            string grupoCaminho, long projetoId, long iid, CancellationToken cancellationToken = default)
+            => ListarNotasAsync(grupoCaminho, $"api/v4/projects/{projetoId}/issues/{iid}/notes", ErroDeIssue, cancellationToken);
+
+        private async Task<Result<IReadOnlyList<string>>> ListarNotasAsync(
+            string grupoCaminho, string rota, Func<HttpStatusCode, Erro> erroDe, CancellationToken cancellationToken)
         {
             var notas = new List<string>();
             var pagina = 1;
@@ -236,14 +247,14 @@ namespace Esteira.AcL.GitLab
             {
                 var resposta = await ExecutarAsync(
                     grupoCaminho, HttpMethod.Get,
-                    $"api/v4/projects/{projetoId}/merge_requests/{mrIid}/notes?per_page={PorPagina}&page={pagina}",
+                    $"{rota}?per_page={PorPagina}&page={pagina}",
                     null, cancellationToken);
                 if (resposta.Erro is not null)
                     return Result<IReadOnlyList<string>>.Falha(resposta.Erro);
 
                 using var mensagem = resposta.Mensagem!;
                 if (!mensagem.IsSuccessStatusCode)
-                    return Result<IReadOnlyList<string>>.Falha(ErroDeMr(mensagem.StatusCode));
+                    return Result<IReadOnlyList<string>>.Falha(erroDe(mensagem.StatusCode));
 
                 try
                 {
@@ -298,6 +309,22 @@ namespace Esteira.AcL.GitLab
                 return Result<long>.Falha(ErroDeEscritaDoProjeto(mensagem.StatusCode));
 
             return await LerJsonAsync(mensagem, raiz => raiz.GetProperty("iid").GetInt64(), cancellationToken);
+        }
+
+        public async Task<Result<long>> ComentarIssueAsync(
+            string grupoCaminho, long projetoId, long iid, string corpo, CancellationToken cancellationToken = default)
+        {
+            var resposta = await ExecutarAsync(
+                grupoCaminho, HttpMethod.Post, $"api/v4/projects/{projetoId}/issues/{iid}/notes",
+                CorpoJson(new { body = corpo }), cancellationToken);
+            if (resposta.Erro is not null)
+                return Result<long>.Falha(resposta.Erro);
+
+            using var mensagem = resposta.Mensagem!;
+            if (!mensagem.IsSuccessStatusCode)
+                return Result<long>.Falha(ErroDeIssue(mensagem.StatusCode));
+
+            return await LerJsonAsync(mensagem, raiz => raiz.GetProperty("id").GetInt64(), cancellationToken);
         }
 
         public Task<Result<MergeRequestDaAcaoGitLabDto>> FecharMergeRequestAsync(
@@ -666,6 +693,17 @@ namespace Esteira.AcL.GitLab
             {
                 HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => SemPermissao,
                 HttpStatusCode.NotFound => MrNaoEncontrada,
+                _ => Indisponivel
+            };
+        }
+
+        private Erro ErroDeIssue(HttpStatusCode status)
+        {
+            log.LogWarning("O GitLab respondeu {Status}.", (int)status);
+            return status switch
+            {
+                HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => SemPermissao,
+                HttpStatusCode.NotFound => IssueNaoEncontrada,
                 _ => Indisponivel
             };
         }
