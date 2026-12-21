@@ -24,14 +24,14 @@ namespace Esteira.Data.Fatias
                 select new
                 {
                     App = app.PublicId, l.CodigoFatia, l.Estado, l.SemFlag, l.CriadaEm, l.LiberadaDepois,
-                    l.DecididaPorNome, l.ExcluidaPorNome, l.MotivoExclusao, Entrega = e.PublicId,
+                    l.DecididaPorNome, l.ExcluidaPorNome, l.MotivoExclusao, l.ExcluidaEm, l.IssueDeLimpezaNumero, Entrega = e.PublicId,
                     Decidida = e.LiberacaoDecididaEm != null,
                 }).ToListAsync(cancellationToken);
 
             return linhas.GroupBy(l => l.App).ToDictionary(
                 g => g.Key,
                 g => (IReadOnlyList<LiberacaoNoPainel>)g.Select(l => new LiberacaoNoPainel(
-                    l.CodigoFatia, l.Estado, l.SemFlag, l.CriadaEm, l.LiberadaDepois, l.DecididaPorNome, l.ExcluidaPorNome, l.MotivoExclusao, l.Entrega, l.Decidida)).ToList());
+                    l.CodigoFatia, l.Estado, l.SemFlag, l.CriadaEm, l.LiberadaDepois, l.DecididaPorNome, l.ExcluidaPorNome, l.MotivoExclusao, l.Entrega, l.Decidida, l.ExcluidaEm, l.IssueDeLimpezaNumero)).ToList());
         }
 
         // E8: as `FatiaExcluida` das Aplicações pedidas numa consulta só (sem N+1).

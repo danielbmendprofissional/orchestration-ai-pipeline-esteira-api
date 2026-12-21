@@ -6,7 +6,7 @@ namespace Esteira.Application.Fatias
     // Aplicação como o Painel a enxerga. `Id` é o PublicId (ADR-0014); o `long` interno não sai do banco.
     public sealed record AplicacaoNoPainel(
         Guid Id, string Nome, string Sigla, string GrupoCaminho, long? WorkspaceId, string? WorkspaceCaminho,
-        IReadOnlyList<ProjetoNoPainel> Projetos)
+        IReadOnlyList<ProjetoNoPainel> Projetos, int PrazoLimpezaDias = 30)
     {
         // Um Projeto por repositório (o primeiro cadastrado); `Chave` do leitor = PublicId em texto.
         public AplicacaoDoPainel Entrada => new(

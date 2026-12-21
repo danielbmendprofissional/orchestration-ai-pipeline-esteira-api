@@ -123,7 +123,7 @@ namespace Esteira.Application.Fatias.Consultas
                 {
                     var atual = ordem++;
                     emEntrega.TryGetValue(f.Codigo.ToUpperInvariant(), out var entregaId);
-                    var (estado, liberacao, permissoes, exclusao) = contextoLiberacao.Sobrepor(app, f, entregaId == Guid.Empty ? null : entregaId);
+                    var (estado, liberacao, permissoes, exclusao) = contextoLiberacao.Sobrepor(app, f, entregaId == Guid.Empty ? null : entregaId, resultado.Fatias);
                     if (!DaAba(aba, estado) || (aba == "prontas" && entregaId != Guid.Empty) || !CasaFatia(f, request.Fatia) || (projeto is { } p && !f.Repositorios.Contains(p)))
                         continue;
 

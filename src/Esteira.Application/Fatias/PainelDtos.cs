@@ -15,13 +15,18 @@ namespace Esteira.Application.Fatias
     // E8: a Fatia excluída enquanto Pronta (`FatiaExcluida`); só com `Features:E8` ligada. `IssueDeLimpeza` nulo = o GitLab falhou ao criar.
     // `PodePedirLimpeza` (JSON `podePedirLimpeza`): sem issue, com workspace cadastrado e a pessoa com `ExcluirFatia` (a linha Excluída tem `podeExcluir=false`).
     public sealed record ExclusaoDaFatiaDto(
-        string ExcluidaPor, string Motivo, int IdadeDias, bool SemFlag, Entregas.Liberacao.IssueDeLimpezaDto? IssueDeLimpeza, bool PodePedirLimpeza = false);
+        string ExcluidaPor, string Motivo, int IdadeDias, bool SemFlag, Entregas.Liberacao.IssueDeLimpezaDto? IssueDeLimpeza, bool PodePedirLimpeza = false,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? LimpezaPendente = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? Vencida = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? PrazoDias = null);
 
     // E7b: só nas linhas aguardando-liberacao/liberada/excluida (nulo nas demais, e com `Features:E7b` desligada).
     // `Estado`: aguardando | liberando | liberada | falha-ao-liberar | excluida. `IdadeDias`: dias inteiros desde a publicação (UTC).
     // `EntregaId`: PublicId da Entrega de origem. Nome e motivo são dado (nunca HTML).
     public sealed record LiberacaoDaFatiaDto(
-        string Estado, int IdadeDias, bool LiberadaDepois, string? DecididaPor, string? ExcluidaPor, string? MotivoExclusao, Guid EntregaId);
+        string Estado, int IdadeDias, bool LiberadaDepois, string? DecididaPor, string? ExcluidaPor, string? MotivoExclusao, Guid EntregaId,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? Vencida = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? PrazoDias = null);
 
     public sealed record PermissoesDaLiberacaoDto(bool PodeLiberar, bool PodeExcluir);
 
