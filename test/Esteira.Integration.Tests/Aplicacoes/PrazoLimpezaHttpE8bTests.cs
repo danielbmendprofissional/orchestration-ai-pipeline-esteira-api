@@ -70,6 +70,8 @@ namespace Esteira.Integration.Tests.Aplicacoes
         {
             b.UseSetting("Features:A1", "true");
             b.UseSetting("Features:E8b", e8b ?? string.Empty);
+            foreach (var f in new[] { "E4", "E7", "E7b", "E1a", "P1", "E8" })
+                b.UseSetting($"Features:{f}", e8b is null ? string.Empty : "true");
             b.ConfigureTestServices(s =>
             {
                 s.RemoveAll<IAplicacaoRepositorio>();
@@ -192,6 +194,16 @@ namespace Esteira.Integration.Tests.Aplicacoes
 
             comoAnalista.StatusCode.Should().Be(HttpStatusCode.Forbidden);
             semPapel.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        }
+
+        [Fact, DisplayName("11: Features:E8b ligada com Features:E8 desligada responde 404 na rota")]
+        public async Task SemE8_404()
+        {
+            var id = await AplicacaoAsync();
+            var semE8 = _ligada.WithWebHostBuilder(b => b.UseSetting("Features:E8", "false"));
+            var sessao = await SessaoAsync(semE8, $"sub-mor-prazo-{Guid.NewGuid():N}", "mor");
+
+            (await PutAsync(semE8, id, sessao, """{ "prazoDias": 45 }""")).StatusCode.Should().Be(HttpStatusCode.NotFound);
         }
 
         [Fact, DisplayName("4: Aplicação inexistente responde 404")]
