@@ -122,12 +122,12 @@ namespace Esteira.Application.Fatias.Consultas
                 foreach (var f in resultado.Fatias)
                 {
                     var atual = ordem++;
-                    var (estado, liberacao, permissoes) = contextoLiberacao.Sobrepor(app, f);
                     emEntrega.TryGetValue(f.Codigo.ToUpperInvariant(), out var entregaId);
+                    var (estado, liberacao, permissoes, exclusao) = contextoLiberacao.Sobrepor(app, f, entregaId == Guid.Empty ? null : entregaId);
                     if (!DaAba(aba, estado) || (aba == "prontas" && entregaId != Guid.Empty) || !CasaFatia(f, request.Fatia) || (projeto is { } p && !f.Repositorios.Contains(p)))
                         continue;
 
-                    linhas.Add((Linha(app, f, contextoRevisao.Montar(app, f), estado, liberacao, permissoes, entregaId == Guid.Empty ? null : entregaId), app.Nome, atual, estado));
+                    linhas.Add((Linha(app, f, contextoRevisao.Montar(app, f), estado, liberacao, permissoes, entregaId == Guid.Empty ? null : entregaId, exclusao), app.Nome, atual, estado));
                 }
             }
 
@@ -169,11 +169,11 @@ namespace Esteira.Application.Fatias.Consultas
                || f.Titulo.Contains(busca.Trim(), StringComparison.OrdinalIgnoreCase);
 
         private static FatiaDoPainelDto Linha(
-            AplicacaoNoPainel app, FatiaLida f, RevisaoDaFatia? rev, EstadoDaFatia estado, LiberacaoDaFatiaDto? liberacao, PermissoesDaLiberacaoDto? permissoes, Guid? entregaId) => new(
+            AplicacaoNoPainel app, FatiaLida f, RevisaoDaFatia? rev, EstadoDaFatia estado, LiberacaoDaFatiaDto? liberacao, PermissoesDaLiberacaoDto? permissoes, Guid? entregaId, ExclusaoDaFatiaDto? exclusao) => new(
             app.Id, app.Nome, app.Sigla, f.Codigo, PainelErros.Cortar(f.Titulo), PainelErros.Texto(estado),
             f.Estado.Progresso, f.Estado.EmCorrecao, f.FormatoAnterior, f.Risco, PainelErros.Cortar(f.Status), f.StatusReconhecido,
             f.Repositorios.Select(PainelErros.Texto).ToList(), f.SpecDisponivel, rev?.Acoes, rev?.Review, rev?.Decisao,
-            f.Flag, (f.DependeDe ?? []).Select(d => PainelErros.Cortar(d, 20)).ToList(), entregaId, liberacao, permissoes, f.Contract);
+            f.Flag, (f.DependeDe ?? []).Select(d => PainelErros.Cortar(d, 20)).ToList(), entregaId, liberacao, permissoes, f.Contract, exclusao);
 
         private static List<FatiaDoPainelDto> Ordenar(
             List<(FatiaDoPainelDto Item, string Nome, int Ordem, EstadoDaFatia Estado)> linhas, string? campo, bool desc)

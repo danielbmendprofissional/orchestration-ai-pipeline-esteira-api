@@ -47,6 +47,14 @@ namespace Esteira.Data.Entregas
                 where a.PublicId == aplicacaoPublicId && r.EncerradoEm == null
                 select p.PublicId).Distinct().ToListAsync(cancellationToken);
 
+        public async Task<IReadOnlyList<FatiaExcluidaEntity>> ListarFatiasExcluidasAsync(Guid aplicacaoPublicId, CancellationToken cancellationToken = default)
+            => await (
+                from x in contexto.Set<FatiaExcluidaEntity>()
+                join a in contexto.Set<AplicacaoEntity>() on x.AplicacaoId equals a.Id
+                where a.PublicId == aplicacaoPublicId
+                orderby x.CodigoFatia
+                select x).ToListAsync(cancellationToken);
+
         public async Task<IReadOnlyList<string>> ListarFatiasALimparAsync(Guid aplicacaoPublicId, CancellationToken cancellationToken = default)
             => await (
                 from c in contexto.Set<CancelamentoDeFatiaEntity>()

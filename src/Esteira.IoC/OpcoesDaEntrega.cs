@@ -8,6 +8,10 @@ namespace Esteira.IoC
         public bool E1bLigada => bool.TryParse(configuracao["Features:E1b"], out var ligado) && ligado;
 
         public bool E1aLigada => bool.TryParse(configuracao["Features:E1a"], out var ligado) && ligado;
+
+        // E8 só vale com E4, E7, E7b, E1a e P1 também ligadas (spec 13, "flag").
+        public bool E8Ligada => new[] { "E4", "E7", "E7b", "E1a", "P1", "E8" }
+            .All(f => bool.TryParse(configuracao[$"Features:{f}"], out var ligado) && ligado);
     }
 }
 

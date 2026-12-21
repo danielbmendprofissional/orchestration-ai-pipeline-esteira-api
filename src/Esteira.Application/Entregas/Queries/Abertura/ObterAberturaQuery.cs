@@ -24,7 +24,11 @@ namespace Esteira.Application.Entregas.Queries.Abertura
 
         // E6.7: códigos das Fatias canceladas com destino `reverter` (a limpeza delas ainda é devida): ficam fora da seleção de Entrega nova.
         Task<IReadOnlyList<string>> ListarFatiasALimparAsync(Guid aplicacaoPublicId, CancellationToken cancellationToken = default);
+
+        // E8: as Fatias excluídas enquanto Prontas (`FatiaExcluida`): saem da seleção e, sem flag, travam o Projeto até a linha `<código>-L` ficar feito.
+        Task<IReadOnlyList<FatiaExcluidaEntity>> ListarFatiasExcluidasAsync(Guid aplicacaoPublicId, CancellationToken cancellationToken = default);
     }
+
 
     public sealed record ProjetoDaAberturaDto(Guid Id, string Nome, string? Repositorio, string? VersaoEmProducao, IReadOnlyList<Guid> DependeDe, bool EmRollback = false);
 
@@ -41,7 +45,8 @@ namespace Esteira.Application.Entregas.Queries.Abertura
     public sealed record VaoJuntoDto(string Fatia, Guid ProjetoId, IReadOnlyList<FatiaArrastadaDto> Arrasta);
 
     // `Codigo`: a linha `<fatia>-L` do mapa; `Fatia`: a Fatia que ela limpa. `Bloqueia`: Fatia sem flag (ADR-0025); com flag é só dívida.
-    public sealed record LimpezaPendenteDto(string Codigo, string Fatia, bool Bloqueia);
+    // E8: `Issue` = a issue de limpeza pedida na exclusão (nula quando não há exclusão ou o GitLab falhou).
+    public sealed record LimpezaPendenteDto(string Codigo, string Fatia, bool Bloqueia, Liberacao.IssueDeLimpezaDto? Issue = null);
 
     public sealed record LimpezasDoProjetoDto(Guid ProjetoId, IReadOnlyList<LimpezaPendenteDto> Itens);
 
@@ -60,7 +65,8 @@ namespace Esteira.Application.Entregas.Queries.Abertura
 
     public sealed class ObterAberturaHandler(
         IPainelAplicacaoQuery aplicacoes, IPainelDeFatias painel, IEntregasDasFatiasQuery entregas, IAberturaQuery abertura,
-        IAcessoAplicacaoQuery acesso, IAutorizacaoAplicacao autorizacao, IUsuarioAtual usuario, IOpcoesDaOrquestracao? opcoes = null)
+        IAcessoAplicacaoQuery acesso, IAutorizacaoAplicacao autorizacao, IUsuarioAtual usuario, IOpcoesDaOrquestracao? opcoes = null,
+        IOpcoesDaEntrega? opcoesDaEntrega = null)
         : IRequestHandler<ObterAberturaQuery, Result<AberturaDto>>
     {
         public async Task<Result<AberturaDto>> Handle(ObterAberturaQuery request, CancellationToken cancellationToken)
@@ -91,7 +97,12 @@ namespace Esteira.Application.Entregas.Queries.Abertura
             var emRollback = e6 ? (await abertura.ListarProjetosEmRollbackAsync(app.Id, cancellationToken)).ToHashSet() : [];
             var aLimpar = e6 ? (await abertura.ListarFatiasALimparAsync(app.Id, cancellationToken)).Select(c => c.ToUpperInvariant()).ToHashSet() : [];
 
-            var prontas = resultado.Fatias.Where(f => f.Estado.Estado == EstadoDaFatia.ProntaParaEntrega).ToList();
+            // E8 (só com Features:E8): a Fatia com `FatiaExcluida` não é Pronta: fora da lista, da Conferência e das dependências.
+            var exclusoes = opcoesDaEntrega?.E8Ligada == true
+                ? new ExclusoesDaAbertura(await abertura.ListarFatiasExcluidasAsync(app.Id, cancellationToken), app.WorkspaceCaminho)
+                : null;
+            var prontas = resultado.Fatias
+                .Where(f => f.Estado.Estado == EstadoDaFatia.ProntaParaEntrega && exclusoes?.Contem(f.Codigo) != true).ToList();
             var fatias = prontas.Select(f =>
             {
                 var tem = EntregaDe(emEntrega, f.Codigo, out var entregaId);
@@ -106,7 +117,7 @@ namespace Esteira.Application.Entregas.Queries.Abertura
                     p.Id, p.Nome, p.Repositorio is { } r ? PainelErros.Texto(r) : null, MaiorVersao(p.Versoes), p.DependeDe, emRollback.Contains(p.Id))).ToList(),
                 fatias,
                 new PermissoesDaAberturaDto(permissao.Pode(OperacaoAplicacao.AbrirEntrega)),
-                new AvisosDaAberturaDto(VaoJunto(prontas, emEntrega, porRepositorio), Limpezas(resultado.Fatias, porRepositorio),
+                new AvisosDaAberturaDto(VaoJunto(prontas, emEntrega, porRepositorio), Limpezas(resultado.Fatias, porRepositorio, exclusoes),
                     AvisosDeAbertura.DependenciasNaoPublicadas(prontas, resultado.Fatias, emEntrega))));
         }
 
@@ -142,8 +153,23 @@ namespace Esteira.Application.Entregas.Queries.Abertura
             return lista;
         }
 
-        private static List<LimpezasDoProjetoDto> Limpezas(IReadOnlyList<FatiaLida> todas, Dictionary<RepositorioFatia, List<Guid>> porRepositorio)
-            => AvisosDeAbertura.Limpezas(todas, porRepositorio);
+        private static List<LimpezasDoProjetoDto> Limpezas(
+            IReadOnlyList<FatiaLida> todas, Dictionary<RepositorioFatia, List<Guid>> porRepositorio, ExclusoesDaAbertura? exclusoes)
+            => AvisosDeAbertura.Limpezas(todas, porRepositorio, null, exclusoes);
+    }
+
+    // E8: as Fatias excluídas enquanto Prontas (`FatiaExcluida`) da Aplicação, com o workspace para montar o link da issue de limpeza.
+    internal sealed record ExclusoesDaAbertura(IReadOnlyList<FatiaExcluidaEntity> Fatias, string? WorkspaceCaminho)
+    {
+        public bool Contem(string codigo) => Achar(codigo) is not null;
+
+        public FatiaExcluidaEntity? Achar(string? codigo)
+            => Fatias.FirstOrDefault(x => x.CodigoFatia.Equals(codigo, StringComparison.OrdinalIgnoreCase));
+
+        public Liberacao.IssueDeLimpezaDto? Issue(FatiaExcluidaEntity x)
+            => x.IssueDeLimpezaNumero is { } n
+                ? new(n, WorkspaceCaminho is null ? null : $"/{WorkspaceCaminho}/-/issues/{n}")
+                : null;
     }
 
     // Regras da leitura que a escrita (`AberturaDeEntrega`) repete: uma só fonte para o aviso e para a recusa.
@@ -152,10 +178,23 @@ namespace Esteira.Application.Entregas.Queries.Abertura
         public static bool Feita(FatiaLida f) => f.Status.Equals("feito", StringComparison.OrdinalIgnoreCase);
 
         // Linha `<código>-L` ainda não `feito`: bloqueia se a Fatia que ela limpa não tem flag; com flag é só dívida (ADR-0025).
+        // E8: a Fatia excluída enquanto Pronta (`exclusoes`) também entra enquanto a linha `<código>-L` não existe como `feito` no mapa:
+        // a linha pendente do mapa leva a issue da exclusão; sem linha no mapa o item nasce da exclusão (`BloqueiaAbertura`).
         public static List<LimpezasDoProjetoDto> Limpezas(IReadOnlyList<FatiaLida> todas, Dictionary<RepositorioFatia, List<Guid>> porRepositorio,
-            IReadOnlyCollection<string>? selecionados = null)
+            IReadOnlyCollection<string>? selecionados = null, ExclusoesDaAbertura? exclusoes = null)
         {
             var porProjeto = new Dictionary<Guid, List<LimpezaPendenteDto>>();
+
+            void Adicionar(IEnumerable<RepositorioFatia> repos, LimpezaPendenteDto item)
+            {
+                foreach (var projeto in repos.Distinct().SelectMany(r => porRepositorio.GetValueOrDefault(r) ?? []))
+                {
+                    if (!porProjeto.TryGetValue(projeto, out var itens))
+                        porProjeto[projeto] = itens = [];
+                    itens.Add(item);
+                }
+            }
+
             foreach (var l in todas.Where(f => f.LimpezaDe is not null && !Feita(f)))
             {
                 // A limpeza que a própria Entrega entrega não bloqueia a abertura.
@@ -163,13 +202,22 @@ namespace Esteira.Application.Entregas.Queries.Abertura
                     continue;
                 var alvo = todas.FirstOrDefault(f => f.Codigo.Equals(l.LimpezaDe, StringComparison.OrdinalIgnoreCase));
                 var repos = l.Repositorios.Count > 0 ? l.Repositorios : alvo?.Repositorios ?? [];
-                var item = new LimpezaPendenteDto(l.Codigo, l.LimpezaDe!, alvo is { Flag: false } or { FlagConhecido: false });
-                foreach (var projeto in repos.Distinct().SelectMany(r => porRepositorio.GetValueOrDefault(r) ?? []))
-                {
-                    if (!porProjeto.TryGetValue(projeto, out var itens))
-                        porProjeto[projeto] = itens = [];
-                    itens.Add(item);
-                }
+                var excluida = exclusoes?.Achar(l.LimpezaDe);
+                var bloqueia = alvo is { Flag: false } or { FlagConhecido: false } || excluida is { SemFlag: true };
+                Adicionar(repos, new LimpezaPendenteDto(l.Codigo, l.LimpezaDe!, bloqueia, excluida is null ? null : exclusoes!.Issue(excluida)));
+            }
+
+            foreach (var x in exclusoes?.Fatias ?? [])
+            {
+                var linha = $"{x.CodigoFatia}-L";
+                // Linha no mapa (pendente já saiu acima; feita não deve nada): a exclusão só cria o item quando a linha ainda não existe.
+                if (todas.Any(f => f.Codigo.Equals(linha, StringComparison.OrdinalIgnoreCase)
+                                   || x.CodigoFatia.Equals(f.LimpezaDe, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+
+                var alvo = todas.FirstOrDefault(f => f.Codigo.Equals(x.CodigoFatia, StringComparison.OrdinalIgnoreCase));
+                // Sem a Fatia no mapa os repositórios são desconhecidos: vale para todos os Projetos da Aplicação (nunca deixa de bloquear).
+                Adicionar(alvo?.Repositorios ?? [.. porRepositorio.Keys], new LimpezaPendenteDto(linha, x.CodigoFatia, x.BloqueiaAbertura(limpezaFeita: false), exclusoes!.Issue(x)));
             }
 
             return porProjeto.Select(p => new LimpezasDoProjetoDto(p.Key, p.Value)).ToList();

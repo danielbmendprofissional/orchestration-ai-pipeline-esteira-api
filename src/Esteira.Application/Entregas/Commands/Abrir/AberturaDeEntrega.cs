@@ -21,7 +21,7 @@ namespace Esteira.Application.Entregas.Commands.Abrir
 
     public sealed class AberturaDeEntrega(
         IPainelAplicacaoQuery aplicacoes, IPainelDeFatias painel, IEntregasDasFatiasQuery entregas, IAberturaQuery abertura,
-        IAcessoAplicacaoQuery acesso, IAutorizacaoAplicacao autorizacao, IUsuarioAtual usuario, IMediator mediator) : IAberturaDeEntrega
+        IAcessoAplicacaoQuery acesso, IAutorizacaoAplicacao autorizacao, IUsuarioAtual usuario, IMediator mediator, IOpcoesDaEntrega? opcoes = null) : IAberturaDeEntrega
     {
         private const int NomeMaximo = 80;
 
@@ -102,7 +102,11 @@ namespace Esteira.Application.Entregas.Commands.Abrir
             if (ausentes.Count > 0)
                 return await RecusaDeAusenteAsync(visiveis, app, ausentes[0], cancellationToken);
 
-            var naoPronta = codigos.FirstOrDefault(c => porCodigo[c].Estado.Estado != EstadoDaFatia.ProntaParaEntrega);
+            // E8 (só com Features:E8): a Fatia com `FatiaExcluida` não é Pronta.
+            var exclusoes = opcoes?.E8Ligada == true
+                ? new ExclusoesDaAbertura(await abertura.ListarFatiasExcluidasAsync(app.Id, cancellationToken), app.WorkspaceCaminho)
+                : null;
+            var naoPronta = codigos.FirstOrDefault(c => porCodigo[c].Estado.Estado != EstadoDaFatia.ProntaParaEntrega || exclusoes?.Contem(c) == true);
             if (naoPronta is not null)
                 return Falha("entrega.fatia-nao-pronta", $"A Fatia {naoPronta} não está Pronta para Entrega.");
 
@@ -137,23 +141,24 @@ namespace Esteira.Application.Entregas.Commands.Abrir
                 }
 
             var tocados = selecao.Select(f => f.ProjetoId).ToHashSet();
-            var limpeza = AvisosDeAbertura.Limpezas(lido.Fatias, traducao.Mapa, codigos)
+            var limpeza = AvisosDeAbertura.Limpezas(lido.Fatias, traducao.Mapa, codigos, exclusoes)
                 .Where(p => tocados.Contains(p.ProjetoId))
                 .SelectMany(p => p.Itens.Where(i => i.Bloqueia)).FirstOrDefault();
             if (limpeza is not null)
                 return Falha(
                     "entrega.projeto-com-limpeza-pendente",
-                    $"A limpeza {limpeza.Codigo} da Fatia {limpeza.Fatia} (sem flag) ainda não foi feita num Projeto da seleção; conclua-a antes de abrir uma Entrega nova.");
+                    $"A limpeza {limpeza.Codigo} da Fatia {limpeza.Fatia} (sem flag) ainda não foi feita num Projeto da seleção; conclua-a antes de abrir uma Entrega nova."
+                    + (limpeza.Issue?.Link is { } link ? $" Issue de limpeza: {link}" : string.Empty));
 
             var desconhecida = lido.Fatias.FirstOrDefault(f =>
-                f.Estado.Estado == EstadoDaFatia.ProntaParaEntrega && !f.FlagConhecido && f.LimpezaDe is null
+                f.Estado.Estado == EstadoDaFatia.ProntaParaEntrega && !f.FlagConhecido && f.LimpezaDe is null && exclusoes?.Contem(f.Codigo) != true
                 && !codigos.Contains(f.Codigo.ToUpperInvariant()) && !jaEmEntrega.ContainsKey(f.Codigo.ToUpperInvariant())
                 && traducao.Tocados(f.Repositorios).Any(tocados.Contains));
             if (desconhecida is not null)
                 return Result<Guid>.Falha(FlagDesconhecido(desconhecida.Codigo));
 
             var obrigatoria = lido.Fatias.FirstOrDefault(f =>
-                f.Estado.Estado == EstadoDaFatia.ProntaParaEntrega && !f.Flag && f.LimpezaDe is null
+                f.Estado.Estado == EstadoDaFatia.ProntaParaEntrega && !f.Flag && f.LimpezaDe is null && exclusoes?.Contem(f.Codigo) != true
                 && !codigos.Contains(f.Codigo.ToUpperInvariant()) && !jaEmEntrega.ContainsKey(f.Codigo.ToUpperInvariant())
                 && traducao.Tocados(f.Repositorios).Any(tocados.Contains));
             if (obrigatoria is not null)

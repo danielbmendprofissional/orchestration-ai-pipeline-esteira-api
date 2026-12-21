@@ -120,6 +120,7 @@ namespace Esteira.Integration.Tests.Entregas
                 s.AddScoped<IUsuarioAtual>(sp => sp.GetRequiredService<UsuarioDeTeste>());
                 s.AddSingleton(_gitlab);
                 s.AddSingleton(Substitute.For<IDescarteDoPainel>());
+                s.AddSingleton(Substitute.For<IPainelDeFatias>());
                 s.AddSingleton(Substitute.For<IPublicadorDeEventos>());
                 s.AddScoped<IOpcoesDaEntrega, OpcoesLigadas>();
                 s.AddScoped<IOpcoesDeAprovacao, OpcoesLigadas>();

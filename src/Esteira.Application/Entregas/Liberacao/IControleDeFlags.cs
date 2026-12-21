@@ -42,5 +42,10 @@ namespace Esteira.Application.Entregas.Liberacao
 
         // E7b.4: Excluir a Fatia aguardando com flag (motivo de 10 a 2000): excluida, sem mexer em FlagDoAmbiente. Dentro da transação de quem chama.
         Task<Result> ExcluirAsync(string codigoFatia, string? motivo, ContextoDaLiberacao contexto, CancellationToken cancellationToken = default);
+
+        // E8.2: Excluir a Fatia Pronta para Entrega (sem LiberacaoDaFatia): grava a FatiaExcluida (SemFlag lido da spec por quem chama) e audita,
+        // sem mexer em FlagDoAmbiente. Papel, releitura do GitLab, flag conhecido e "fora de Entrega aberta" são de IFatiaProntaParaExcluir.
+        // Dentro da transação de quem chama.
+        Task<Result> ExcluirProntaAsync(string codigoFatia, bool semFlag, string? motivo, ContextoDaLiberacao contexto, CancellationToken cancellationToken = default);
     }
 }

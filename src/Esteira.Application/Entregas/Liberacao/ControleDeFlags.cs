@@ -14,7 +14,7 @@ namespace Esteira.Application.Entregas.Liberacao
     public sealed partial class ControleDeFlags(IOpcoesDaOrquestracao opcoes, ILiberacaoRepositorio liberacoes, TimeProvider relogio,
         IProjetoRepositorio? projetos = null, IAcaoBotRepositorio? acoes = null, INotasRepositorio? notas = null,
         IUnitOfWork? uow = null, IAuditoria? auditoria = null, IPublishEndpoint? publicador = null,
-        Esteira.Application.Entregas.Rollback.IRollbackRepositorio? rollbacks = null) : IControleDeFlags
+        Esteira.Application.Entregas.Rollback.IRollbackRepositorio? rollbacks = null, IFatiaExcluidaRepositorio? exclusoes = null, IReservaDeFatias? reserva = null) : IControleDeFlags
     {
         public async Task<Result> AoPublicarFatiaAsync(FluxoEntity fluxo, CancellationToken cancellationToken = default)
         {

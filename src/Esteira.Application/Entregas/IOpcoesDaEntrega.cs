@@ -7,6 +7,9 @@ namespace Esteira.Application.Entregas
 
         // `Features:E1a` (só `true` liga; ausente = desligado): o Painel só consulta as Entregas abertas (entregaId, aba prontas) com ela ligada.
         bool E1aLigada => false;
+
+        // `Features:E8` (só `true` liga; ausente = desligado): Excluir a Fatia Pronta para Entrega. Só vale com `E1a`, `E7b`, `E7`, `E4` e `P1` ligadas.
+        bool E8Ligada => false;
     }
 }
 
