@@ -13,6 +13,9 @@ namespace Esteira.Application.Entregas
 
         // `Features:E8b` (só `true` liga; ausente = desligado): limpeza pendente, prazo por Aplicação e lembrete. Só vale com `A1`, `E8` (e as dela) ligadas.
         bool E8bLigada => false;
+
+        // `Limpeza:IntervaloDoLembreteMinutos` (padrão 360): cadência do lembrete semanal do bot na issue de limpeza (E8b).
+        int IntervaloDoLembreteDeLimpezaMinutos => 360;
     }
 }
 

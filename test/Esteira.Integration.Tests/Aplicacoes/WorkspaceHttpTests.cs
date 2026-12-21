@@ -56,6 +56,8 @@ namespace Esteira.Integration.Tests.Aplicacoes
             public Task<Result<IReadOnlyList<JobGitLabDto>>> ListarJobsDaPipelineAsync(string grupoCaminho, long projetoId, long pipelineId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
             public Task<Result<string>> ObterArtefatoDoJobAsync(string grupoCaminho, long projetoId, long jobId, string caminho, CancellationToken cancellationToken = default) => throw new NotSupportedException();
             public Task<Result<long>> CriarIssueAsync(string grupoCaminho, long projetoId, string titulo, string descricao, IReadOnlyList<string> labels, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            public Task<Result<IReadOnlyList<string>>> ListarNotasDaIssueAsync(string grupoCaminho, long projetoId, long iid, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            public Task<Result<long>> ComentarIssueAsync(string grupoCaminho, long projetoId, long iid, string corpo, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
             public Dictionary<long, ProjetoDoGrupoGitLabDto> Projetos { get; } = [];
 

@@ -74,6 +74,9 @@ namespace Esteira.IoC
             services.AddScoped<Esteira.Application.Entregas.Notas.IGeradorDeNotas, Esteira.Application.Entregas.Notas.GeradorDeNotas>();
             services.AddScoped<Esteira.Application.Entregas.Orquestracao.IComentadorDoAtalho, Esteira.Application.Entregas.Orquestracao.ComentadorDoAtalho>();
             services.AddScoped<Esteira.Application.Entregas.Orquestracao.ReconciliadorDaProducao>();
+            // E8b.4: lembrete semanal do bot na issue de limpeza (o serviço hospedado só age com Features:E8b).
+            services.AddScoped<Esteira.Application.Entregas.Liberacao.ITravaDoLembrete, Esteira.Data.Entregas.TravaDoLembrete>();
+            services.AddScoped<Esteira.Application.Entregas.Liberacao.LembreteDeLimpeza>();
             // E7.5: leitor de divergência dos flags de produção (o serviço hospedado só roda com Features:E7).
             services.AddScoped<Esteira.Application.Entregas.Liberacao.LeitorDeDivergenciaDeFlag>();
             // X3: `Pipeline:TetoCustoPadraoUsd` (X3.3 consolida o uso no esteira-abrir e no detalhe).

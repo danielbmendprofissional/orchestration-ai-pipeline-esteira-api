@@ -10,7 +10,7 @@ namespace Esteira.Integration.Tests.Infraestrutura
         // IHostedService (implementação = o tipo), então RemoveAll<ReconciliacaoDaProducaoService> não acharia nada: remove pela implementação.
         public static IServiceCollection SemReconciliacaoDeFundo(this IServiceCollection services)
         {
-            foreach (var d in services.Where(d => d.ImplementationType == typeof(ReconciliacaoDaProducaoService)).ToList())
+            foreach (var d in services.Where(d => d.ImplementationType == typeof(ReconciliacaoDaProducaoService) || d.ImplementationType == typeof(LembreteDeLimpezaService)).ToList())
                 services.Remove(d);
             return services;
         }
