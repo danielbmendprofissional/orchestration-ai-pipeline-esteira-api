@@ -14,13 +14,13 @@ namespace Esteira.Application.Entregas.Liberacao
     public sealed record ExcluirFatiaCommand(Guid AplicacaoId, string? CodigoFatia, string? Motivo) : IRequest<Result<FatiaExcluidaDto>>;
 
     // `Estado` em kebab-case: excluida.
-    public sealed record FatiaExcluidaDto(string CodigoFatia, string Estado);
+    public sealed record FatiaExcluidaDto(string CodigoFatia, string Estado, bool? SemFlag = null);
 
     // E7b.4: Excluir a Fatia aguardando liberação. A autorização parte da Aplicação da rota: inexistente e sem papel respondem o mesmo 404; papel sem
     // a ação (Aprovador de negócio ou MOR), 403. Uma única transação; a corrida (token da Liberação, índice único) vira 409, nunca 500.
     public sealed class ExcluirFatiaHandler(
         IAutorizacaoAplicacao autorizacao, IPessoaRepositorio pessoas, IControleDeFlags controle, IUnitOfWork uow, IUsuarioAtual usuario,
-        IAcessoAplicacaoQuery acesso, IPublicadorDeEventos eventos, ILiberacaoRepositorio liberacoes, ILogger<ExcluirFatiaHandler>? log = null)
+        IAcessoAplicacaoQuery acesso, IPublicadorDeEventos eventos, ILiberacaoRepositorio liberacoes, ILogger<ExcluirFatiaHandler>? log = null, IOpcoesDaEntrega? opcoes = null, IFatiaProntaParaExcluir? pronta = null)
         : IRequestHandler<ExcluirFatiaCommand, Result<FatiaExcluidaDto>>
     {
         public async Task<Result<FatiaExcluidaDto>> Handle(ExcluirFatiaCommand request, CancellationToken cancellationToken)
@@ -42,10 +42,22 @@ namespace Esteira.Application.Entregas.Liberacao
             var codigo = (request.CodigoFatia ?? string.Empty).Trim().ToUpperInvariant();
             var contexto = new ContextoDaLiberacao(aplicacaoId.Value, pessoa.Id, usuario.Id, usuario.Nome, usuario.EhMor);
 
+            // E8.2: sem LiberacaoDaFatia a Fatia só pode ser Pronta. Relê o GitLab antes da transação; sem E8 segue como na E7b.
+            FatiaProntaLida? lida = null;
+            if (opcoes?.E8Ligada == true && pronta is not null && await liberacoes.ObterAsync(aplicacaoId.Value, codigo, cancellationToken) is null)
+            {
+                var leitura = await pronta.LerAsync(request.AplicacaoId, codigo, cancellationToken);
+                if (!leitura.IsSuccess)
+                    return Result<FatiaExcluidaDto>.Falha([.. leitura.Errors]);
+                lida = leitura.Value;
+            }
+
             await uow.BeginTransactionAsync();
             try
             {
-                var feito = await controle.ExcluirAsync(codigo, request.Motivo, contexto, cancellationToken);
+                var feito = lida is null
+                    ? await controle.ExcluirAsync(codigo, request.Motivo, contexto, cancellationToken)
+                    : await controle.ExcluirProntaAsync(lida.Codigo, lida.SemFlag, request.Motivo, contexto, cancellationToken);
                 if (!feito.IsSuccess)
                 {
                     await uow.RollbackAsync();
@@ -60,13 +72,16 @@ namespace Esteira.Application.Entregas.Liberacao
             {
                 await uow.RollbackAsync();
                 uow.DescartarRastreamento();
-                return LiberacaoErros.Conflito;
+                return lida is null ? LiberacaoErros.Conflito : ExclusaoErros.Conflito;
             }
             catch
             {
                 await uow.RollbackAsync();
                 throw;
             }
+
+            if (lida is not null)
+                return Result<FatiaExcluidaDto>.Sucesso(new FatiaExcluidaDto(lida.Codigo, "excluida", lida.SemFlag));
 
             var liberacao = await liberacoes.ObterAsync(aplicacaoId.Value, codigo, cancellationToken);
             await PublicarAsync(request.AplicacaoId, liberacao, codigo, cancellationToken);
