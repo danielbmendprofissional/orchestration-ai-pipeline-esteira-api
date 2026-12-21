@@ -98,6 +98,8 @@ namespace Esteira.IoC
             // E2.3: `esteira-resultado` (so registra; bloqueia a Etapa em qa/hml).
             services.AddScoped<Esteira.Application.Analises.Resultado.IResultadoDaPipeline, Esteira.Application.Analises.Resultado.RegistrarResultadoHandler>();
             services.AddScoped<Esteira.Application.Entregas.Queries.Obter.IEntregaQuery, Esteira.Data.Entregas.EntregaQuery>();
+            // E1c: lista paginada de Entregas (rota sob Features:E1c e E1b).
+            services.AddScoped<Esteira.Application.Entregas.Queries.Listar.IListaDeEntregasQuery, Esteira.Data.Entregas.ListaDeEntregasQuery>();
             services.AddScoped<Esteira.Application.Analises.Queries.IAnaliseLeituraQuery, Esteira.Data.Analises.AnaliseLeituraQuery>();
             services.AddScoped<Esteira.Application.Entregas.Queries.Obter.IUrlDoGitLab, UrlDoGitLab>();
             services.AddScoped<IPapelRepositorio, PapelRepositorio>();

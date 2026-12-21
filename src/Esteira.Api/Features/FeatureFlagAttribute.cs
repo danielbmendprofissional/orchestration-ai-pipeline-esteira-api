@@ -11,12 +11,25 @@ namespace Esteira.Api.Features
     {
         public string Fatia { get; } = fatia;
 
+        // Com [ApiController], o NotFoundResult ganha um Problem Details. `SemCorpo` responde o 404 vazio, igual ao de rota inexistente.
+        public bool SemCorpo { get; init; }
+
         public void OnResourceExecuting(ResourceExecutingContext context)
         {
             var configuracao = context.HttpContext.RequestServices.GetRequiredService<IConfiguration>();
 
-            if (!bool.TryParse(configuracao[$"Features:{Fatia}"], out var ligado) || !ligado)
+            if (bool.TryParse(configuracao[$"Features:{Fatia}"], out var ligado) && ligado)
+                return;
+
+            if (SemCorpo)
+            {
+                context.HttpContext.Response.StatusCode = StatusCodes.Status404NotFound;
+                context.Result = new EmptyResult();
+            }
+            else
+            {
                 context.Result = new NotFoundResult();
+            }
         }
 
         public void OnResourceExecuted(ResourceExecutedContext context)
