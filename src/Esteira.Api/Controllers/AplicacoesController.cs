@@ -143,13 +143,13 @@ namespace Esteira.Api.Controllers
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
-        public async Task<Result<PrazoLimpezaDto>> DefinirPrazoLimpeza(Guid id, [FromBody] DefinirPrazoLimpezaRequest corpo, CancellationToken cancellationToken)
+        public async Task<Result<PrazoLimpezaDto>> DefinirPrazoLimpeza(Guid id, [FromBody] DefinirPrazoLimpezaRequest? corpo, CancellationToken cancellationToken)
         {
-            // Recebido como decimal para que "45.5" caia no erro de domínio e não no 400 genérico do corpo.
-            if (corpo.PrazoDias is { } d && (d != decimal.Truncate(d) || d < int.MinValue || d > int.MaxValue))
+            // Recebido como decimal para que "45.5" caia no erro de domínio e não no 400 genérico do corpo; corpo vazio restaura 30.
+            if (corpo?.PrazoDias is { } d && (d != decimal.Truncate(d) || d < int.MinValue || d > int.MaxValue))
                 return Result<PrazoLimpezaDto>.Falha(new Erro("aplicacao.prazo-limpeza-invalido", "Informe um prazo de limpeza de 7 a 365 dias.", TipoErro.Validation));
 
-            return await mediator.Send(new DefinirPrazoLimpezaCommand(id, (int?)corpo.PrazoDias), cancellationToken);
+            return await mediator.Send(new DefinirPrazoLimpezaCommand(id, (int?)corpo?.PrazoDias), cancellationToken);
         }
 
         [HttpGet("{id:guid}/gitlab/projetos")]

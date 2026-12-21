@@ -153,6 +153,19 @@ namespace Esteira.Integration.Tests.Aplicacoes
             (await CorpoAsync(resposta)).GetProperty("prazoDias").GetInt32().Should().Be(30);
         }
 
+        [Fact, DisplayName("4: corpo vazio (sem JSON) restaura 30 em vez de cair no 400 genérico do binding")]
+        public async Task Mor_CorpoVazio_Restaura()
+        {
+            var id = await AplicacaoAsync();
+            var sessao = await SessaoAsync(_ligada, $"sub-mor-prazo-{Guid.NewGuid():N}", "mor");
+            (await PutAsync(_ligada, id, sessao, """{ "prazoDias": 90 }""")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+            var resposta = await PutAsync(_ligada, id, sessao, string.Empty);
+
+            resposta.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await CorpoAsync(resposta)).GetProperty("prazoDias").GetInt32().Should().Be(30);
+        }
+
         [Theory, DisplayName("4: fora de 7 a 365 ou não inteiro responde 400 aplicacao.prazo-limpeza-invalido")]
         [InlineData("6")]
         [InlineData("366")]
