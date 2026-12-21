@@ -12,9 +12,27 @@ namespace Esteira.Application.Entregas.Queries.Listar
     // A Entrega da página (com Fluxos, Fatias e Etapas) e os nomes que o item precisa.
     public sealed record EntregaDaLista(EntregaEntity Entrega, Guid AplicacaoPublicId, string AplicacaoNome, IReadOnlyList<ProjetoDoFluxo> Projetos);
 
+    // As abas da lista, pela situação gravada: a Encerrada com todos os Fluxos superados conta em `canceladas`.
+    public static class GruposDeEntrega
+    {
+        public const string Abertas = "abertas", Concluidas = "concluidas", Canceladas = "canceladas", Todas = "todas";
+
+        public static bool Valido(string grupo) => grupo is Abertas or Concluidas or Canceladas or Todas;
+    }
+
+    // AplicacaoIds vazio = sem filtro. O filtro só restringe o que o papel já deixa ver.
+    public sealed record FiltroDeEntregas(string Grupo, IReadOnlyList<Guid> AplicacaoIds, string? Busca);
+
+    // Uma contagem por aba da tela.
+    public sealed record ContagensDeEntregaDto(int Abertas, int Concluidas, int Canceladas, int Todas);
+
     public interface IListaDeEntregasQuery
     {
-        Task<Result<PaginaDto<EntregaDaLista>>> ListarAsync(PaginacaoDto paginacao, string sub, bool ehMor, CancellationToken cancellationToken = default);
+        Task<Result<PaginaDto<EntregaDaLista>>> ListarAsync(
+            PaginacaoDto paginacao, FiltroDeEntregas filtro, string sub, bool ehMor, CancellationToken cancellationToken = default);
+
+        // O `Grupo` do filtro é ignorado: conta todas as abas.
+        Task<ContagensDeEntregaDto> ContarAsync(FiltroDeEntregas filtro, string sub, bool ehMor, CancellationToken cancellationToken = default);
     }
 
     public sealed record EtapaNaListaDto(string Etapa, string Estado);
@@ -26,15 +44,31 @@ namespace Esteira.Application.Entregas.Queries.Listar
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Liberacao,
         IReadOnlyList<string> Fatias, IReadOnlyList<FluxoNaListaDto> Fluxos);
 
-    public sealed record ListarEntregasQuery(PaginacaoDto Paginacao) : IRequest<Result<PaginaDto<EntregaNaListaDto>>>;
+    public sealed record ListarEntregasQuery(
+        PaginacaoDto Paginacao, string? Grupo = null, IReadOnlyList<Guid>? AplicacaoIds = null, string? Busca = null)
+        : IRequest<Result<PaginaDto<EntregaNaListaDto>>>;
+
+    public sealed record ContarEntregasQuery(IReadOnlyList<Guid>? AplicacaoIds, string? Busca) : IRequest<Result<ContagensDeEntregaDto>>;
 
     // E1c: quem vê é quem tem papel na Aplicação (MOR: todas); o escopo é aplicado na consulta.
     public sealed class ListarEntregasHandler(IListaDeEntregasQuery query, IUsuarioAtual usuario)
-        : IRequestHandler<ListarEntregasQuery, Result<PaginaDto<EntregaNaListaDto>>>
+        : IRequestHandler<ListarEntregasQuery, Result<PaginaDto<EntregaNaListaDto>>>,
+          IRequestHandler<ContarEntregasQuery, Result<ContagensDeEntregaDto>>
     {
+        public async Task<Result<ContagensDeEntregaDto>> Handle(ContarEntregasQuery request, CancellationToken cancellationToken)
+        {
+            var filtro = new FiltroDeEntregas(GruposDeEntrega.Todas, request.AplicacaoIds ?? [], request.Busca);
+            return Result<ContagensDeEntregaDto>.Sucesso(await query.ContarAsync(filtro, usuario.Id, usuario.EhMor, cancellationToken));
+        }
+
         public async Task<Result<PaginaDto<EntregaNaListaDto>>> Handle(ListarEntregasQuery request, CancellationToken cancellationToken)
         {
-            var pagina = await query.ListarAsync(request.Paginacao, usuario.Id, usuario.EhMor, cancellationToken);
+            var grupo = string.IsNullOrEmpty(request.Grupo) ? GruposDeEntrega.Abertas : request.Grupo;
+            if (!GruposDeEntrega.Valido(grupo))
+                return new Erro("entrega.grupo-invalido", "O grupo deve ser abertas, concluidas, canceladas ou todas.", TipoErro.Validation);
+
+            var filtro = new FiltroDeEntregas(grupo, request.AplicacaoIds ?? [], request.Busca);
+            var pagina = await query.ListarAsync(request.Paginacao, filtro, usuario.Id, usuario.EhMor, cancellationToken);
             if (!pagina.IsSuccess)
                 return Result<PaginaDto<EntregaNaListaDto>>.Falha([.. pagina.Errors]);
 

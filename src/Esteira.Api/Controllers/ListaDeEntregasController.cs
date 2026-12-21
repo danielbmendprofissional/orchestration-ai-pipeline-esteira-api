@@ -21,13 +21,22 @@ namespace Esteira.Api.Controllers
         [ProducesResponseType<IReadOnlyList<EntregaNaListaDto>>(StatusCodes.Status200OK)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status400BadRequest)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
-        public async Task<Result<PaginaDto<EntregaNaListaDto>>> Listar(CancellationToken cancellationToken)
+        public async Task<Result<PaginaDto<EntregaNaListaDto>>> Listar(
+            [FromQuery] string? grupo, [FromQuery] Guid[]? aplicacaoId, [FromQuery] string? busca, CancellationToken cancellationToken)
         {
             var paginacao = Request.ObterPaginacao();
             if (!paginacao.IsSuccess)
                 return Result<PaginaDto<EntregaNaListaDto>>.Falha(paginacao.Errors.ToArray());
 
-            return await mediator.Send(new ListarEntregasQuery(paginacao.Value), cancellationToken);
+            return await mediator.Send(new ListarEntregasQuery(paginacao.Value, grupo, aplicacaoId, busca), cancellationToken);
         }
+
+        [HttpGet("contagens")]
+        [ProducesResponseType<ContagensDeEntregaDto>(StatusCodes.Status200OK)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        public async Task<Result<ContagensDeEntregaDto>> Contagens(
+            [FromQuery] Guid[]? aplicacaoId, [FromQuery] string? busca, CancellationToken cancellationToken)
+            => await mediator.Send(new ContarEntregasQuery(aplicacaoId, busca), cancellationToken);
     }
 }

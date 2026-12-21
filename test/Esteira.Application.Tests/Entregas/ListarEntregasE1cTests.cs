@@ -36,7 +36,7 @@ namespace Esteira.Application.Tests.Entregas
         private async Task<EntregaNaListaDto> ItemAsync(EntregaEntity entrega)
         {
             var paginacao = new PaginacaoDto();
-            _query.ListarAsync(paginacao, Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            _query.ListarAsync(paginacao, Arg.Any<FiltroDeEntregas>(), Arg.Any<string>(),Arg.Any<bool>(), Arg.Any<CancellationToken>())
                 .Returns(Result<PaginaDto<EntregaDaLista>>.Sucesso(new PaginaDto<EntregaDaLista>
                 {
                     Itens = [new EntregaDaLista(entrega, Guid.NewGuid(), "App", [])],
@@ -60,7 +60,7 @@ namespace Esteira.Application.Tests.Entregas
 
             await ItemAsync(Entrega());
 
-            await _query.Received(1).ListarAsync(Arg.Any<PaginacaoDto>(), "sub-ana", ehMor, Arg.Any<CancellationToken>());
+            await _query.Received(1).ListarAsync(Arg.Any<PaginacaoDto>(), Arg.Any<FiltroDeEntregas>(), "sub-ana",ehMor, Arg.Any<CancellationToken>());
         }
 
         [Fact, DisplayName("Item: a vez e o estado saem das Etapas")]

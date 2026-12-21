@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using AwesomeAssertions;
 using Esteira.Application.Common.Paginacao;
+using Esteira.Application.Entregas.Queries.Listar;
 using Esteira.Data.Common.Persistence;
 using Esteira.Data.Entregas;
 using Esteira.Domain.Aplicacoes;
@@ -33,7 +34,7 @@ namespace Esteira.Integration.Tests.Entregas
             var opcoes = new DbContextOptionsBuilder<EsteiraReadContext>().UsarPostgres(infra.ConnectionString).AddInterceptors(sql).Options;
             await using var leitura = new EsteiraReadContext(opcoes);
 
-            var pagina = await new ListaDeEntregasQuery(leitura).ListarAsync(new PaginacaoDto(), sub, false, Ct);
+            var pagina = await new ListaDeEntregasQuery(leitura).ListarAsync(new PaginacaoDto(), new FiltroDeEntregas("abertas", [], null), sub, false, Ct);
 
             pagina.Value.Itens.Should().HaveCount(quantas);
             return sql.Comandos.Count;

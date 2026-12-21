@@ -23,13 +23,10 @@ namespace Esteira.Data.Entregas
         private static readonly OrdenacaoPadrao<Linha> Padrao = OrdenacaoPadrao<Linha>.Por(l => l.AbertaEm, true).Depois(l => l.Id, true);
 
         public async Task<Result<PaginaDto<EntregaDaLista>>> ListarAsync(
-            PaginacaoDto paginacao, string sub, bool ehMor, CancellationToken cancellationToken = default)
+            PaginacaoDto paginacao, FiltroDeEntregas filtro, string sub, bool ehMor, CancellationToken cancellationToken = default)
         {
-            // Só as Entregas das Aplicações em que a pessoa tem algum papel (MOR: todas). O filtro é no banco, antes da contagem.
-            var papeis = contexto.Set<PapelAplicacaoEntity>();
-            var escopo = contexto.Set<EntregaEntity>().Where(e => ehMor || papeis.Any(p => p.AplicacaoId == e.AplicacaoId && p.Usuario == sub));
-
-            var pagina = await escopo.PaginarAsync(paginacao, e => new Linha { Id = e.Id, AbertaEm = e.AbertaEm }, Padrao, cancellationToken);
+            var consulta = DoGrupo(Escopo(filtro, sub, ehMor), filtro.Grupo);
+            var pagina = await consulta.PaginarAsync(paginacao, e => new Linha { Id = e.Id, AbertaEm = e.AbertaEm }, Padrao, cancellationToken);
             if (!pagina.IsSuccess)
                 return Result<PaginaDto<EntregaDaLista>>.Falha([.. pagina.Errors]);
 
@@ -41,6 +38,59 @@ namespace Esteira.Data.Entregas
                 Total = pagina.Value.Total
             });
         }
+
+        public async Task<ContagensDeEntregaDto> ContarAsync(
+            FiltroDeEntregas filtro, string sub, bool ehMor, CancellationToken cancellationToken = default)
+        {
+            var escopo = Escopo(filtro, sub, ehMor);
+            Task<int> Contar(string grupo) => DoGrupo(escopo, grupo).CountAsync(cancellationToken);
+
+            // Em sequência: o DbContext não aceita consultas simultâneas.
+            return new ContagensDeEntregaDto(
+                await Contar(GruposDeEntrega.Abertas),
+                await Contar(GruposDeEntrega.Concluidas),
+                await Contar(GruposDeEntrega.Canceladas),
+                await Contar(GruposDeEntrega.Todas));
+        }
+
+        // Só as Entregas das Aplicações em que a pessoa tem algum papel (MOR: todas). O filtro de Aplicação e a busca são
+        // condições a mais sobre esse escopo (nunca o ampliam), aplicadas no banco, antes da contagem.
+        private IQueryable<EntregaEntity> Escopo(FiltroDeEntregas filtro, string sub, bool ehMor)
+        {
+            var papeis = contexto.Set<PapelAplicacaoEntity>();
+            var aplicacoes = contexto.Set<AplicacaoEntity>();
+            var consulta = contexto.Set<EntregaEntity>().Where(e => ehMor || papeis.Any(p => p.AplicacaoId == e.AplicacaoId && p.Usuario == sub));
+
+            if (filtro.AplicacaoIds.Count > 0)
+            {
+                var pedidas = filtro.AplicacaoIds.ToList();
+                consulta = consulta.Where(e => aplicacoes.Any(a => a.Id == e.AplicacaoId && pedidas.Contains(a.PublicId)));
+            }
+
+            if (!string.IsNullOrWhiteSpace(filtro.Busca))
+            {
+                // Curingas escapados: % _ \ são texto.
+                var padrao = $"%{filtro.Busca.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_")}%";
+                consulta = consulta.Where(e =>
+                    (e.Nome != null && EF.Functions.ILike(e.Nome, padrao, "\\"))
+                    || e.Fluxos.Any(f =>
+                        (f.Versao != null && EF.Functions.ILike(f.Versao, padrao, "\\"))
+                        || f.Fatias.Any(fatia => EF.Functions.ILike(fatia.CodigoFatia, padrao, "\\"))));
+            }
+
+            return consulta;
+        }
+
+        private static IQueryable<EntregaEntity> DoGrupo(IQueryable<EntregaEntity> consulta, string grupo)
+            => grupo switch
+            {
+                GruposDeEntrega.Abertas => consulta.Where(e => e.Situacao == SituacaoEntrega.Aberta),
+                GruposDeEntrega.Concluidas => consulta.Where(e => e.Situacao == SituacaoEntrega.Encerrada
+                    && !(e.Fluxos.Any() && e.Fluxos.All(f => f.SuperadoEm != null))),
+                GruposDeEntrega.Canceladas => consulta.Where(e => e.Situacao == SituacaoEntrega.Cancelada
+                    || (e.Situacao == SituacaoEntrega.Encerrada && e.Fluxos.Any() && e.Fluxos.All(f => f.SuperadoEm != null))),
+                _ => consulta
+            };
 
         // As Entregas da página, na ordem dela, lidas em lote.
         private async Task<IReadOnlyList<EntregaDaLista>> CarregarAsync(List<long> ids, CancellationToken ct)
