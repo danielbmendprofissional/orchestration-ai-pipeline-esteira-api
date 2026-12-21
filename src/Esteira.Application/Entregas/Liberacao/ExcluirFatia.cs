@@ -129,7 +129,9 @@ namespace Esteira.Application.Entregas.Liberacao
                 try
                 {
                     await uow.BeginTransactionAsync();
-                    liberacao.RegistrarIssueDeLimpeza(pedido.Value);
+                    var registrado = liberacao.RegistrarIssueDeLimpeza(pedido.Value);
+                    if (!registrado.IsSuccess)
+                        throw new InvalidOperationException(registrado.Errors[0].Code);
                     auditoria?.Registrar("LiberacaoDaFatia", liberacao.PublicId, AcaoAuditoria.Alterou, null, new { fatia = liberacao.CodigoFatia, issueDeLimpeza = pedido.Value },
                         new DadosDoRegistro(aplicacaoId, CategoriaAuditoria.Liberacao, UsuarioNome: usuario.Nome,
                             Verbo: "pediu a limpeza da Fatia", ObjetoCodigo: liberacao.CodigoFatia));
@@ -176,7 +178,9 @@ namespace Esteira.Application.Entregas.Liberacao
                 try
                 {
                     await uow.BeginTransactionAsync();
-                    linha.RegistrarIssueDeLimpeza(pedido.Value);
+                    var registrado = linha.RegistrarIssueDeLimpeza(pedido.Value);
+                    if (!registrado.IsSuccess)
+                        throw new InvalidOperationException(registrado.Errors[0].Code);
                     auditoria?.Registrar("FatiaExcluida", linha.PublicId, AcaoAuditoria.Alterou, null, new { fatia = lida.Codigo, issueDeLimpeza = pedido.Value },
                         new DadosDoRegistro(aplicacaoId, CategoriaAuditoria.Liberacao, UsuarioNome: nome,
                             Verbo: "pediu a limpeza da Fatia", ObjetoCodigo: lida.Codigo));

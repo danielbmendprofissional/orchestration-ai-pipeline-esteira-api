@@ -82,10 +82,15 @@ namespace Esteira.Application.Entregas.Liberacao
             await uow.BeginTransactionAsync();
             try
             {
-                if (linha is not null)
-                    linha.RegistrarIssueDeLimpeza(pedido.Value);
-                else
-                    lib!.RegistrarIssueDeLimpeza(pedido.Value);
+                var registrado = linha is not null
+                    ? linha.RegistrarIssueDeLimpeza(pedido.Value)
+                    : lib!.RegistrarIssueDeLimpeza(pedido.Value);
+                if (!registrado.IsSuccess)
+                {
+                    await uow.RollbackAsync();
+                    uow.DescartarRastreamento();
+                    return Result<FatiaExcluidaDto>.Falha([.. registrado.Errors]);
+                }
                 auditoria.Registrar(linha is not null ? "FatiaExcluida" : "LiberacaoDaFatia", linha?.PublicId ?? lib!.PublicId, AcaoAuditoria.Alterou, null,
                     new { fatia = codigo, issueDeLimpeza = pedido.Value },
                     new DadosDoRegistro(aplicacaoId.Value, CategoriaAuditoria.Liberacao, UsuarioNome: usuario.Nome,
