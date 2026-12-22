@@ -4,6 +4,7 @@ using Esteira.Application.Aguardando.Email;
 using Esteira.Application.Entregas.Queries.Obter;
 using Esteira.Application.Interfaces.Usuario;
 using Esteira.Domain.Common.Resultados;
+using Esteira.Domain.Entregas;
 using MediatR;
 
 namespace Esteira.Application.Entregas.Queries.Painel

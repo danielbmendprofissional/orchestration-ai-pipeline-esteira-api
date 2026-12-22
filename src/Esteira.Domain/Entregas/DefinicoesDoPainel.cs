@@ -1,8 +1,7 @@
 using System.Linq.Expressions;
 using Esteira.Domain.Analises;
-using Esteira.Domain.Entregas;
 
-namespace Esteira.Application.Entregas.Queries.Painel
+namespace Esteira.Domain.Entregas
 {
     // X2: as Etapas do tempo por Etapa, na ordem do painel.
     public enum EtapaDoPainel { Abertura, Qa, Hml, Prd, Liberacao }
@@ -24,7 +23,7 @@ namespace Esteira.Application.Entregas.Queries.Painel
         public MarcosDoFluxo() : this(0, default, null, null, null, null, null, false, false, false) { }
     }
 
-    // X2 (spec 18, "Backend"): as definições do painel, uma só vez. Escritas como expressões para a API traduzi-las em SQL
+    // X2 (spec 18) e X6: as regras do painel, uma só vez; a consulta fica na Application. Escritas como expressões para a API traduzi-las em SQL
     // (agregação no banco) e os testes executarem a mesma regra.
     public static class DefinicoesDoPainel
     {
@@ -61,23 +60,6 @@ namespace Esteira.Application.Entregas.Queries.Painel
             EtapaDoPainel.Prd => m => m.Prd == null ? null : (double?)(m.Prd.Value - (m.Hml ?? m.Qa ?? m.Abertura ?? m.AbertaEm)).TotalHours,
             _ => m => m.Prd == null || m.Liberacao == null ? null : (double?)(m.Liberacao.Value - m.Prd.Value).TotalHours
         };
-
-        // Os marcos de cada Fluxo das Entregas dadas (todos, valendo ou não: o filtro é `Vale`). A conclusão de uma Etapa é a
-        // última atualização dela já `Concluido` (a reexecutada vale pela última).
-        public static IQueryable<MarcosDoFluxo> Marcos(IQueryable<EntregaEntity> entregas)
-            => entregas.SelectMany(e => e.Fluxos, (e, f) => new MarcosDoFluxo
-            {
-                FluxoId = f.Id,
-                AbertaEm = e.AbertaEm,
-                Abertura = f.Etapas.Where(x => x.Etapa == EtapaDoFluxo.Abertura && x.Estado == EstadoEtapa.Concluido).Select(x => (DateTime?)x.AtualizadaEm).FirstOrDefault(),
-                Qa = f.Etapas.Where(x => x.Etapa == EtapaDoFluxo.Qa && x.Estado == EstadoEtapa.Concluido).Select(x => (DateTime?)x.AtualizadaEm).FirstOrDefault(),
-                Hml = f.Etapas.Where(x => x.Etapa == EtapaDoFluxo.Hml && x.Estado == EstadoEtapa.Concluido).Select(x => (DateTime?)x.AtualizadaEm).FirstOrDefault(),
-                Prd = f.Etapas.Where(x => x.Etapa == EtapaDoFluxo.Prd && x.Estado == EstadoEtapa.Concluido).Select(x => (DateTime?)x.AtualizadaEm).FirstOrDefault(),
-                Liberacao = e.LiberacaoDecididaEm,
-                Superado = f.SuperadoEm != null,
-                EntregaCancelada = e.Situacao == SituacaoEntrega.Cancelada,
-                FluxoCancelado = f.CanceladoEm != null
-            });
 
         // Gate = a decisão vigente: a última gravada por Fluxo, Ambiente e Momento (empate: a de maior Id). O índice único da tabela inclui
         // o pipeline (várias linhas por chave), então a regra "última por chave" é necessária. `filtro` (escopo, janela, decisão) vale só

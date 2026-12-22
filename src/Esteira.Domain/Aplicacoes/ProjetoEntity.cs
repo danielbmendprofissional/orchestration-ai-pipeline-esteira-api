@@ -20,9 +20,16 @@ namespace Esteira.Domain.Aplicacoes
         public const string NomeDaApi = "esteira-api";
         public const string NomeDoFrontend = "esteira-frontend";
 
+        private const string SufixoDaApi = "/" + NomeDaApi;
+        private const string SufixoDoFrontend = "/" + NomeDoFrontend;
+
         // A regra, uma só vez: expressão que o EF traduz em SQL (painel X2) e que a propriedade em memória reaproveita.
+        // Comparação ordinal nos dois lados: `EndsWith(string)` compara por cultura em memória (ignora, p. ex., hífen suave) e o EF
+        // não traduz a sobrecarga com `StringComparison`; `==` sobre o `Substring` é ordinal no .NET e no PostgreSQL.
         public static readonly Expression<Func<ProjetoEntity, bool>> EhDaPropriaEsteira = p =>
-            p.Caminho == NomeDaApi || p.Caminho.EndsWith("/" + NomeDaApi) || p.Caminho == NomeDoFrontend || p.Caminho.EndsWith("/" + NomeDoFrontend);
+            p.Caminho == NomeDaApi || p.Caminho == NomeDoFrontend
+            || (p.Caminho.Length >= SufixoDaApi.Length && p.Caminho.Substring(p.Caminho.Length - SufixoDaApi.Length) == SufixoDaApi)
+            || (p.Caminho.Length >= SufixoDoFrontend.Length && p.Caminho.Substring(p.Caminho.Length - SufixoDoFrontend.Length) == SufixoDoFrontend);
 
         // O complemento, derivado da mesma expressão (para `Where` na consulta).
         public static readonly Expression<Func<ProjetoEntity, bool>> ForaDaPropriaEsteira =
