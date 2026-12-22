@@ -83,6 +83,7 @@ namespace Esteira.Application.Entregas.Queries.Painel
         // o pipeline (várias linhas por chave), então a regra "última por chave" é necessária. `filtro` (escopo, janela, decisão) vale só
         // para a linha candidata e vem antes da subconsulta, que só corre para quem passou; a subconsulta olha todas as linhas da chave
         // (a vigente pode estar fora da janela) e usa o índice por `FluxoId`.
+        // `Avisou` não entra no painel: não é nem liberação nem bloqueio (quem chama filtra por Liberado/Bloqueado).
         public static IQueryable<DecisaoDoGateEntity> Vigentes(IQueryable<DecisaoDoGateEntity> decisoes, Expression<Func<DecisaoDoGateEntity, bool>> filtro)
             => decisoes.Where(filtro).Where(d => !decisoes.Any(o => o.FluxoId == d.FluxoId && o.Ambiente == d.Ambiente && o.Momento == d.Momento
                 && (o.DecididaEm > d.DecididaEm || (o.DecididaEm == d.DecididaEm && o.Id > d.Id))));
