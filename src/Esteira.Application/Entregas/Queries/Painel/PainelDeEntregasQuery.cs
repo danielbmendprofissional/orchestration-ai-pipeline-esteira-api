@@ -48,12 +48,25 @@ namespace Esteira.Application.Entregas.Queries.Painel
         IReadOnlyList<ProjetoDoPainelDto> Ambientes);
 
     // O que a consulta lê do banco, no escopo da pessoa. Cresce nas tasks X2.2 e X2.3.
-    public sealed record DadosDoPainel(int AbertasTotal, int AbertasAplicacoes);
+    // `Publicacoes` e `Gate` têm um item por semana da janela (a mesma ordem de `Semanas`).
+    public sealed record TempoMedioDoPainel(double? Horas, int Amostra);
+
+    public sealed record GateDados(int Liberado, int Bloqueado);
+
+    public sealed record DadosDoPainel(
+        int AbertasTotal,
+        int AbertasAplicacoes,
+        IReadOnlyList<int> Publicacoes,
+        IReadOnlyList<GateDados> Gate,
+        TempoMedioDoPainel TempoAteProducao,
+        IReadOnlyDictionary<EtapaDoPainel, TempoMedioDoPainel> TempoPorEtapa);
 
     public interface IPainelDeEntregasQuery
     {
-        // `aplicacaoIds` vazio = sem filtro; o filtro só restringe o que o papel já deixa ver.
-        Task<DadosDoPainel> LerAsync(IReadOnlyList<Guid> aplicacaoIds, string sub, bool ehMor, CancellationToken cancellationToken = default);
+        // `aplicacaoIds` vazio = sem filtro; o filtro só restringe o que o papel já deixa ver. `semanas` são as segundas (UTC) da
+        // janela, da mais antiga para a atual; a janela vai da primeira até o fim da última.
+        Task<DadosDoPainel> LerAsync(
+            IReadOnlyList<Guid> aplicacaoIds, IReadOnlyList<DateTime> semanas, string sub, bool ehMor, CancellationToken cancellationToken = default);
     }
 
     public sealed record PainelDeEntregasQuery(IReadOnlyList<Guid>? AplicacaoIds) : IRequest<Result<PainelDeEntregasDto>>;
@@ -80,22 +93,24 @@ namespace Esteira.Application.Entregas.Queries.Painel
     public sealed class PainelDeEntregasHandler(IPainelDeEntregasQuery query, IUsuarioAtual usuario, TimeProvider relogio)
         : IRequestHandler<PainelDeEntregasQuery, Result<PainelDeEntregasDto>>
     {
-        private static readonly string[] Etapas = ["abertura", "qa", "hml", "prd", "liberacao"];
+        private static readonly (EtapaDoPainel Etapa, string Nome)[] Etapas =
+            [(EtapaDoPainel.Abertura, "abertura"), (EtapaDoPainel.Qa, "qa"), (EtapaDoPainel.Hml, "hml"), (EtapaDoPainel.Prd, "prd"), (EtapaDoPainel.Liberacao, "liberacao")];
 
         public async Task<Result<PainelDeEntregasDto>> Handle(PainelDeEntregasQuery request, CancellationToken cancellationToken)
         {
-            var dados = await query.LerAsync(request.AplicacaoIds ?? [], usuario.Id, usuario.EhMor, cancellationToken);
-            var semanas = JanelaDoPainel.Segundas(relogio.GetUtcNow().UtcDateTime).Select(s => s.ToString("yyyy-MM-dd")).ToList();
+            var segundas = JanelaDoPainel.Segundas(relogio.GetUtcNow().UtcDateTime);
+            var dados = await query.LerAsync(request.AplicacaoIds ?? [], segundas, usuario.Id, usuario.EhMor, cancellationToken);
+            var semanas = segundas.Select(s => s.ToString("yyyy-MM-dd")).ToList();
 
             return Result<PainelDeEntregasDto>.Sucesso(new PainelDeEntregasDto(
                 new IndicadoresDoPainelDto(
                     new AbertasDto(dados.AbertasTotal, dados.AbertasAplicacoes),
                     null,
                     new BloqueadasOuComFalhaDto(0, []),
-                    new TempoMedioAteProducaoDto(null, 0)),
-                semanas.Select(s => new PublicacoesDaSemanaDto(s, 0)).ToList(),
-                semanas.Select(s => new GateDaSemanaDto(s, 0, 0)).ToList(),
-                Etapas.Select(e => new TempoPorEtapaDto(e, null, 0)).ToList(),
+                    new TempoMedioAteProducaoDto(dados.TempoAteProducao.Horas, dados.TempoAteProducao.Amostra)),
+                semanas.Select((s, i) => new PublicacoesDaSemanaDto(s, dados.Publicacoes[i])).ToList(),
+                semanas.Select((s, i) => new GateDaSemanaDto(s, dados.Gate[i].Liberado, dados.Gate[i].Bloqueado)).ToList(),
+                Etapas.Select(e => new TempoPorEtapaDto(e.Nome, dados.TempoPorEtapa[e.Etapa].Horas, dados.TempoPorEtapa[e.Etapa].Amostra)).ToList(),
                 []));
         }
     }
