@@ -62,7 +62,7 @@ builder.Services
         opt.SerializerSettings.NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore;
         // Newtonsoft não conhece DateOnly: data pura sai e entra como "yyyy-MM-dd" (validade da Exceção, E2b).
         opt.SerializerSettings.Converters.Add(new Esteira.Api.Serializacao.DateOnlyJsonConverter());
-        opt.SerializerSettings.ContractResolver = new DefaultContractResolver
+        opt.SerializerSettings.ContractResolver = new Esteira.Api.Serializacao.ContratoComNulosResolver
         {
             NamingStrategy = new CamelCaseNamingStrategy { OverrideSpecifiedNames = false }
         };
