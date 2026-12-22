@@ -94,6 +94,9 @@ namespace Esteira.Domain.Entregas
         // PublicId da Entrega que ocupa o pedido (não cancelada e não superada); nulo = o pedido aceita nova abertura.
         Task<Guid?> ObterEntregaDoPedidoAsync(long pedidoId, CancellationToken cancellationToken = default);
 
+        // O pedido já virou uma Entrega concluída (encerrada sem ser por Superada): um novo pedido igual é outro hotfix.
+        Task<bool> EntregaConcluidaDoPedidoAsync(long pedidoId, CancellationToken cancellationToken = default);
+
         // E3c.6: Id da Pessoa que pediu o hotfix (quem pediu não aprova o QA nem o HML); nulo = pedido inexistente.
         Task<long?> ObterQuemPediuAsync(long pedidoId, CancellationToken cancellationToken = default);
     }

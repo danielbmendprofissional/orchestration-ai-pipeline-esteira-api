@@ -198,6 +198,23 @@ namespace Esteira.Application.Tests.Entregas
             await NadaFeitoAsync();
         }
 
+        [Fact, DisplayName("6: pedido do mesmo motivo cuja Entrega já concluiu não é repetição: cria issue e pedido novos")]
+        public async Task RepetidoJaConcluido()
+        {
+            var existente = Id(PedidoDeHotfixEntity.Criar(_aplicacao, _projeto, 41, "Login quebrado", ExecutorDoHotfix.Humano,
+                Id(PessoaEntity.Criar("s", "Bia", "b@x.com", T0), 5), T0).Value, 77);
+            _gitlab.ListarIssuesAsync("g", 10, Arg.Any<CancellationToken>())
+                .Returns(Issues(new IssueGitLabDto(41, "Hotfix: Login quebrado", "opened", ["ready-for-human"])));
+            _pedidos.ObterAsync(AppId, 41, Arg.Any<CancellationToken>()).Returns(existente);
+            _pedidos.EntregaConcluidaDoPedidoAsync(77, Arg.Any<CancellationToken>()).Returns(true);
+
+            var r = await Pedir(" Login quebrado ", "humano");
+
+            r.Value.Issue.Should().Be(42);
+            await _gitlab.Received(1).CriarIssueAsync("g", 10, "Hotfix: Login quebrado", Arg.Any<string>(), Arg.Any<IReadOnlyList<string>>(), Arg.Any<CancellationToken>());
+            _gravados.Should().ContainSingle().Which.IssueNumero.Should().Be(42);
+        }
+
         [Fact, DisplayName("6: issue aberta sem pedido (a gravação anterior falhou): reaproveita a issue e grava o pedido")]
         public async Task IssueSemPedido()
         {

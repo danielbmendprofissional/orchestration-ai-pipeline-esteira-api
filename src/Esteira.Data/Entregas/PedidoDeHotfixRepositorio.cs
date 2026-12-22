@@ -20,6 +20,10 @@ namespace Esteira.Data.Entregas
                 .Select(e => (Guid?)e.PublicId)
                 .FirstOrDefaultAsync(cancellationToken);
 
+        public Task<bool> EntregaConcluidaDoPedidoAsync(long pedidoId, CancellationToken cancellationToken = default)
+            => contexto.Set<EntregaEntity>().AsNoTracking()
+                .AnyAsync(e => e.PedidoDeHotfixId == pedidoId && e.Situacao == SituacaoEntrega.Encerrada && e.SuperadaEm == null, cancellationToken);
+
         public Task<long?> ObterQuemPediuAsync(long pedidoId, CancellationToken cancellationToken = default)
             => contexto.Set<PedidoDeHotfixEntity>().AsNoTracking()
                 .Where(p => p.Id == pedidoId)

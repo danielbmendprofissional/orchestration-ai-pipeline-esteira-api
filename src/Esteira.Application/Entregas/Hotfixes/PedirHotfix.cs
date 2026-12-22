@@ -95,7 +95,7 @@ namespace Esteira.Application.Entregas.Hotfixes
                 var existente = await pedidos.ObterAsync(aplicacao.Id, issue.Iid, cancellationToken);
                 if (existente is null)
                     sobra ??= issue.Iid;
-                else if (existente.ProjetoId == projeto.Id)
+                else if (existente.ProjetoId == projeto.Id && !await pedidos.EntregaConcluidaDoPedidoAsync(existente.Id, cancellationToken))
                     return Resposta(aplicacao, projeto, existente);
             }
 
