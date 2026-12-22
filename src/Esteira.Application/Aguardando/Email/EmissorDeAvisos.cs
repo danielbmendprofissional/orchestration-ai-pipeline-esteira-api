@@ -94,9 +94,11 @@ namespace Esteira.Application.Aguardando.Email
 
             if (r.Errors.Any(e => e.Code == CodigoSmtpNaoConfigurado))
             {
-                // Não é falha do envio: não gasta tentativa. A reserva nova é apagada (a de nova tentativa fica como está).
+                // Não é falha do envio: não gasta tentativa. A reserva nova é apagada; a de nova tentativa devolve a que gastou.
                 if (existente is null)
                     await envios.DesfazerAsync(pessoa.Sub, item.Id, ct);
+                else
+                    await envios.DevolverTentativaAsync(pessoa.Sub, item.Id, existente.Tentativas, ct);
                 return Desfecho.SmtpNaoConfigurado;
             }
 

@@ -57,6 +57,13 @@ namespace Esteira.Application.Tests.Aguardando
                 return Task.FromResult(Linhas.TryUpdate((sub, itemId), atual with { Tentativas = tentativasAtuais + 1 }, atual with { Tentativas = tentativasAtuais }));
             }
 
+            public Task DevolverTentativaAsync(string sub, string itemId, int tentativasAtuais, CancellationToken ct = default)
+            {
+                var atual = Linhas[(sub, itemId)];
+                Linhas.TryUpdate((sub, itemId), atual with { Tentativas = tentativasAtuais }, atual with { Tentativas = tentativasAtuais + 1 });
+                return Task.CompletedTask;
+            }
+
             public Task MarcarAsync(string sub, string itemId, ResultadoDoEnvio resultado, DateTime em, CancellationToken ct = default)
             {
                 Linhas[(sub, itemId)] = Linhas[(sub, itemId)] with { Resultado = resultado };
@@ -199,6 +206,25 @@ namespace Esteira.Application.Tests.Aguardando
                 await emissor.ExecutarAsync(Ct);
 
             c.Enviador.Enviados.Should().HaveCount(2);
+            c.Envios.Linhas[("sub-ana", "aprovar-etapa:e1:qa")].Resultado.Should().Be(ResultadoDoEnvio.Enviado);
+        }
+
+        [Fact, DisplayName("20: Smtp:Host ausente numa nova tentativa devolve a tentativa: o aviso ainda sai quando o SMTP volta")]
+        public async Task SmtpNaoConfiguradoNaNovaTentativaNaoGastaTentativa()
+        {
+            var c = ComUma();
+            c.Enviador.Resposta = () => Result.Falha(new Erro("email.falha-no-envio", "x", TipoErro.Unavailable));
+            var emissor = c.Emissor();
+            await emissor.ExecutarAsync(Ct);
+
+            c.Enviador.Resposta = () => Result.Falha(new Erro("email.smtp-nao-configurado", "x", TipoErro.Failure));
+            for (var i = 0; i < 4; i++)
+                await emissor.ExecutarAsync(Ct);
+
+            c.Envios.Linhas[("sub-ana", "aprovar-etapa:e1:qa")].Tentativas.Should().Be(1);
+
+            c.Enviador.Resposta = Result.Sucesso;
+            await emissor.ExecutarAsync(Ct);
             c.Envios.Linhas[("sub-ana", "aprovar-etapa:e1:qa")].Resultado.Should().Be(ResultadoDoEnvio.Enviado);
         }
 

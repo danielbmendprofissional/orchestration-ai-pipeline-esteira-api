@@ -27,6 +27,9 @@ namespace Esteira.Application.Aguardando.Email
         Task<bool> ReservarNovaTentativaAsync(
             string sub, string itemId, int tentativasAtuais, DateTime em, CancellationToken cancellationToken = default);
 
+        // Devolve a tentativa gasta por `ReservarNovaTentativaAsync` quando o envio nem chegou a ser tentado (Smtp sem configuração).
+        Task DevolverTentativaAsync(string sub, string itemId, int tentativasAtuais, CancellationToken cancellationToken = default);
+
         Task MarcarAsync(string sub, string itemId, ResultadoDoEnvio resultado, DateTime em, CancellationToken cancellationToken = default);
 
         // Smtp sem configuração não conta como tentativa: apaga a reserva (só se ainda for `falhou`) para a próxima passada tentar de novo.

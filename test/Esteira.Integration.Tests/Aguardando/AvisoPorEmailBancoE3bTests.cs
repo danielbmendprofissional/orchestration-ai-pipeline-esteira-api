@@ -77,6 +77,9 @@ namespace Esteira.Integration.Tests.Aguardando
             public Task<bool> ReservarNovaTentativaAsync(string sub, string itemId, int tentativasAtuais, DateTime em, CancellationToken ct = default)
                 => inner.ReservarNovaTentativaAsync(sub, itemId, tentativasAtuais, em, ct);
 
+            public Task DevolverTentativaAsync(string sub, string itemId, int tentativasAtuais, CancellationToken ct = default)
+                => inner.DevolverTentativaAsync(sub, itemId, tentativasAtuais, ct);
+
             public Task MarcarAsync(string sub, string itemId, ResultadoDoEnvio resultado, DateTime em, CancellationToken ct = default)
                 => inner.MarcarAsync(sub, itemId, resultado, em, ct);
 
@@ -153,6 +156,12 @@ namespace Esteira.Integration.Tests.Aguardando
             (await repo.ReservarNovaTentativaAsync(sub, item, 1, T0, Ct)).Should().BeTrue();
             (await repo.ReservarNovaTentativaAsync(sub, item, 1, T0, Ct)).Should().BeFalse(because: "outra passada já gastou a tentativa");
             (await repo.ObterAsync(sub, item, Ct))!.Tentativas.Should().Be(2);
+
+            await repo.DevolverTentativaAsync(sub, item, 1, Ct);
+            (await repo.ObterAsync(sub, item, Ct))!.Tentativas.Should().Be(1, because: "Smtp sem configuração devolve a tentativa gasta");
+            await repo.DevolverTentativaAsync(sub, item, 1, Ct);
+            (await repo.ObterAsync(sub, item, Ct))!.Tentativas.Should().Be(1, because: "só devolve se a linha ainda está na tentativa gasta");
+            (await repo.ReservarNovaTentativaAsync(sub, item, 1, T0, Ct)).Should().BeTrue();
 
             await repo.MarcarAsync(sub, item, ResultadoDoEnvio.Enviado, T0, Ct);
             (await repo.ObterAsync(sub, item, Ct))!.Resultado.Should().Be(ResultadoDoEnvio.Enviado);

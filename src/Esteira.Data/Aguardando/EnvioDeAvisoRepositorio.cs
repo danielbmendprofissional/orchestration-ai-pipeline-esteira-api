@@ -43,6 +43,11 @@ namespace Esteira.Data.Aguardando
             return linhas == 1;
         }
 
+        public async Task DevolverTentativaAsync(string sub, string itemId, int tentativasAtuais, CancellationToken cancellationToken = default)
+            => await contexto.Set<EnvioDeAvisoEntity>()
+                .Where(x => x.Sub == sub && x.ItemId == itemId && x.Resultado == ResultadoDeEnvioDeAviso.Falhou && x.Tentativas == tentativasAtuais + 1)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.Tentativas, tentativasAtuais), cancellationToken);
+
         public async Task MarcarAsync(string sub, string itemId, ResultadoDoEnvio resultado, DateTime em, CancellationToken cancellationToken = default)
         {
             var novo = Para(resultado);
