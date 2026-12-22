@@ -688,8 +688,10 @@ namespace Esteira.AcL.GitLab
                 (raiz.TryGetProperty("head_pipeline", out var p) && p.ValueKind == JsonValueKind.Object
                     && p.TryGetProperty("status", out var st) && st.ValueKind == JsonValueKind.String)
                     ? st.GetString() : null,
-                // Merge sem squash: merge_commit_sha; com squash/fast-forward o GitLab só preenche squash_commit_sha.
-                TextoOuNulo(raiz, "merge_commit_sha") ?? TextoOuNulo(raiz, "squash_commit_sha"));
+                // Merge sem squash: merge_commit_sha; com squash o GitLab preenche squash_commit_sha; no fast-forward sem squash nenhum dos dois
+                // vem e a cabeça da MR (`sha`) é o commit que entrou na main.
+                TextoOuNulo(raiz, "merge_commit_sha") ?? TextoOuNulo(raiz, "squash_commit_sha")
+                    ?? (TextoOuNulo(raiz, "state") == "merged" ? TextoOuNulo(raiz, "sha") : null));
 
         private static string? TextoOuNulo(JsonElement raiz, string campo)
             => raiz.TryGetProperty(campo, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

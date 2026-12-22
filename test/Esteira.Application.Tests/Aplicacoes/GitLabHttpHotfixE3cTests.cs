@@ -40,10 +40,10 @@ namespace Esteira.Application.Tests.Aplicacoes
             return (new GitLabHttp(http, Options.Create(opcoes), new FakeLogger<GitLabHttp>()), handler);
         }
 
-        [Theory, DisplayName("ObterMergeRequest: o SHA do merge vem de merge_commit_sha, ou de squash_commit_sha, ou fica nulo")]
+        [Theory, DisplayName("ObterMergeRequest: o SHA do merge vem de merge_commit_sha, ou de squash_commit_sha, ou (fast-forward, MR merged) da cabeça da MR")]
         [InlineData("\"merge_commit_sha\":\"" + Merge + "\"", Merge)]
         [InlineData("\"merge_commit_sha\":null,\"squash_commit_sha\":\"" + Verde + "\"", Verde)]
-        [InlineData("\"merge_commit_sha\":null", null)]
+        [InlineData("\"merge_commit_sha\":null", "abc")]
         public async Task ShaDoMerge(string campos, string? esperado)
         {
             var (gitlab, _) = Criar(_ => Json(HttpStatusCode.OK, $$"""{"iid":9,"state":"merged","source_branch":"hotfix/x","sha":"abc",{{campos}}}"""));
@@ -51,6 +51,16 @@ namespace Esteira.Application.Tests.Aplicacoes
             var r = await gitlab.ObterMergeRequestAsync("valuto", 10, 9, Ct);
 
             r.Value.ShaDoMerge.Should().Be(esperado);
+        }
+
+        [Fact, DisplayName("ObterMergeRequest: MR ainda aberta, sem merge_commit_sha, não tem SHA do merge")]
+        public async Task ShaDoMergeNuloComMrAberta()
+        {
+            var (gitlab, _) = Criar(_ => Json(HttpStatusCode.OK, """{"iid":9,"state":"opened","source_branch":"hotfix/x","sha":"abc","merge_commit_sha":null}"""));
+
+            var r = await gitlab.ObterMergeRequestAsync("valuto", 10, 9, Ct);
+
+            r.Value.ShaDoMerge.Should().BeNull();
         }
 
         [Theory, DisplayName("ContemCommit: GET merge_base dos dois SHAs; contém quando a base é o próprio commit")]
