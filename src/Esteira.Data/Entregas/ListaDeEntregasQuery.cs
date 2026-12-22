@@ -55,7 +55,10 @@ namespace Esteira.Data.Entregas
 
         // Só as Entregas das Aplicações em que a pessoa tem algum papel (MOR: todas). O filtro de Aplicação e a busca são
         // condições a mais sobre esse escopo (nunca o ampliam), aplicadas no banco, antes da contagem.
-        private IQueryable<EntregaEntity> Escopo(FiltroDeEntregas filtro, string sub, bool ehMor)
+        private IQueryable<EntregaEntity> Escopo(FiltroDeEntregas filtro, string sub, bool ehMor) => Escopo(contexto, filtro, sub, ehMor);
+
+        // Compartilhado com o painel (X2): o mesmo escopo por papel, uma só regra.
+        internal static IQueryable<EntregaEntity> Escopo(EsteiraReadContext contexto, FiltroDeEntregas filtro, string sub, bool ehMor)
         {
             var papeis = contexto.Set<PapelAplicacaoEntity>();
             var aplicacoes = contexto.Set<AplicacaoEntity>();

@@ -102,6 +102,7 @@ namespace Esteira.IoC
             services.AddScoped<Esteira.Application.Entregas.Queries.Obter.IEntregaQuery, Esteira.Data.Entregas.EntregaQuery>();
             // E1c: lista paginada de Entregas (rota sob Features:E1c e E1b).
             services.AddScoped<Esteira.Application.Entregas.Queries.Listar.IListaDeEntregasQuery, Esteira.Data.Entregas.ListaDeEntregasQuery>();
+            services.AddScoped<Esteira.Application.Entregas.Queries.Painel.IPainelDeEntregasQuery, Esteira.Data.Entregas.PainelDeEntregasQuery>();
             // E3b: caixa "Aguardando você" calculada na leitura. Uma fonte por tipo de item; a E3b.3 acrescenta as suas aqui.
             services.AddScoped<Esteira.Application.Aguardando.MontadorDaCaixa>();
             services.AddScoped<Esteira.Application.Aguardando.IFonteDeItens, Esteira.Data.Aguardando.FonteDeEtapasAguardando>();
