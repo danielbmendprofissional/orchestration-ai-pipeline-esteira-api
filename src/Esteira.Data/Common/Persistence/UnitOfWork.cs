@@ -1,4 +1,5 @@
 using Esteira.Application.Interfaces.UnitOfWork;
+using Esteira.Domain.Common.Base;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Npgsql;
@@ -56,13 +57,16 @@ namespace Esteira.Data.Common.Persistence
 
         public void DescartarRastreamento() => _context.ChangeTracker.Clear();
 
-        // Solta só as entidades dadas e a mensagem de outbox pendente (a publicação delas); o resto do rastreio fica como está.
+        // Solta só as entidades dadas e as mensagens de outbox pendentes que citam o PublicId delas (a publicação delas); o resto do rastreio,
+        // inclusive as outras mensagens, fica como está.
         public void Descartar(params object[] entidades)
         {
             foreach (var entidade in entidades)
                 _context.Entry(entidade).State = EntityState.Detached;
 
-            foreach (var entrada in _context.ChangeTracker.Entries<MassTransit.EntityFrameworkCoreIntegration.OutboxMessage>().Where(e => e.State == EntityState.Added).ToList())
+            var ids = entidades.OfType<EntityBase>().Select(e => e.PublicId.ToString()).ToList();
+            foreach (var entrada in _context.ChangeTracker.Entries<MassTransit.EntityFrameworkCoreIntegration.OutboxMessage>()
+                         .Where(e => e.State == EntityState.Added && ids.Any(id => e.Entity.Body.Contains(id, StringComparison.OrdinalIgnoreCase))).ToList())
                 entrada.State = EntityState.Detached;
         }
 

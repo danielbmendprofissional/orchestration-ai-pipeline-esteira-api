@@ -59,7 +59,7 @@ namespace Esteira.Integration.Tests.Entregas
             var semRelacao = AcaoBotEntity.CriarDeFluxo(c.Aplicacao.Id, c.Projetos[0].Id, c.Fluxo().Id, TipoAcaoBot.CancelarPipeline, AmbienteDeploy.Qa, 0, c.Pessoa.Id, CenarioDeEntrega.T0, null, 654).Value;
             await repositorio.AdicionarAsync(cancelar, Ct);
             await repositorio.AdicionarAsync(semRelacao, Ct);
-            var outbox = new MassTransit.EntityFrameworkCoreIntegration.OutboxMessage { MessageId = Guid.NewGuid(), Body = "{}", ContentType = "application/json", MessageType = "x" };
+            var outbox = new MassTransit.EntityFrameworkCoreIntegration.OutboxMessage { MessageId = Guid.NewGuid(), Body = $$"""{"acaoId":"{{cancelar.PublicId}}"}""", ContentType = "application/json", MessageType = "x" };
             ctx.Add(outbox);
 
             uow.Descartar(cancelar);

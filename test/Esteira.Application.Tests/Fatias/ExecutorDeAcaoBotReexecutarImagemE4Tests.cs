@@ -313,7 +313,7 @@ namespace Esteira.Application.Tests.Fatias
 
         private static Result<PipelineGitLabDto> SemPermissao() => Result<PipelineGitLabDto>.Falha(new Erro("gitlab.sem-permissao", "segredo", TipoErro.Forbidden));
 
-        [Theory, DisplayName("E4 review r14: gitlab.sem-permissao em qualquer das duas pipelines FALHA a Ação, mas só depois de tentar a outra; a tag não cai")]
+        [Theory, DisplayName("E4 review r14: gitlab.sem-permissao em qualquer das duas pipelines FALHA a Ação, mas só depois de tentar a outra; a tag do Fluxo Superado cai (X6)")]
         [InlineData(7001)]
         [InlineData(4711)]
         public async Task Cancelar_SemPermissao_FalhaAAcaoDepoisDeTentarAOutra(long quemFalha)
@@ -325,7 +325,7 @@ namespace Esteira.Application.Tests.Fatias
             r.Situacao.Should().Be(SituacaoDaExecucao.Falhou);
             await _gitlab.Received(1).CancelarPipelineAsync(Grupo, ProjetoGitLabId, 7001, Arg.Any<CancellationToken>());
             await _gitlab.Received(1).CancelarPipelineAsync(Grupo, ProjetoGitLabId, 4711, Arg.Any<CancellationToken>());
-            await _gitlab.DidNotReceiveWithAnyArgs().ApagarTagAsync(default!, default, default!, default);
+            await _gitlab.Received(1).ApagarTagAsync(Grupo, ProjetoGitLabId, Arg.Any<string>(), Arg.Any<CancellationToken>());
             acao.Estado.Should().Be(EstadoAcaoBot.Falhou);
         }
 
@@ -336,7 +336,7 @@ namespace Esteira.Application.Tests.Fatias
 
             (await Executor().ExecutarAsync(acao.PublicId, Ct)).Situacao.Should().Be(SituacaoDaExecucao.Transitoria);
             acao.Estado.Should().Be(EstadoAcaoBot.Executando);
-            await _gitlab.DidNotReceiveWithAnyArgs().ApagarTagAsync(default!, default, default!, default);
+            await _gitlab.Received(1).ApagarTagAsync(Grupo, ProjetoGitLabId, Arg.Any<string>(), Arg.Any<CancellationToken>());
         }
 
         private AcaoBotEntity CancelarComDuasPipelines(Func<long, Result<PipelineGitLabDto>> gitlab)
@@ -368,7 +368,7 @@ namespace Esteira.Application.Tests.Fatias
                 .Which.Message.Should().Contain("7001").And.NotContain("segredo");
         }
 
-        [Theory, DisplayName("E4 review r13: falha transitória em qualquer das duas pipelines vai para o retry do consumer DEPOIS de tentar a outra; a tag não cai e a Ação não confirma")]
+        [Theory, DisplayName("E4 review r13: falha transitória em qualquer das duas pipelines vai para o retry do consumer DEPOIS de tentar a outra; a tag do Fluxo Superado cai (X6) e a Ação não confirma")]
         [InlineData(7001)]
         [InlineData(4711)]
         public async Task Cancelar_Transitoria_TentaAOutraEPropaga(long quemFalha)
@@ -379,7 +379,7 @@ namespace Esteira.Application.Tests.Fatias
 
             await _gitlab.Received(1).CancelarPipelineAsync(Grupo, ProjetoGitLabId, 7001, Arg.Any<CancellationToken>());
             await _gitlab.Received(1).CancelarPipelineAsync(Grupo, ProjetoGitLabId, 4711, Arg.Any<CancellationToken>());
-            await _gitlab.DidNotReceiveWithAnyArgs().ApagarTagAsync(default!, default, default!, default);
+            await _gitlab.Received(1).ApagarTagAsync(Grupo, ProjetoGitLabId, Arg.Any<string>(), Arg.Any<CancellationToken>());
             acao.Estado.Should().Be(EstadoAcaoBot.Executando);
         }
 
