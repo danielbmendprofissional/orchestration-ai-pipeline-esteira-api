@@ -37,6 +37,10 @@ namespace Esteira.Application.Entregas.Queries.Painel
         public static readonly Expression<Func<MarcosDoFluxo, double?>> HorasAteProducao =
             m => m.Prd == null ? null : (double?)(m.Prd.Value - m.AbertaEm).TotalHours;
 
+        // Bloqueada ou com falha: Etapa `Bloqueada` ou `Falhou`. Vale para Entrega aberta, em Fluxo não superado (quem usa filtra o Fluxo).
+        public static readonly Expression<Func<EtapaFluxoEntity, bool>> EtapaComProblema =
+            x => x.Estado == EstadoEtapa.Bloqueada || x.Estado == EstadoEtapa.Falhou;
+
         // Quando a Etapa concluiu (a data que a coloca numa semana); nulo se não concluiu ou foi pulada.
         public static Expression<Func<MarcosDoFluxo, DateTime?>> ConclusaoDa(EtapaDoPainel etapa) => etapa switch
         {

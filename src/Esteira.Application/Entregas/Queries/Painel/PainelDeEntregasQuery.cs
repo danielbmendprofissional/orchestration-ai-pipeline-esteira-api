@@ -1,4 +1,6 @@
 using System.Text.Json.Serialization;
+using Esteira.Application.Aguardando;
+using Esteira.Application.Aguardando.Email;
 using Esteira.Application.Entregas.Queries.Obter;
 using Esteira.Application.Interfaces.Usuario;
 using Esteira.Domain.Common.Resultados;
@@ -59,7 +61,10 @@ namespace Esteira.Application.Entregas.Queries.Painel
         IReadOnlyList<int> Publicacoes,
         IReadOnlyList<GateDados> Gate,
         TempoMedioDoPainel TempoAteProducao,
-        IReadOnlyDictionary<EtapaDoPainel, TempoMedioDoPainel> TempoPorEtapa);
+        IReadOnlyDictionary<EtapaDoPainel, TempoMedioDoPainel> TempoPorEtapa,
+        int BloqueadasTotal,
+        IReadOnlyList<EntregaBloqueadaDto> Bloqueadas,
+        IReadOnlyList<ProjetoDoPainelDto> Ambientes);
 
     public interface IPainelDeEntregasQuery
     {
@@ -90,7 +95,9 @@ namespace Esteira.Application.Entregas.Queries.Painel
         }
     }
 
-    public sealed class PainelDeEntregasHandler(IPainelDeEntregasQuery query, IUsuarioAtual usuario, TimeProvider relogio)
+    // `aguardandoVoce` reaproveita o MontadorDaCaixa (a regra da caixa da E3b mora lá) e só existe com `Features:E3b` (IOpcoesDoAviso.Ligada).
+    public sealed class PainelDeEntregasHandler(
+        IPainelDeEntregasQuery query, IUsuarioAtual usuario, TimeProvider relogio, MontadorDaCaixa caixa, IOpcoesDoAviso e3b)
         : IRequestHandler<PainelDeEntregasQuery, Result<PainelDeEntregasDto>>
     {
         private static readonly (EtapaDoPainel Etapa, string Nome)[] Etapas =
@@ -101,17 +108,26 @@ namespace Esteira.Application.Entregas.Queries.Painel
             var segundas = JanelaDoPainel.Segundas(relogio.GetUtcNow().UtcDateTime);
             var dados = await query.LerAsync(request.AplicacaoIds ?? [], segundas, usuario.Id, usuario.EhMor, cancellationToken);
             var semanas = segundas.Select(s => s.ToString("yyyy-MM-dd")).ToList();
+            var aguardando = e3b.Ligada ? await AguardandoVoceAsync(cancellationToken) : null;
 
             return Result<PainelDeEntregasDto>.Sucesso(new PainelDeEntregasDto(
                 new IndicadoresDoPainelDto(
                     new AbertasDto(dados.AbertasTotal, dados.AbertasAplicacoes),
-                    null,
-                    new BloqueadasOuComFalhaDto(0, []),
+                    aguardando,
+                    new BloqueadasOuComFalhaDto(dados.BloqueadasTotal, dados.Bloqueadas),
                     new TempoMedioAteProducaoDto(dados.TempoAteProducao.Horas, dados.TempoAteProducao.Amostra)),
                 semanas.Select((s, i) => new PublicacoesDaSemanaDto(s, dados.Publicacoes[i])).ToList(),
                 semanas.Select((s, i) => new GateDaSemanaDto(s, dados.Gate[i].Liberado, dados.Gate[i].Bloqueado)).ToList(),
                 Etapas.Select(e => new TempoPorEtapaDto(e.Nome, dados.TempoPorEtapa[e.Etapa].Horas, dados.TempoPorEtapa[e.Etapa].Amostra)).ToList(),
-                []));
+                dados.Ambientes));
+        }
+
+        private async Task<AguardandoVoceDto> AguardandoVoceAsync(CancellationToken cancellationToken)
+        {
+            var itens = await caixa.MontarAsync(usuario.Id, usuario.EhMor, null, cancellationToken);
+            var decisoes = itens.Where(i => i.Secao == "decisoes").ToList();
+            var porTipo = decisoes.GroupBy(i => i.Tipo).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => new AguardandoPorTipoDto(g.Key, g.Count())).ToList();
+            return new AguardandoVoceDto(decisoes.Count, porTipo);
         }
     }
 }
