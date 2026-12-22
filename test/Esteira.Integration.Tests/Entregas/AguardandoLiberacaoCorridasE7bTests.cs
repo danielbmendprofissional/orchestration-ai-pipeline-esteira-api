@@ -32,7 +32,7 @@ namespace Esteira.Integration.Tests.Entregas
     // (a Api o traduz); exceção escapando do handler seria o 500 e reprova o teste. Webhook e leitor nunca devolvem erro: o perdedor é medido pelo estado final.
     [Trait("Fatia", "E7b")]
     [Collection("LeitorDeFlags")] // a conclusão das leituras varre todas as Ações ler-flags do banco: não roda em paralelo com o outro teste do leitor
-    public sealed class AguardandoLiberacaoCorridasE7bTests : IAsyncLifetime
+    public sealed class AguardandoLiberacaoCorridasE7bTests : IAsyncLifetime, IClassFixture<BancoProprio>
     {
         private static long _pipelineSeq = 9_700_000;
         private static long ProximaPipeline() => Interlocked.Increment(ref _pipelineSeq);
@@ -99,7 +99,7 @@ namespace Esteira.Integration.Tests.Entregas
         private readonly ConcurrentDictionary<long, string> _artefatos = new();
         private IHost _host = default!;
 
-        public AguardandoLiberacaoCorridasE7bTests(InfraestruturaFixture infra) => _infra = infra;
+        public AguardandoLiberacaoCorridasE7bTests(BancoProprio banco) => _infra = banco.Infra;
 
         public async ValueTask InitializeAsync()
         {

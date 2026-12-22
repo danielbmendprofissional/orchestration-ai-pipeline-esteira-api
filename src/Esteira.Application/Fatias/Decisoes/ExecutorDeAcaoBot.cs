@@ -61,7 +61,7 @@ namespace Esteira.Application.Fatias.Decisoes
         private const string CodigoCiNaoVerde = "gitlab.ci-nao-verde";
         private const string CodigoMergeRecusado = "gitlab.merge-recusado";
         // Defensivo: a Ação aponta para uma Aplicação/Projeto que não existe (invariante de dados quebrada).
-        private const string CodigoProjetoNaoEncontrado = "acao-bot.projeto-nao-encontrado";
+        private const string CodigoProjetoNaoEncontrado = "gitlab.projeto-nao-encontrado";
         private const string CodigoSemTriggerToken = "acao-bot.sem-trigger-token";
         private const string CodigoFluxoSemSha = "acao-bot.fluxo-sem-sha";
         private const string CodigoFluxoSemVersao = "acao-bot.fluxo-sem-versao";
@@ -519,9 +519,9 @@ namespace Esteira.Application.Fatias.Decisoes
         }
 
         // cancelar-pipeline (E4.4, critério 11; E4.7, critério 25): cancela a pipeline da Ação e a que a Etapa guarda (se for outra), sempre as
-        // duas; só o Fluxo Superado apaga também a tag `fluxo/<id>`. Os passos são idempotentes, então a reentrega repete sem efeito.
-        // `gitlab.nao-cancelavel` (já terminal/apagada) é só Warning; erro transitório propaga ao retry do consumer depois de tentar as duas;
-        // erro definitivo (ex.: sem permissão) falha a Ação depois de tentar as duas, só se não restou transitório. Tag e confirmação só sem falha restante.
+        // duas; só o Fluxo Superado ou cancelado apaga também a tag `fluxo/<id>`, mesmo com o cancelamento falhando (X6, critério 3). Os passos são
+        // idempotentes, então a reentrega repete sem efeito. `gitlab.nao-cancelavel` (já terminal/apagada) é só Warning; erro transitório propaga ao
+        // retry do consumer depois de tentar tudo; erro definitivo (ex.: sem permissão) falha a Ação só se não restou transitório.
         private async Task<ResultadoDaExecucao> ExecutarCancelarPipelineAsync(AcaoBotEntity acao, CancellationToken ct)
         {
             var doGitLab = await contexto.ResolverAsync(acao, ct);
@@ -536,12 +536,13 @@ namespace Esteira.Application.Fatias.Decisoes
 
             // A pipeline da Ação (a que o pedido citou) e a que a Etapa guarda agora (o esteira-abrir pode ter registrado outra) são tratadas
             // simetricamente: tenta as duas sempre; erro definitivo (já terminal, não cancelável, 4xx) vira Warning; erro transitório
-            // (5xx, timeout, 429) só propaga ao retry do consumer depois de tentar a outra, sem apagar a tag nem confirmar.
+            // (5xx, timeout, 429) só propaga ao retry do consumer depois de tentar a outra, sem confirmar.
             var daEtapa = acao.Ambiente is { } amb
                 ? alvo.Fluxo.Etapa(amb switch { AmbienteDeploy.Qa => EtapaDoFluxo.Qa, AmbienteDeploy.Hml => EtapaDoFluxo.Hml, _ => EtapaDoFluxo.Prd }).PipelineGitLabId
                 : null;
             Erro? transitorio = null;
             Erro? definitivo = null;
+            string? ondeDefinitivo = null;
             foreach (var pipelineId in new[] { acao.PipelineId, daEtapa }.OfType<long>().Distinct())
             {
                 var cancelada = await gitlab.CancelarPipelineAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, pipelineId, ct);
@@ -553,23 +554,34 @@ namespace Esteira.Application.Fatias.Decisoes
                     log.LogWarning("Ação {Acao}: a pipeline {Pipeline} já terminal ({Codigo}); nada a cancelar.", acao.PublicId, pipelineId, erro.Code);
                 else if (EhTransitorio(erro))
                     transitorio ??= erro;
-                else
-                    definitivo ??= erro;
+                else if (definitivo is null)
+                    (definitivo, ondeDefinitivo) = (erro, $"pipeline {pipelineId}");
             }
-            // Depois de tentar as duas: o transitório vence (o retry tenta as duas de novo e nenhuma pipeline fica rodando); o definitivo
-            // (ex.: sem permissão) só falha a Ação quando não restou nenhum transitório.
-            if (transitorio is not null)
-                return await TratarErroAsync(acao, transitorio, ct);
-            if (definitivo is not null)
-                return await TratarErroAsync(acao, definitivo, ct);
 
             // Só o Fluxo Superado ou cancelado (E6) perde a tag. O Atalho cancela a pipeline do qa de um Fluxo vivo e o revertido mantém a tag: a produção publica por ela e a pipeline `rollback` a usa como ref.
             if (!alvo.Fluxo.Vivo)
             {
                 var apagou = await gitlab.ApagarTagAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, $"fluxo/{alvo.Fluxo.PublicId}", ct);
                 if (!apagou.IsSuccess)
-                    return await TratarErroAsync(acao, apagou.Errors[0], ct);
+                {
+                    var erro = apagou.Errors[0];
+                    if (EhTransitorio(erro))
+                        transitorio ??= erro;
+                    else if (definitivo is null)
+                        (definitivo, ondeDefinitivo) = (erro, "tag");
+                }
             }
+
+            // O transitório vence (o retry tenta tudo de novo e nenhuma pipeline fica rodando); o definitivo que ele esconde vai para o log.
+            if (transitorio is not null)
+            {
+                if (definitivo is not null)
+                    log.LogWarning("Ação {Acao}: erro definitivo em {Onde} ({Codigo}); o transitório vence e o retry repete.",
+                        acao.PublicId, ondeDefinitivo, definitivo.Code);
+                return await TratarErroAsync(acao, transitorio, ct);
+            }
+            if (definitivo is not null)
+                return await TratarErroAsync(acao, definitivo, ct);
 
             return await conclusao.ConfirmarAsync(acao, ct);
         }

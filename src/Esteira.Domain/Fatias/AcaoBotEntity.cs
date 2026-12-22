@@ -46,6 +46,10 @@ namespace Esteira.Domain.Fatias
         // E3c: nas ações da MR de um hotfix, o pedido entra no lugar do código da Fatia (FatiaCodigo nulo, FluxoId nulo).
         public long? PedidoDeHotfixId { get; private set; }
 
+        // As Ações que a gaveta de review da Fatia mostra; as de Fluxo (e o `comentar-atalho`) ficam fora.
+        public static bool EhDeReview(TipoAcaoBot tipo)
+            => tipo is TipoAcaoBot.AbrirReview or TipoAcaoBot.Aprovar or TipoAcaoBot.Reprovar or TipoAcaoBot.Reabrir;
+
         private static bool EhDeFluxo(TipoAcaoBot tipo)
             => tipo is TipoAcaoBot.DispararFluxo or TipoAcaoBot.Promover or TipoAcaoBot.Reexecutar or TipoAcaoBot.CancelarPipeline or TipoAcaoBot.Rotular
                 or TipoAcaoBot.Liberar or TipoAcaoBot.AplicarFlags or TipoAcaoBot.LerFlags or TipoAcaoBot.Reverter;

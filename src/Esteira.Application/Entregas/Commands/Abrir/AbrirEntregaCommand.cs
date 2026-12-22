@@ -148,13 +148,16 @@ namespace Esteira.Application.Entregas.Commands.Abrir
                     && await consultas.ObterFluxoParadoAsync(tocados, cancellationToken) is { } parado)
                     return FluxoParadoErro(parado);
 
-                foreach (var fluxo in entrega.Value.Fluxos)
-                {
-                    var projeto = fluxos.Single(f => f.Projeto.Id == fluxo.ProjetoId).Projeto;
-                    if (projeto.DaPropriaEsteira)
-                        continue;
+                // X6 (critério 10): os SHAs verdes são pedidos em paralelo. Só o HTTP do GitLab: nenhuma leitura de banco aqui dentro.
+                var doEsquema = entrega.Value.Fluxos
+                    .Select(f => (Fluxo: f, Projeto: fluxos.Single(x => x.Projeto.Id == f.ProjetoId).Projeto))
+                    .Where(x => !x.Projeto.DaPropriaEsteira).ToList();
+                var verdes = await Task.WhenAll(doEsquema.Select(x => gitlab.ObterUltimoShaVerdeAsync(
+                    aplicacao.GrupoGitLabCaminho, x.Projeto.ProjetoGitLabId, RefPrincipal, cancellationToken)));
 
-                    var verde = await gitlab.ObterUltimoShaVerdeAsync(aplicacao.GrupoGitLabCaminho, projeto.ProjetoGitLabId, RefPrincipal, cancellationToken);
+                // Na ordem dos Fluxos: com mais de uma recusa, vale a do primeiro.
+                foreach (var ((fluxo, projeto), verde) in doEsquema.Zip(verdes))
+                {
                     if (!verde.IsSuccess)
                         return verde.Errors[0].Code == CodigoSemVerde
                             ? Result<Guid>.Falha(new Erro("entrega.main-vermelha", verde.Errors[0].Message, TipoErro.Conflict))

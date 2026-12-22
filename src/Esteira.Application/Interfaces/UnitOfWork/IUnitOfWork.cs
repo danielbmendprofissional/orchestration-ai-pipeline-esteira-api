@@ -13,7 +13,7 @@ namespace Esteira.Application.Interfaces.UnitOfWork
         Task RollbackAsync();
         // Depois do rollback o EF ainda rastreia o que foi desfeito: quem vai gravar de novo no mesmo escopo descarta antes e relê.
         void DescartarRastreamento();
-        // Depois de um SaveChanges que falhou: solta só as entidades dadas (e a mensagem de outbox que a publicação delas gerou), sem soltar o que o chamador ainda segura.
+        // Depois de um SaveChanges que falhou: solta só as entidades dadas (e a mensagem de outbox que cita o PublicId delas), sem soltar o que o chamador ainda segura nem as demais mensagens.
         void Descartar(params object[] entidades);
         Task<int> SaveChangesAsync();
         

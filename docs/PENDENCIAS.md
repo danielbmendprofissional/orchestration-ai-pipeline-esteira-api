@@ -117,8 +117,13 @@ Configuração: só as chaves do contrato (`../docs/agents/infra-local.md`: `Con
 
 ## Da E1c (2026-12-21)
 
-- [ ] **Testes de integração intermitentes:** `LeitorDeDivergenciaDeFlagE7Tests.AbreResolveEFicaIncompleta` e `AbrirReviewIntegracaoTests.Sequencial_nao_duplica` falharam na suite completa e passaram isolados. Na X7 (2026-12-22) também caíram, só na suite completa: `LiberacaoPipelineHttpE7Tests.FalhaReexecutaELibera`, `PrazoLimpezaHttpE8bTests.Corrida_DoisPut` e `WebhookRegistroHttpTests.Partida`. `AbrirReviewIntegracaoTests.Concorrente_cria_uma_so` falha também isolado, e os testes de `AbrirReviewIntegracaoTests` falham numa cópia limpa de `319b541`.
+- [x] **Testes de integração intermitentes:** `LeitorDeDivergenciaDeFlagE7Tests.AbreResolveEFicaIncompleta` e `AbrirReviewIntegracaoTests.Sequencial_nao_duplica` falharam na suite completa e passaram isolados. — feito na X6.
+- [ ] **Intermitentes vistos na X7 (2026-12-22), só na suite completa:** `LiberacaoPipelineHttpE7Tests.FalhaReexecutaELibera`, `PrazoLimpezaHttpE8bTests.Corrida_DoisPut` e `WebhookRegistroHttpTests.Partida`. A X6 não os tratou diretamente.
 
 ## Da E3c (2026-12-21)
 
-- [ ] **CI da MR na listagem (Painel):** `GET /projects/:id/merge_requests` do GitLab não devolve `head_pipeline` (só o GET de uma MR). `GitLabHttp.ListarMergeRequestsAsync` lê o campo da listagem, então o Aprovar da Fatia (`AprovarFatiaCommand`, `RevisaoDaFatia`) enxerga "CI não verde" contra o GitLab real. Conferir e corrigir lendo cada MR aberta.
+- [x] **CI da MR na listagem (Painel):** `GET /projects/:id/merge_requests` do GitLab não devolve `head_pipeline` (só o GET de uma MR). `GitLabHttp.ListarMergeRequestsAsync` lê o campo da listagem, então o Aprovar da Fatia (`AprovarFatiaCommand`, `RevisaoDaFatia`) enxerga "CI não verde" contra o GitLab real. Conferir e corrigir lendo cada MR aberta. — feito na X6.
+
+## Da X6 (2026-12-22)
+
+- [ ] **Mesma janela de liberação da reconciliação em outros caminhos (E4):** `TratadorDeWebhookGitLab` (liberação da produção na prd concluída) e `OrquestradorDoFluxo` (`AoSairDoHmlAsync`, `AoSuperarAsync`, `AoCancelarAsync`) conferem o ocupante e `AoLiberarAsync` relê: uma liberação concorrente entre as duas leituras solta o Fluxo recém-promovido. Correção provável: preencher `ContextoDaOrquestracao.SomenteDoFluxo`. Achado por leitura, sem reprodução.

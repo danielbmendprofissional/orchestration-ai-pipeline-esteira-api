@@ -31,6 +31,7 @@ namespace Esteira.AcL.GitLab
     {
         private const int PorPagina = 100;
         private const int MaximoDePaginas = 50;
+        private const int LeiturasDeMrEmParalelo = 8;
         private const int TituloMaximo = 200;
         private const int DescricaoMaxima = 2000;
         private const int DescricaoDaMaeMaxima = 10000;
@@ -170,9 +171,10 @@ namespace Esteira.AcL.GitLab
                     DescricaoDaMae(item)),
                 cancellationToken);
 
-        public Task<Result<IReadOnlyList<MergeRequestGitLabDto>>> ListarMergeRequestsAsync(
+        public async Task<Result<IReadOnlyList<MergeRequestGitLabDto>>> ListarMergeRequestsAsync(
             string grupoCaminho, long projetoId, CancellationToken cancellationToken = default)
-            => ListarPaginadoAsync(grupoCaminho,
+        {
+            var listadas = await ListarPaginadoAsync(grupoCaminho,
                 pagina => $"api/v4/projects/{projetoId}/merge_requests?target_branch=main&state=all&per_page={PorPagina}&page={pagina}",
                 item => new MergeRequestGitLabDto(
                     item.GetProperty("iid").GetInt64(),
@@ -181,10 +183,34 @@ namespace Esteira.AcL.GitLab
                     item.GetProperty("source_branch").GetString()!,
                     item.TryGetProperty("description", out var d) && d.ValueKind == JsonValueKind.String
                         ? Cortar(d.GetString(), DescricaoMaxima) : null,
-                    (item.TryGetProperty("head_pipeline", out var p) && p.ValueKind == JsonValueKind.Object
-                        && p.TryGetProperty("status", out var st) && st.ValueKind == JsonValueKind.String)
-                        ? st.GetString() : null),
+                    StatusPipeline: null),
                 cancellationToken);
+            if (!listadas.IsSuccess)
+                return listadas;
+
+            // A listagem do GitLab não traz `head_pipeline`: o CI das abertas vem da leitura de cada uma.
+            using var porta = new SemaphoreSlim(LeiturasDeMrEmParalelo);
+
+            async Task<MergeRequestGitLabDto> ComCiAsync(MergeRequestGitLabDto mr)
+            {
+                if (mr.Estado != "opened")
+                    return mr;
+
+                await porta.WaitAsync(cancellationToken);
+                try
+                {
+                    // Leitura que falha conta como sem CI verde.
+                    var lida = await ObterMergeRequestAsync(grupoCaminho, projetoId, mr.Iid, cancellationToken);
+                    return lida.IsSuccess ? mr with { StatusPipeline = lida.Value.StatusPipeline } : mr;
+                }
+                finally
+                {
+                    porta.Release();
+                }
+            }
+
+            return Result<IReadOnlyList<MergeRequestGitLabDto>>.Sucesso(await Task.WhenAll(listadas.Value.Select(ComCiAsync)));
+        }
 
         public async Task<Result<ProjetoDoGrupoGitLabDto?>> ObterProjetoAsync(
             string grupoCaminho, long projetoId, CancellationToken cancellationToken = default)

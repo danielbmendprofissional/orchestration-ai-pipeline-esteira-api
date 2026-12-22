@@ -16,8 +16,9 @@ namespace Esteira.Integration.Tests.Http
     // Nenhuma rota de teste exige sessão, então o Keycloak fica com authority fake — nenhum token é validado.
     public sealed class ApiDeTeste(InfraestruturaFixture infra) : WebApplicationFactory<Program>
     {
-        // Sufixo próprio por teste: filas e exchanges do MassTransit não se misturam.
-        public static string AmbienteMensageria { get; } = $"t{Guid.NewGuid():N}"[..12];
+        // Sufixo por instância (uma por classe de teste): filas e exchanges do MassTransit não se misturam entre classes em paralelo. Estático, a fila
+        // de Ações era dividida entre todas, e o GitLab falso (ou o host já descartado) de outra classe consumia a Ação deste teste.
+        public string AmbienteMensageria { get; } = $"t{Guid.NewGuid():N}"[..12];
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {

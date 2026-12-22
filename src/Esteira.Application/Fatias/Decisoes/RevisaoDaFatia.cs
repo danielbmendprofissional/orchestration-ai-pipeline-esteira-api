@@ -41,7 +41,7 @@ namespace Esteira.Application.Fatias.Decisoes
         public static RevisaoDaFatia Derivar(
             AcessoAplicacao acesso, AplicacaoNoPainel app, FatiaLida fatia, IReadOnlyList<AcaoNaFatia> acoes, string? urlModelo)
         {
-            var daFatia = acoes.Where(a => string.Equals(a.FatiaCodigo, fatia.Codigo, StringComparison.OrdinalIgnoreCase))
+            var daFatia = acoes.Where(a => AcaoBotEntity.EhDeReview(a.Tipo) && string.Equals(a.FatiaCodigo, fatia.Codigo, StringComparison.OrdinalIgnoreCase))
                 .OrderBy(a => a.PedidaEm).ToList();
 
             var abertas = fatia.Estado.Estado != EstadoDaFatia.EmRevisao

@@ -22,8 +22,11 @@ namespace Esteira.Integration.Tests.Eventos
     // T1.3, critério 6: o webhook e a consulta periódica concluem a mesma Ação ao mesmo tempo (PostgreSQL real, barreira).
     // Uma conclusão vale; a outra é no-op: nunca exceção, nunca transição inválida, estado final `confirmada`.
     [Trait("Fatia", "T1")]
-    public class WebhookConclusaoConcorrenteTests(InfraestruturaFixture infra)
+    public class WebhookConclusaoConcorrenteTests(BancoProprio banco) : IClassFixture<BancoProprio>
     {
+        // A consulta de pipelines varre as Ações do banco inteiro: banco próprio.
+        private readonly InfraestruturaFixture infra = banco.Infra;
+
         private static CancellationToken Ct => TestContext.Current.CancellationToken;
         private static readonly DateTime T0 = new(2026, 11, 27, 10, 0, 0, DateTimeKind.Utc);
 

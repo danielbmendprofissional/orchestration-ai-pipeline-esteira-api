@@ -10,6 +10,7 @@ namespace Esteira.Application.Tests.Aplicacoes
 {
     // P1.3: ListarIssues, ListarMergeRequests e ObterProjeto do adaptador IGitLab contra HttpMessageHandler falso.
     [Trait("Fatia", "P1")]
+    [Trait("Fatia", "X6")]
     public class GitLabHttpLeituraPainelTests
     {
         private const string Token = "glpat-SEGREDO-123";
@@ -77,8 +78,10 @@ namespace Esteira.Application.Tests.Aplicacoes
         [Fact, DisplayName("ListarMergeRequests: alvo main, estado todos, iid, origem, descrição e status do pipeline da MR")]
         public async Task ListarMergeRequests_Mapeia()
         {
-            var (gitlab, handler, _) = Criar(_ => Json(HttpStatusCode.OK, """
-                [{"iid":3,"title":"B2 — Cadastro","state":"opened","source_branch":"feature/b2-cadastro","description":"Closes #7","head_pipeline":{"status":"success"}},
+            var (gitlab, handler, _) = Criar(req => req.RequestUri!.AbsolutePath.EndsWith("/merge_requests/3", StringComparison.Ordinal)
+                ? Json(HttpStatusCode.OK, """{"iid":3,"state":"opened","source_branch":"feature/b2-cadastro","head_pipeline":{"status":"success"}}""")
+                : Json(HttpStatusCode.OK, """
+                [{"iid":3,"title":"B2 — Cadastro","state":"opened","source_branch":"feature/b2-cadastro","description":"Closes #7"},
                  {"iid":4,"title":"Hotfix: x","state":"merged","source_branch":"hotfix/x","description":null,"head_pipeline":null}]
                 """));
 
@@ -94,7 +97,10 @@ namespace Esteira.Application.Tests.Aplicacoes
             r.Value[0].StatusPipeline.Should().Be("success");
             r.Value[1].StatusPipeline.Should().BeNull();
             r.Value[1].Descricao.Should().BeNull();
-            var pedido = handler.Pedidos.Single();
+            handler.Pedidos.Should().HaveCount(2);
+            handler.Pedidos[1].Method.Should().Be(HttpMethod.Get);
+            handler.Pedidos[1].RequestUri!.AbsolutePath.Should().Be("/api/v4/projects/5/merge_requests/3");
+            var pedido = handler.Pedidos[0];
             pedido.Method.Should().Be(HttpMethod.Get);
             pedido.RequestUri!.AbsolutePath.Should().Be("/api/v4/projects/5/merge_requests");
             pedido.RequestUri.Query.Should().Contain("target_branch=main").And.Contain("state=all").And.Contain("per_page=100");

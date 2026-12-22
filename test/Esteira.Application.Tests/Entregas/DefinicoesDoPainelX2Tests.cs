@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using AwesomeAssertions;
 using Esteira.Application.Entregas.Queries.Painel;
+using Esteira.Domain.Entregas;
 
 namespace Esteira.Application.Tests.Entregas
 {

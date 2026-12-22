@@ -29,13 +29,13 @@ namespace Esteira.Application.Entregas.Aprovacoes
     {
         public static PermissoesDoFluxoDto Calcular(
             FluxoEntity fluxo, AcessoAplicacao acesso, bool leitorAbriu, bool e3Ligada, bool e4Ligada = false, bool naFilaDoHml = false,
-            bool leitorPediu = false)
+            bool leitorPediu = false, Func<EtapaFluxoEntity, bool>? reexecucaoRecusada = null)
         {
             var qa = fluxo.Etapa(EtapaDoFluxo.Qa);
             var hml = fluxo.Etapa(EtapaDoFluxo.Hml);
             var prd = fluxo.Etapa(EtapaDoFluxo.Prd);
             var podeSubstituir = e4Ligada && PodeSubstituir(fluxo, acesso, naFilaDoHml);
-            var podeReexecutar = e4Ligada && new[] { qa, hml, prd }.Any(e => PodeReexecutar(fluxo, e, acesso));
+            var podeReexecutar = e4Ligada && new[] { qa, hml, prd }.Any(e => PodeReexecutar(fluxo, e, acesso, reexecucaoRecusada));
 
             // As rotas da E4 (Substituir, Reexecutar) não dependem da E3.
             if (!e3Ligada)
@@ -69,10 +69,12 @@ namespace Esteira.Application.Entregas.Aprovacoes
         public static OperacaoAplicacao OperacaoDeReexecutar(EtapaDoFluxo etapa)
             => etapa == EtapaDoFluxo.Prd ? OperacaoAplicacao.ReexecutarProducao : OperacaoAplicacao.Reexecutar;
 
-        // Mesma regra da rota Reexecutar: Etapa falhou de Fluxo vivo e o papel certo.
-        public static bool PodeReexecutar(FluxoEntity fluxo, EtapaFluxoEntity etapa, AcessoAplicacao acesso)
-            => fluxo.Operavel && etapa.Etapa is EtapaDoFluxo.Qa or EtapaDoFluxo.Hml or EtapaDoFluxo.Prd
-                && etapa.Estado == EstadoEtapa.Falhou && acesso.Pode(OperacaoDeReexecutar(etapa.Etapa));
+        // Mesma regra da rota Reexecutar (`RegrasDaReexecucao`): Etapa falhou, o papel certo e nada que a rota recusaria. Sem
+        // `recusada` (quem não mostra o botão) vale só o que o Fluxo e a Etapa dizem.
+        public static bool PodeReexecutar(
+            FluxoEntity fluxo, EtapaFluxoEntity etapa, AcessoAplicacao acesso, Func<EtapaFluxoEntity, bool>? recusada = null)
+            => etapa.Estado == EstadoEtapa.Falhou && acesso.Pode(OperacaoDeReexecutar(etapa.Etapa))
+                && !(recusada?.Invoke(etapa) ?? RegrasDaReexecucao.Recusa(fluxo, etapa, false, null, default, default));
 
         // Mesma regra da rota Substituir: Fluxo vivo na fila do hml e Publicador (ou MOR).
         public static bool PodeSubstituir(FluxoEntity fluxo, AcessoAplicacao acesso, bool naFilaDoHml)

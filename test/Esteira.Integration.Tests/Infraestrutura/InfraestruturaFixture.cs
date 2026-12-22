@@ -2,6 +2,7 @@ using Esteira.Application.Common.Events;
 using Esteira.Data.Common.Persistence;
 using Esteira.Domain.Common.Events;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using StackExchange.Redis;
 using Testcontainers.PostgreSql;
 using Testcontainers.RabbitMq;
@@ -24,7 +25,26 @@ namespace Esteira.Integration.Tests.Infraestrutura
         private readonly RabbitMqContainer _rabbitMq = new RabbitMqBuilder("rabbitmq:4-alpine").Build();
         private readonly RedisContainer _redis = new RedisBuilder("redis:7-alpine").Build();
 
-        public string ConnectionString => _postgres.GetConnectionString();
+        // Preenchido só na cópia com banco próprio (ComBancoProprioAsync).
+        private string? _bancoProprio;
+
+        public InfraestruturaFixture() { }
+
+        private InfraestruturaFixture(InfraestruturaFixture origem, string bancoProprio)
+            => (_postgres, _rabbitMq, _redis, _bancoProprio) = (origem._postgres, origem._rabbitMq, origem._redis, bancoProprio);
+
+        public string ConnectionString => _bancoProprio ?? _postgres.GetConnectionString();
+
+        // Mesmos containers, banco novo e migrado, para o teste que não pode dividir o banco: o delivery service do outbox de qualquer host
+        // entrega e apaga as linhas de todos, e os varredores (leitor de flags, consultas periódicas) agem sobre as Ações de todos.
+        // A cópia não é descartada: os containers são da fixture do assembly.
+        public async Task<InfraestruturaFixture> ComBancoProprioAsync()
+        {
+            var banco = new NpgsqlConnectionStringBuilder(_postgres.GetConnectionString()) { Database = $"t{Guid.NewGuid():N}" };
+            var copia = new InfraestruturaFixture(this, banco.ConnectionString);
+            await copia.MigrarAsync();
+            return copia;
+        }
 
         // Conexão do projeto (usuário restrito pela ACL), a que a API usa.
         public string RedisConnectionString => $"{_redis.Hostname}:{_redis.GetMappedPublicPort(6379)},user={UsuarioRedis},password={SenhaRedis},abortConnect=false";
@@ -59,6 +79,12 @@ namespace Esteira.Integration.Tests.Infraestrutura
                     "+@all", "-@dangerous", "-scan");
             }
 
+            await MigrarAsync();
+        }
+
+        // O Migrate cria o banco quando ele não existe.
+        private async Task MigrarAsync()
+        {
             var opcoes = new DbContextOptionsBuilder<EsteiraContext>().UsarPostgres(ConnectionString).Options;
             await using var contexto = new EsteiraContext(opcoes, new SemDespacho());
             await contexto.Database.MigrateAsync();

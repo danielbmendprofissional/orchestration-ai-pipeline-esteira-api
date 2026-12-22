@@ -28,7 +28,7 @@ namespace Esteira.Data.Entregas
 
             var inicio = semanas[0];
             var fim = semanas[^1].AddDays(7);
-            var marcos = DefinicoesDoPainel.Marcos(escopo);
+            var marcos = MarcosDoPainel.Dos(escopo);
 
             var publicacoes = await PublicacoesAsync(marcos, semanas, inicio, fim, cancellationToken);
             var gate = await GateAsync(marcos, semanas, inicio, fim, cancellationToken);

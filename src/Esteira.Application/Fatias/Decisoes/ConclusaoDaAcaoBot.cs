@@ -28,6 +28,7 @@ namespace Esteira.Application.Fatias.Decisoes
         Esteira.Application.Entregas.Rollback.IRollbackDeProducao? rollbackDeProducao = null)
     {
         private const string RefPrincipal = "main";
+        private const string IndiceDaChaveDaAcao = "IX_AcaoBot_ChaveIdempotencia";
 
         // E4 review r10: a pipeline que o executor acabou de criar não deve rodar (o Atalho pulou o qa na janela): grava a Ação `cancelar-pipeline`
         // dela (outbox, mesmo SaveChanges do UnitOfWork). Idempotente pela chave: já pedida, não repete.
@@ -49,7 +50,7 @@ namespace Esteira.Application.Fatias.Decisoes
             {
                 await uow.SaveChangesAsync();
             }
-            catch (ViolacaoDeUnicidadeException)
+            catch (ViolacaoDeUnicidadeException violacao) when (violacao.Restricao == IndiceDaChaveDaAcao)
             {
                 // Outra execução pediu o mesmo cancelamento (mesma chave) entre a checagem e a gravação: já está pedido. O órfão nunca bloqueia a confirmação.
                 // Solta só o que ia ser inserido (a Ação de cancelamento e a mensagem de outbox dela): a Ação e o Fluxo que o executor segura ficam rastreados.
