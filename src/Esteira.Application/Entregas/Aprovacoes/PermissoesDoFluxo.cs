@@ -28,7 +28,8 @@ namespace Esteira.Application.Entregas.Aprovacoes
     public static class PermissoesDoFluxo
     {
         public static PermissoesDoFluxoDto Calcular(
-            FluxoEntity fluxo, AcessoAplicacao acesso, bool leitorAbriu, bool e3Ligada, bool e4Ligada = false, bool naFilaDoHml = false)
+            FluxoEntity fluxo, AcessoAplicacao acesso, bool leitorAbriu, bool e3Ligada, bool e4Ligada = false, bool naFilaDoHml = false,
+            bool leitorPediu = false)
         {
             var qa = fluxo.Etapa(EtapaDoFluxo.Qa);
             var hml = fluxo.Etapa(EtapaDoFluxo.Hml);
@@ -45,6 +46,8 @@ namespace Esteira.Application.Entregas.Aprovacoes
                 return new PermissoesDoFluxoDto(false, false, false, false, false, podeSubstituir, podeReexecutar);
 
             var naoDecide = leitorAbriu && !acesso.EhMor;
+            // E3c: quem pediu o hotfix também não aprova o QA nem o HML (a confirmação da produção segue só com "quem abriu").
+            var naoAprova = (leitorAbriu || leitorPediu) && !acesso.EhMor;
 
             var algumaAguardando = qa.Estado == EstadoEtapa.AguardandoAprovacao || hml.Estado == EstadoEtapa.AguardandoAprovacao;
             var papelDeAprovar = acesso.Pode(OperacaoAplicacao.AprovarEtapa);
@@ -53,11 +56,11 @@ namespace Esteira.Application.Entregas.Aprovacoes
             var podeAtalho = acesso.Pode(OperacaoAplicacao.UsarAtalho) && !Decidida(qa) && !Decidida(hml);
 
             return new PermissoesDoFluxoDto(
-                PodeAprovar: papelDeAprovar && algumaAguardando && !naoDecide,
+                PodeAprovar: papelDeAprovar && algumaAguardando && !naoAprova,
                 PodeReprovar: papelDeAprovar && algumaAguardando,
                 PodeConfirmarProducao: podeConfirmar,
                 PodeUsarAtalho: podeAtalho,
-                SeraAutoaprovacao: acesso.EhMor && leitorAbriu,
+                SeraAutoaprovacao: acesso.EhMor && (leitorAbriu || leitorPediu),
                 PodeSubstituir: podeSubstituir,
                 PodeReexecutar: podeReexecutar);
         }

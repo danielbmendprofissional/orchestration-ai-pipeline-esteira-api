@@ -165,7 +165,7 @@ namespace Esteira.Integration.Tests.Entregas
             r.StatusCode.Should().Be(HttpStatusCode.OK);
             var item = (await ExcecoesHttp.JsonAsync(r)).AsArray().Single()!.AsObject();
             item.Select(p => p.Key).Should().BeEquivalentTo(
-                "id", "nome", "aplicacao", "situacao", "estado", "vezDe", "atualizadaEm", "fatias", "fluxos");
+                "id", "nome", "aplicacao", "situacao", "estado", "vezDe", "atualizadaEm", "fatias", "fluxos", "tipo");
             item["id"]!.GetValue<Guid>().Should().Be(entrega.PublicId);
             item["nome"]!.GetValue<string>().Should().Be("Entrega E1c");
             item["aplicacao"]!["id"]!.GetValue<Guid>().Should().Be(a.Aplicacao.PublicId);

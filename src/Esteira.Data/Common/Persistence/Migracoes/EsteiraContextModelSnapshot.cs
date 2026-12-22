@@ -820,12 +820,24 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)");
 
+                    b.Property<long?>("PedidoDeHotfixId")
+                        .HasColumnType("bigint");
+
                     b.Property<Guid>("PublicId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("Situacao")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<DateTime?>("SuperadaEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Tipo")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text")
+                        .HasDefaultValue("normal");
 
                     b.Property<uint>("xmin")
                         .IsConcurrencyToken()
@@ -837,12 +849,19 @@ namespace Esteira.Data.Common.Persistence.Migracoes
 
                     b.HasIndex("AbertaPorPessoaId");
 
+                    b.HasIndex("PedidoDeHotfixId")
+                        .IsUnique()
+                        .HasFilter("\"PedidoDeHotfixId\" IS NOT NULL AND \"Situacao\" <> 'cancelada' AND \"SuperadaEm\" IS NULL");
+
                     b.HasIndex("PublicId")
                         .IsUnique();
 
                     b.HasIndex("AplicacaoId", "Situacao");
 
-                    b.ToTable("Entrega", "esteira");
+                    b.ToTable("Entrega", "esteira", t =>
+                        {
+                            t.HasCheckConstraint("CK_Entrega_HotfixComPedido", "(\"Tipo\" = 'hotfix') = (\"PedidoDeHotfixId\" IS NOT NULL)");
+                        });
                 });
 
             modelBuilder.Entity("Esteira.Domain.Entregas.EtapaFluxoEntity", b =>
@@ -1469,6 +1488,56 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                         });
                 });
 
+            modelBuilder.Entity("Esteira.Domain.Entregas.PedidoDeHotfixEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<long>("AplicacaoId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Executor")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<long>("IssueNumero")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Motivo")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTime>("PedidoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("PedidoPorPessoaId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("ProjetoId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("PublicId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PedidoPorPessoaId");
+
+                    b.HasIndex("ProjetoId");
+
+                    b.HasIndex("PublicId")
+                        .IsUnique();
+
+                    b.HasIndex("AplicacaoId", "IssueNumero")
+                        .IsUnique();
+
+                    b.ToTable("PedidoDeHotfix", "esteira");
+                });
+
             modelBuilder.Entity("Esteira.Domain.Entregas.RollbackDoProjetoEntity", b =>
                 {
                     b.Property<long>("Id")
@@ -1786,6 +1855,9 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                     b.Property<long>("PedidaPorPessoaId")
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("PedidoDeHotfixId")
+                        .HasColumnType("bigint");
+
                     b.Property<long?>("PipelineId")
                         .HasColumnType("bigint");
 
@@ -1817,6 +1889,8 @@ namespace Esteira.Data.Common.Persistence.Migracoes
 
                     b.HasIndex("PedidaPorPessoaId");
 
+                    b.HasIndex("PedidoDeHotfixId");
+
                     b.HasIndex("ProjetoId");
 
                     b.HasIndex("PublicId")
@@ -1826,7 +1900,10 @@ namespace Esteira.Data.Common.Persistence.Migracoes
 
                     b.HasIndex("AplicacaoId", "FatiaCodigo");
 
-                    b.ToTable("AcaoBot", "esteira");
+                    b.ToTable("AcaoBot", "esteira", t =>
+                        {
+                            t.HasCheckConstraint("CK_AcaoBot_FatiaOuPedido", "\"PedidoDeHotfixId\" IS NULL OR \"FatiaCodigo\" IS NULL");
+                        });
                 });
 
             modelBuilder.Entity("MassTransit.EntityFrameworkCoreIntegration.InboxState", b =>
@@ -2138,6 +2215,11 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                         .HasForeignKey("AplicacaoId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Esteira.Domain.Entregas.PedidoDeHotfixEntity", null)
+                        .WithMany()
+                        .HasForeignKey("PedidoDeHotfixId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Esteira.Domain.Entregas.EtapaFluxoEntity", b =>
@@ -2254,6 +2336,27 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Esteira.Domain.Entregas.PedidoDeHotfixEntity", b =>
+                {
+                    b.HasOne("Esteira.Domain.Aplicacoes.AplicacaoEntity", null)
+                        .WithMany()
+                        .HasForeignKey("AplicacaoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Esteira.Domain.Aplicacoes.PessoaEntity", null)
+                        .WithMany()
+                        .HasForeignKey("PedidoPorPessoaId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Esteira.Domain.Aplicacoes.ProjetoEntity", null)
+                        .WithMany()
+                        .HasForeignKey("ProjetoId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Esteira.Domain.Entregas.RollbackDoProjetoEntity", b =>
                 {
                     b.HasOne("Esteira.Domain.Entregas.EntregaEntity", null)
@@ -2315,6 +2418,11 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                         .HasForeignKey("PedidaPorPessoaId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Esteira.Domain.Entregas.PedidoDeHotfixEntity", null)
+                        .WithMany()
+                        .HasForeignKey("PedidoDeHotfixId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Esteira.Domain.Aplicacoes.ProjetoEntity", null)
                         .WithMany()

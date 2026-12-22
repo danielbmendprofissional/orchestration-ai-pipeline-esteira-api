@@ -139,8 +139,8 @@ namespace Esteira.Application.Entregas.Pipeline
             if (cadastro is null || !cadastro.Habilitado)
                 return Desabilitado;
 
-            // E6.5 (critério 14): Projeto em rollback não promove Fluxo para a produção (`promocao` e `fluxo`, o Atalho não pula). A exceção do hotfix é da E3c.
-            if (ambiente == AmbienteDeploy.Producao && opcoesDaOrquestracao?.E6Ligada == true && rollbacks is not null
+            // E6.5 (critério 14): Projeto em rollback não promove Fluxo para a produção (`promocao` e `fluxo`, o Atalho não pula). E3c (critério 19): a Entrega de hotfix é a exceção.
+            if (ambiente == AmbienteDeploy.Producao && entrega.Tipo != TipoEntrega.Hotfix && opcoesDaOrquestracao?.E6Ligada == true && rollbacks is not null
                 && await rollbacks.ObterAbertoDoProjetoAsync(fluxo.ProjetoId, cancellationToken) is not null)
                 return ProjetoEmRollback;
 
@@ -398,7 +398,8 @@ namespace Esteira.Application.Entregas.Pipeline
                 return SemEntrega;
             if (!fluxo.Vivo)
                 return fluxo.Cancelado ? FluxoCancelado : FluxoSuperado;
-            if (entrega.Situacao != SituacaoEntrega.Aberta)
+            // E3c: o hotfix encerra junto com a produção, antes de o rótulo rodar.
+            if (entrega.Situacao != SituacaoEntrega.Aberta && !(entrega.Tipo == TipoEntrega.Hotfix && entrega.Situacao == SituacaoEntrega.Encerrada))
                 return SemEntrega;
             if (fluxo.Sha != entrada.Sha)
                 return ShaDiferente;

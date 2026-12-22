@@ -33,6 +33,8 @@ namespace Esteira.Domain.Entregas
         {
             Guard.AgainstInvalidEnum<TipoMudanca>(tipo, nameof(tipo));
 
+            if (tipo == TipoMudanca.Patch)
+                return ProximaPatch(maior);
             if (maior is null)
                 return new(1, 0, 0);
 

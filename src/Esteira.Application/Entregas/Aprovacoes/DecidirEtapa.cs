@@ -40,26 +40,26 @@ namespace Esteira.Application.Entregas.Aprovacoes
     public sealed class DecidirEtapaHandler(
         IEntregaRepositorio entregas, IAutorizacaoAplicacao autorizacao, IAcessoAplicacaoQuery acesso, IPessoaRepositorio pessoas,
         IUnitOfWork uow, IAuditoria auditoria, IUsuarioAtual usuario, TimeProvider relogio, IPublicadorDeEventos eventos,
-        ILogger<DecidirEtapaHandler>? log = null, IOrquestradorDoFluxo? orquestrador = null) :
+        ILogger<DecidirEtapaHandler>? log = null, IOrquestradorDoFluxo? orquestrador = null, IPedidoDeHotfixRepositorio? pedidos = null) :
         IRequestHandler<AprovarEtapaCommand, Result<EtapaDecididaDto>>,
         IRequestHandler<ReprovarEtapaCommand, Result<EtapaDecididaDto>>,
         IRequestHandler<ConfirmarProducaoCommand, Result<EtapaDecididaDto>>
     {
         public Task<Result<EtapaDecididaDto>> Handle(AprovarEtapaCommand request, CancellationToken cancellationToken)
             => ExecutarAsync(request.EntregaId, request.FluxoId, request.Etapa, OperacaoAplicacao.AprovarEtapa, "aprovou a Etapa",
-                (etapa, pessoa, entrega, mor, em) => etapa.Aprovar(pessoa, entrega.AbertaPorPessoaId, mor, request.Motivo, em), aprova: true, cancellationToken);
+                (etapa, pessoa, entrega, mor, em, quemPediu) => etapa.Aprovar(pessoa, entrega.AbertaPorPessoaId, mor, request.Motivo, em, quemPediu), aprova: true, cancellationToken);
 
         public Task<Result<EtapaDecididaDto>> Handle(ReprovarEtapaCommand request, CancellationToken cancellationToken)
             => ExecutarAsync(request.EntregaId, request.FluxoId, request.Etapa, OperacaoAplicacao.AprovarEtapa, "reprovou a Etapa",
-                (etapa, pessoa, _, _, em) => etapa.Reprovar(pessoa, request.Motivo ?? string.Empty, em), aprova: false, cancellationToken);
+                (etapa, pessoa, _, _, em, _) => etapa.Reprovar(pessoa, request.Motivo ?? string.Empty, em), aprova: false, cancellationToken);
 
         public Task<Result<EtapaDecididaDto>> Handle(ConfirmarProducaoCommand request, CancellationToken cancellationToken)
             => ExecutarAsync(request.EntregaId, request.FluxoId, "prd", OperacaoAplicacao.ConfirmarProducao, "confirmou a produção",
-                (etapa, pessoa, entrega, mor, em) => etapa.Confirmar(pessoa, entrega.AbertaPorPessoaId, mor, request.Motivo, em), aprova: false, cancellationToken);
+                (etapa, pessoa, entrega, mor, em, _) => etapa.Confirmar(pessoa, entrega.AbertaPorPessoaId, mor, request.Motivo, em), aprova: false, cancellationToken);
 
         private async Task<Result<EtapaDecididaDto>> ExecutarAsync(
             Guid entregaId, Guid fluxoId, string textoEtapa, OperacaoAplicacao operacao, string verbo,
-            Func<EtapaFluxoEntity, PessoaEntity, EntregaEntity, bool, DateTime, Result> transicao, bool aprova, CancellationToken ct)
+            Func<EtapaFluxoEntity, PessoaEntity, EntregaEntity, bool, DateTime, long?, Result> transicao, bool aprova, CancellationToken ct)
         {
             EtapaDoFluxo? alvo = textoEtapa switch { "qa" => EtapaDoFluxo.Qa, "hml" => EtapaDoFluxo.Hml, "prd" => EtapaDoFluxo.Prd, _ => null };
             if (alvo is null)
@@ -89,7 +89,9 @@ namespace Esteira.Application.Entregas.Aprovacoes
             var antes = Estado(etapa);
             var em = relogio.GetUtcNow().UtcDateTime;
 
-            var feito = transicao(etapa, pessoa, entrega, usuario.EhMor, em);
+            // E3c: no hotfix, quem pediu também não aprova o QA nem o HML.
+            long? quemPediu = aprova && pedidos is not null && entrega.PedidoDeHotfixId is { } pedidoId ? await pedidos.ObterQuemPediuAsync(pedidoId, ct) : null;
+            var feito = transicao(etapa, pessoa, entrega, usuario.EhMor, em, quemPediu);
             if (!feito.IsSuccess)
                 return Result<EtapaDecididaDto>.Falha(feito.Errors.Select(Como422).ToArray());
 

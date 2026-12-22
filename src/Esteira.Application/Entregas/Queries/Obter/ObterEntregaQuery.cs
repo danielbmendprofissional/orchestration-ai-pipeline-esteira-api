@@ -37,7 +37,11 @@ namespace Esteira.Application.Entregas.Queries.Obter
         // E6 review: todos os Fluxos (com Etapas e Fatias) dos Projetos da Entrega e as dependências da Aplicação (ProjetoId depende de DependeDeProjetoId);
         // base de `alvoDoRollback`, `podeReverter` e `podeDesvincular`. Ausentes: só os Fluxos da própria Entrega e nenhuma dependência.
         IReadOnlyList<Esteira.Domain.Entregas.FluxoEntity>? FluxosDosProjetos = null,
-        IReadOnlyList<(long ProjetoId, long DependeDeProjetoId)>? Dependencias = null);
+        IReadOnlyList<(long ProjetoId, long DependeDeProjetoId)>? Dependencias = null,
+        // E3c.6: Id da Pessoa que pediu o hotfix (só na Entrega de hotfix); quem pediu não aprova o QA nem o HML.
+        long? PedidoDeHotfixPorPessoaId = null,
+        // E3c: issue e motivo do pedido (só na Entrega de hotfix), para a tela mostrar a correção mesmo com a Entrega concluída.
+        long? PedidoDeHotfixIssue = null, string? PedidoDeHotfixMotivo = null);
 
     // E7.6: o que a Liberação tem sobre a Entrega. Fatias = as LiberacaoDaFatia da Entrega; Flags = as linhas de flag de produção dos Projetos dos
     // Fluxos; Divergentes = (Projeto, Fatia) com DivergenciaDeFlag aberta.
@@ -119,7 +123,11 @@ namespace Esteira.Application.Entregas.Queries.Obter
 
     public sealed record EntregaDto(
         Guid Id, IdNomeDto Aplicacao, NomeDto AbertaPor, DateTime AbertaEm, string Estado, string? VezDe, IReadOnlyList<FluxoDaEntregaDto> Fluxos,
-        string? Nome = null);
+        string? Nome = null, string Tipo = "normal",
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] HotfixDaEntregaDto? Hotfix = null);
+
+    // E3c: o pedido que originou a Entrega de hotfix (omitido nas demais).
+    public sealed record HotfixDaEntregaDto(long Issue, string Motivo);
 
     public sealed record ObterEntregaQuery(Guid Id) : IRequest<Result<EntregaDto>>;
 
@@ -155,8 +163,13 @@ namespace Esteira.Application.Entregas.Queries.Obter
             var regra = EstadoNaLeitura.De(orquestracao);
             var estado = regra.DaEntrega(entrega, rollbacks, dadosE7?.Fatias ?? []);
             var abriu = false;
+            var pediu = false;
             if ((e3 || e7) && pessoas is not null && usuario is not null)
-                abriu = (await pessoas.ObterPorSubAsync(usuario.Id, cancellationToken))?.Id == entrega.AbertaPorPessoaId;
+            {
+                var leitor = await pessoas.ObterPorSubAsync(usuario.Id, cancellationToken);
+                abriu = leitor?.Id == entrega.AbertaPorPessoaId;
+                pediu = leitor is not null && leitor.Id == leitura.PedidoDeHotfixPorPessoaId;
+            }
 
             // E4 desligada: leitura como a da E3 (sem fila, ocupação, Deploys nem botões novos).
             var e4 = orquestracao?.E4Ligada ?? false;
@@ -194,7 +207,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
                         e4 && PermissoesDoFluxo.PodeReexecutar(f, e, acesso))).ToList(),
                     PermissoesDoCancelamentoERollback(
                         PermissoesDaLiberacao(
-                            PermissoesDaVersao(PermissoesDoFluxo.Calcular(f, acesso, abriu, e3, e4, naFilaDoHml: naFila?.Ambiente == AmbienteDeploy.Hml), e4b, entrega, f, acesso, o, agora, prazo),
+                            PermissoesDaVersao(PermissoesDoFluxo.Calcular(f, acesso, abriu, e3, e4, naFilaDoHml: naFila?.Ambiente == AmbienteDeploy.Hml, leitorPediu: pediu), e4b, entrega, f, acesso, o, agora, prazo),
                             dadosE7, estado, f, acesso, abriu),
                         e6, entrega, f, acesso, contextoE6),
                     EnumKebab.Texto(estadoDoFluxo.Estado),
@@ -216,7 +229,9 @@ namespace Esteira.Application.Entregas.Queries.Obter
                 EnumKebab.Texto(estado.Estado),
                 estado.VezDe is null ? null : EnumKebab.Texto(estado.VezDe.Value),
                 fluxos,
-                entrega.Nome));
+                entrega.Nome,
+                EnumKebab.Texto(entrega.Tipo),
+                leitura.PedidoDeHotfixIssue is { } issue && leitura.PedidoDeHotfixMotivo is { } motivo ? new HotfixDaEntregaDto(issue, motivo) : null));
         }
 
         // E6.5: as três permissões novas e os motivos saem das mesmas regras das rotas; sem Features:E6 ficam nulas (omitidas).

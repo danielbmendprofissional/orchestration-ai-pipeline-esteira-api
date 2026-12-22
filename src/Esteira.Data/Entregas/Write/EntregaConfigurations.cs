@@ -22,6 +22,13 @@ namespace Esteira.Data.Entregas.Write
             // E4: xmin como token de concorrência da Entrega (ADR-0009): quem supera Fluxos dela a toca (IEntregaRepositorio.Tocar) e a
             // segunda transação conflita. Coluna de sistema: sem DDL.
             b.Property<uint>("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
+            // E3c: hotfix. O índice é a invariante "no máximo uma Entrega não cancelada e não superada por pedido" (ADR-0009).
+            b.Property(x => x.Tipo).HasConversion(new EnumKebabConverter<TipoEntrega>()).HasDefaultValue(TipoEntrega.Normal);
+            b.Property(x => x.SuperadaEm);
+            b.HasIndex(x => x.PedidoDeHotfixId).IsUnique()
+                .HasFilter("\"PedidoDeHotfixId\" IS NOT NULL AND \"Situacao\" <> 'cancelada' AND \"SuperadaEm\" IS NULL");
+            b.ToTable(t => t.HasCheckConstraint("CK_Entrega_HotfixComPedido", "(\"Tipo\" = 'hotfix') = (\"PedidoDeHotfixId\" IS NOT NULL)"));
+            b.HasOne<PedidoDeHotfixEntity>().WithMany().HasForeignKey(x => x.PedidoDeHotfixId).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => new { x.AplicacaoId, x.Situacao });
             b.HasOne<AplicacaoEntity>().WithMany().HasForeignKey(x => x.AplicacaoId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<PessoaEntity>().WithMany().HasForeignKey(x => x.AbertaPorPessoaId).OnDelete(DeleteBehavior.Restrict);
@@ -331,6 +338,24 @@ namespace Esteira.Data.Entregas.Write
             b.ToTable(t => t.HasCheckConstraint("CK_CancelamentoDeFatia_Destino", "\"Destino\" IN ('reverter', 'absorver')"));
             b.HasOne<AplicacaoEntity>().WithMany().HasForeignKey(x => x.AplicacaoId).OnDelete(DeleteBehavior.Restrict);
             b.HasOne<FluxoEntity>().WithMany().HasForeignKey(x => x.FluxoId).OnDelete(DeleteBehavior.Cascade);
+        }
+    }
+}
+
+namespace Esteira.Data.Entregas.Write
+{
+    // E3c (spec 16-hotfix.md, "Dados"): o pedido de hotfix feito pela Esteira, único por Aplicação e issue.
+    internal sealed class PedidoDeHotfixConfiguration : IEntityTypeConfiguration<PedidoDeHotfixEntity>
+    {
+        public void Configure(EntityTypeBuilder<PedidoDeHotfixEntity> b)
+        {
+            b.ConfigurarBase("PedidoDeHotfix");
+            b.Property(x => x.Motivo).IsRequired().HasMaxLength(PedidoDeHotfixEntity.MotivoMaximo);
+            b.Property(x => x.Executor).HasConversion(new EnumKebabConverter<ExecutorDoHotfix>());
+            b.HasIndex(x => new { x.AplicacaoId, x.IssueNumero }).IsUnique();
+            b.HasOne<AplicacaoEntity>().WithMany().HasForeignKey(x => x.AplicacaoId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<ProjetoEntity>().WithMany().HasForeignKey(x => x.ProjetoId).OnDelete(DeleteBehavior.Restrict);
+            b.HasOne<PessoaEntity>().WithMany().HasForeignKey(x => x.PedidoPorPessoaId).OnDelete(DeleteBehavior.Restrict);
         }
     }
 }

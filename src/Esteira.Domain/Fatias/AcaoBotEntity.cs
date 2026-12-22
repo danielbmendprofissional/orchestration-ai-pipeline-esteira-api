@@ -43,6 +43,8 @@ namespace Esteira.Domain.Fatias
         public AmbienteDeploy? Ambiente { get; private set; }
         // E6: o SHA alvo do Rollback na Ação `reverter` (o Motivo vai em Comentario). Nulo nas demais.
         public string? ShaAlvo { get; private set; }
+        // E3c: nas ações da MR de um hotfix, o pedido entra no lugar do código da Fatia (FatiaCodigo nulo, FluxoId nulo).
+        public long? PedidoDeHotfixId { get; private set; }
 
         private static bool EhDeFluxo(TipoAcaoBot tipo)
             => tipo is TipoAcaoBot.DispararFluxo or TipoAcaoBot.Promover or TipoAcaoBot.Reexecutar or TipoAcaoBot.CancelarPipeline or TipoAcaoBot.Rotular
@@ -98,12 +100,8 @@ namespace Esteira.Domain.Fatias
             if (EhDeFluxo(tipo))
                 throw new ArgumentException("Ação do Fluxo se cria por CriarDeFluxo.", nameof(tipo));
 
-            var invalido = tipo is TipoAcaoBot.Reprovar or TipoAcaoBot.ComentarAtalho
-                ? string.IsNullOrWhiteSpace(comentario) || comentario.Length > ComentarioMaximo
-                : comentario is not null;
-            if (invalido)
-                return new Erro("fatia.comentario-invalido",
-                    "O comentário é obrigatório (1 a 2000 caracteres) ao reprovar e não existe nas outras ações.", TipoErro.Validation);
+            if (ComentarioInvalido(tipo, comentario))
+                return ErroDeComentario;
 
             return Result<AcaoBotEntity>.Sucesso(new AcaoBotEntity
             {
@@ -122,6 +120,47 @@ namespace Esteira.Domain.Fatias
                 ReexecucaoDeAcaoId = reexecucaoDeAcaoId
             });
         }
+
+        // <aplicação>:hotfix-<pedido>:<tipo>:<projeto>:<mr>:<tentativa>.
+        public static string MontarChaveDeHotfix(long aplicacaoId, long pedidoDeHotfixId, TipoAcaoBot tipo, long projetoId, long mrIid, int tentativa)
+            => $"{aplicacaoId}:hotfix-{pedidoDeHotfixId}:{NomeDoTipo(tipo)}:{projetoId}:{mrIid}:{tentativa}";
+
+        // E3c: aprovar, reprovar e reabrir a MR `hotfix/*`. Outro tipo é erro de programação.
+        public static Result<AcaoBotEntity> CriarDeHotfix(
+            long aplicacaoId, long pedidoDeHotfixId, long projetoId, long mrIid, TipoAcaoBot tipo, int tentativa,
+            long pedidaPorPessoaId, string? comentario, DateTime pedidaEm, long? reexecucaoDeAcaoId = null)
+        {
+            if (tipo is not (TipoAcaoBot.Aprovar or TipoAcaoBot.Reprovar or TipoAcaoBot.Reabrir))
+                throw new ArgumentException("O tipo não é de uma Ação da MR de hotfix.", nameof(tipo));
+            if (pedidoDeHotfixId <= 0)
+                throw new ArgumentOutOfRangeException(nameof(pedidoDeHotfixId), "O pedido precisa estar gravado.");
+            if (ComentarioInvalido(tipo, comentario))
+                return ErroDeComentario;
+
+            return Result<AcaoBotEntity>.Sucesso(new AcaoBotEntity
+            {
+                AplicacaoId = aplicacaoId,
+                PedidoDeHotfixId = pedidoDeHotfixId,
+                ProjetoId = projetoId,
+                MrIid = mrIid,
+                Tipo = tipo,
+                Estado = EstadoAcaoBot.Pedida,
+                ChaveIdempotencia = MontarChaveDeHotfix(aplicacaoId, pedidoDeHotfixId, tipo, projetoId, mrIid, tentativa),
+                PedidaPorPessoaId = pedidaPorPessoaId,
+                Comentario = comentario,
+                PedidaEm = pedidaEm,
+                AtualizadaEm = pedidaEm,
+                ReexecucaoDeAcaoId = reexecucaoDeAcaoId
+            });
+        }
+
+        private static bool ComentarioInvalido(TipoAcaoBot tipo, string? comentario)
+            => tipo is TipoAcaoBot.Reprovar or TipoAcaoBot.ComentarAtalho
+                ? string.IsNullOrWhiteSpace(comentario) || comentario.Length > ComentarioMaximo
+                : comentario is not null;
+
+        private static Erro ErroDeComentario => new("fatia.comentario-invalido",
+            "O comentário é obrigatório (1 a 2000 caracteres) ao reprovar e não existe nas outras ações.", TipoErro.Validation);
 
         // Grava a pipeline que o GitLab criou para o `abrir-review`. Id inválido é erro de programação.
         public void RegistrarPipeline(long pipelineId)

@@ -20,6 +20,14 @@ namespace Esteira.IoC
                     cliente.BaseAddress = url;
             });
 
+            // E3c.5: pergunta de histórico (o SHA verde da main contém o merge do hotfix?), mesmo adaptador e mesmo token do bot.
+            services.AddHttpClient<IHistoricoDoGitLab, GitLabHttp>(cliente =>
+            {
+                cliente.Timeout = TimeSpan.FromSeconds(10);
+                if (Uri.TryCreate(configuration[$"{GitLabOptions.Secao}:Url"]?.TrimEnd('/') + "/", UriKind.Absolute, out var url))
+                    cliente.BaseAddress = url;
+            });
+
             // T1.4: hooks do projeto (registro do webhook), mesmo token do bot do grupo.
             services.AddHttpClient<IGitLabHooks, GitLabHooksHttp>(cliente =>
             {

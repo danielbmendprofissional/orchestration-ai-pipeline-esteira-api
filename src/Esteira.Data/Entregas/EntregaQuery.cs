@@ -55,7 +55,12 @@ namespace Esteira.Data.Entregas
                     .Select(d => (d.ProjetoId, d.DependeDeProjetoId)).ToList();
             }
 
-            return new EntregaParaLeitura(entrega, aplicacao.PublicId, aplicacao.Nome, pessoa ?? string.Empty, projetos, orquestracao, liberacao, rollbacks, fluxosDosProjetos, dependencias);
+            // E3c.6: quem pediu o hotfix (só na Entrega de hotfix).
+            var quemPediu = entrega.PedidoDeHotfixId is { } pedidoId
+                ? await contexto.Set<PedidoDeHotfixEntity>().Where(p => p.Id == pedidoId).Select(p => new { p.PedidoPorPessoaId, p.IssueNumero, p.Motivo }).FirstOrDefaultAsync(cancellationToken)
+                : null;
+
+            return new EntregaParaLeitura(entrega, aplicacao.PublicId, aplicacao.Nome, pessoa ?? string.Empty, projetos, orquestracao, liberacao, rollbacks, fluxosDosProjetos, dependencias, quemPediu?.PedidoPorPessoaId, quemPediu?.IssueNumero, quemPediu?.Motivo);
         }
 
         // Para cada Fluxo da Entrega: o publicado vivo e não revertido mais recente depois dele (recusa "só o mais recente"), o alvo (o publicado

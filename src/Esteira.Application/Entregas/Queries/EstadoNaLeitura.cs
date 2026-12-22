@@ -20,7 +20,7 @@ namespace Esteira.Application.Entregas.Queries
             // Só as Fatias escolhidas na decisão contam (Liberar depois não entra no estado da Entrega).
             return E7
                 ? entrega.EstadoComLiberacao([.. liberacoes.Where(l => l.DecididaEm is not null && !l.LiberadaDepois).Select(l => l.Estado)], emRollback)
-                : EstadoDaEntrega.Calcular(entrega.Fluxos, emRollback);
+                : entrega.EstadoSemLiberacao(emRollback);
         }
 
         // `naFila`: há entrada na fila para o Fluxo (só conta com a E4 e o Fluxo vivo).

@@ -15,6 +15,9 @@ namespace Esteira.Application.Interfaces.Fatias
         // Todas as Ações da Fatia na Aplicação (qualquer tipo e estado), com tracking: base da tentativa e das regras de recusa.
         Task<IReadOnlyList<AcaoBotEntity>> ListarDaFatiaAsync(long aplicacaoId, string fatiaCodigo, CancellationToken cancellationToken = default);
 
+        // E3c: as Ações da MR de um pedido de hotfix (qualquer tipo e estado), com tracking.
+        Task<IReadOnlyList<AcaoBotEntity>> ListarDoHotfixAsync(long pedidoDeHotfixId, CancellationToken cancellationToken = default);
+
         // Ações de um tipo em `executando` (base da consulta periódica da pipeline do `abrir-review`).
         Task<IReadOnlyList<AcaoBotEntity>> ListarEmExecucaoPorTipoAsync(TipoAcaoBot tipo, CancellationToken cancellationToken = default);
 

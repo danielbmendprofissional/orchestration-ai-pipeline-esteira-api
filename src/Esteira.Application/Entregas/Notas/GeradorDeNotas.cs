@@ -20,6 +20,10 @@ namespace Esteira.Application.Entregas.Notas
 
         public async Task<Result> GerarAsync(long aplicacaoId, FluxoEntity fluxo, CancellationToken cancellationToken = default)
         {
+            // E3c: o hotfix não tem Fatias nem Notas.
+            if (fluxo.TipoMudanca == TipoMudanca.Patch)
+                return Result.Sucesso();
+
             try
             {
                 var existentes = await notas.ListarDoFluxoAsync(fluxo.Id, cancellationToken);

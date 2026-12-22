@@ -75,6 +75,10 @@ namespace Esteira.Application.Entregas.Orquestracao
                     return encerrada;
             }
 
+            // E3c: o hotfix (Fluxo PATCH) não tem Liberação: a produção concluída encerra a Entrega, na mesma gravação de quem concluiu.
+            if ((await entregas.ObterFluxoParaDisparoAsync(fluxoId, cancellationToken)) is { Fluxo.TipoMudanca: TipoMudanca.Patch } hotfix)
+                (await entregas.ObterPorPublicIdAsync(hotfix.EntregaPublicId, cancellationToken))?.EncerrarSeConcluida([]);
+
             // E7: a prd concluiu; cria a Liberação da Fatia quando este era o último Fluxo dela. Mesma transação de quem concluiu.
             if (opcoes.E7Ligada && controleDeFlags is not null)
             {

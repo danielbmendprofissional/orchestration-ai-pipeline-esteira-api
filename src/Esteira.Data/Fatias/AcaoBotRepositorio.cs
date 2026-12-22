@@ -20,6 +20,10 @@ namespace Esteira.Data.Fatias
             => await contexto.Set<AcaoBotEntity>().Where(a => a.AplicacaoId == aplicacaoId && a.FatiaCodigo == fatiaCodigo)
                 .OrderBy(a => a.Id).ToListAsync(cancellationToken);
 
+        public async Task<IReadOnlyList<AcaoBotEntity>> ListarDoHotfixAsync(long pedidoDeHotfixId, CancellationToken cancellationToken = default)
+            => await contexto.Set<AcaoBotEntity>().Where(a => a.PedidoDeHotfixId == pedidoDeHotfixId)
+                .OrderBy(a => a.Id).ToListAsync(cancellationToken);
+
         public async Task<IReadOnlyList<AcaoBotEntity>> ListarEmExecucaoPorTipoAsync(TipoAcaoBot tipo, CancellationToken cancellationToken = default)
             => await contexto.Set<AcaoBotEntity>()
                 .Where(a => a.Tipo == tipo && a.Estado == EstadoAcaoBot.Executando)

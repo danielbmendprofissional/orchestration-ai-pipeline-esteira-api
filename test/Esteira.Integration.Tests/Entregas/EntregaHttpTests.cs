@@ -141,7 +141,7 @@ namespace Esteira.Integration.Tests.Entregas
                 respostas[status]!["content"]!["application/json"]!["schema"]!["$ref"]!.GetValue<string>().Should().Be("#/components/schemas/RespostaDeErro");
             var schemas = doc["components"]!["schemas"]!.AsObject();
             schemas["EntregaDto"]!["properties"]!.AsObject().Select(p => p.Key)
-                .Should().BeEquivalentTo(["id", "aplicacao", "abertaPor", "abertaEm", "estado", "vezDe", "fluxos", "nome"]);
+                .Should().BeEquivalentTo(["id", "aplicacao", "abertaPor", "abertaEm", "estado", "vezDe", "fluxos", "nome", "tipo"]);
             schemas["EtapaDto"]!["properties"]!.AsObject().Select(p => p.Key)
                 .Should().BeEquivalentTo(["etapa", "estado", "codigoFalha", "pulada", "pipelineUrl", "atualizadaEm",
                     "decididaPor", "decididaEm", "motivoDaDecisao", "autoaprovacao", "confirmadaEm",
