@@ -31,5 +31,12 @@ namespace Esteira.Api.Controllers
 
             return await mediator.Send(new ListarAguardandoQuery(paginacao.Value, aplicacao), cancellationToken);
         }
+
+        // Só `{ total, decisoes }` para o contador do menu: sem paginar, a mesma caixa e a mesma flag.
+        [HttpGet("contagem")]
+        [ProducesResponseType<ContagemDaCaixaDto>(StatusCodes.Status200OK)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        public async Task<Result<ContagemDaCaixaDto>> Contar(CancellationToken cancellationToken)
+            => await mediator.Send(new ContarAguardandoQuery(), cancellationToken);
     }
 }

@@ -108,6 +108,9 @@ namespace Esteira.IoC
             services.AddScoped<Esteira.Application.Aguardando.IFonteDeItens, Esteira.Data.Aguardando.FonteDeLiberacaoAguardando>();
             services.AddScoped<Esteira.Application.Aguardando.IFonteDeItens, Esteira.Data.Aguardando.FonteDeExcecaoPendente>();
             services.AddScoped<Esteira.Application.Aguardando.IFonteDeItens, Esteira.Application.Aguardando.FonteDeFatiaEmRevisao>();
+            services.AddScoped<Esteira.Application.Aguardando.IFonteDeItens, Esteira.Application.Aguardando.FonteDeHotfixPronto>();
+            services.AddScoped<Esteira.Application.Aguardando.IFonteDeItens, Esteira.Data.Aguardando.FonteParaCorrigir>();
+            services.AddScoped<Esteira.Application.Aguardando.IFonteDeItens, Esteira.Data.Aguardando.FonteParaAcompanhar>();
             services.AddScoped<Esteira.Application.Analises.Queries.IAnaliseLeituraQuery, Esteira.Data.Analises.AnaliseLeituraQuery>();
             services.AddScoped<Esteira.Application.Entregas.Queries.Obter.IUrlDoGitLab, UrlDoGitLab>();
             services.AddScoped<IPapelRepositorio, PapelRepositorio>();
