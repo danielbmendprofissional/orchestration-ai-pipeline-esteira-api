@@ -19,5 +19,11 @@ namespace Esteira.Data.Entregas
                 .Where(e => e.PedidoDeHotfixId == pedidoId && e.Situacao != SituacaoEntrega.Cancelada && e.SuperadaEm == null)
                 .Select(e => (Guid?)e.PublicId)
                 .FirstOrDefaultAsync(cancellationToken);
+
+        public Task<long?> ObterQuemPediuAsync(long pedidoId, CancellationToken cancellationToken = default)
+            => contexto.Set<PedidoDeHotfixEntity>().AsNoTracking()
+                .Where(p => p.Id == pedidoId)
+                .Select(p => (long?)p.PedidoPorPessoaId)
+                .FirstOrDefaultAsync(cancellationToken);
     }
 }

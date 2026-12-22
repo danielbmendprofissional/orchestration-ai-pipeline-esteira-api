@@ -37,7 +37,9 @@ namespace Esteira.Application.Entregas.Queries.Obter
         // E6 review: todos os Fluxos (com Etapas e Fatias) dos Projetos da Entrega e as dependências da Aplicação (ProjetoId depende de DependeDeProjetoId);
         // base de `alvoDoRollback`, `podeReverter` e `podeDesvincular`. Ausentes: só os Fluxos da própria Entrega e nenhuma dependência.
         IReadOnlyList<Esteira.Domain.Entregas.FluxoEntity>? FluxosDosProjetos = null,
-        IReadOnlyList<(long ProjetoId, long DependeDeProjetoId)>? Dependencias = null);
+        IReadOnlyList<(long ProjetoId, long DependeDeProjetoId)>? Dependencias = null,
+        // E3c.6: Id da Pessoa que pediu o hotfix (só na Entrega de hotfix); quem pediu não aprova o QA nem o HML.
+        long? PedidoDeHotfixPorPessoaId = null);
 
     // E7.6: o que a Liberação tem sobre a Entrega. Fatias = as LiberacaoDaFatia da Entrega; Flags = as linhas de flag de produção dos Projetos dos
     // Fluxos; Divergentes = (Projeto, Fatia) com DivergenciaDeFlag aberta.
@@ -155,8 +157,13 @@ namespace Esteira.Application.Entregas.Queries.Obter
             var regra = EstadoNaLeitura.De(orquestracao);
             var estado = regra.DaEntrega(entrega, rollbacks, dadosE7?.Fatias ?? []);
             var abriu = false;
+            var pediu = false;
             if ((e3 || e7) && pessoas is not null && usuario is not null)
-                abriu = (await pessoas.ObterPorSubAsync(usuario.Id, cancellationToken))?.Id == entrega.AbertaPorPessoaId;
+            {
+                var leitor = await pessoas.ObterPorSubAsync(usuario.Id, cancellationToken);
+                abriu = leitor?.Id == entrega.AbertaPorPessoaId;
+                pediu = leitor is not null && leitor.Id == leitura.PedidoDeHotfixPorPessoaId;
+            }
 
             // E4 desligada: leitura como a da E3 (sem fila, ocupação, Deploys nem botões novos).
             var e4 = orquestracao?.E4Ligada ?? false;
@@ -194,7 +201,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
                         e4 && PermissoesDoFluxo.PodeReexecutar(f, e, acesso))).ToList(),
                     PermissoesDoCancelamentoERollback(
                         PermissoesDaLiberacao(
-                            PermissoesDaVersao(PermissoesDoFluxo.Calcular(f, acesso, abriu, e3, e4, naFilaDoHml: naFila?.Ambiente == AmbienteDeploy.Hml), e4b, entrega, f, acesso, o, agora, prazo),
+                            PermissoesDaVersao(PermissoesDoFluxo.Calcular(f, acesso, abriu, e3, e4, naFilaDoHml: naFila?.Ambiente == AmbienteDeploy.Hml, leitorPediu: pediu), e4b, entrega, f, acesso, o, agora, prazo),
                             dadosE7, estado, f, acesso, abriu),
                         e6, entrega, f, acesso, contextoE6),
                     EnumKebab.Texto(estadoDoFluxo.Estado),

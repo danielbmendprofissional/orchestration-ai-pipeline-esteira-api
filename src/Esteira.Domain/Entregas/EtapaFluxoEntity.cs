@@ -103,12 +103,13 @@ namespace Esteira.Domain.Entregas
 
         // E3: Aprovador técnico aprova qa/hml aguardando-aprovacao. `abertaPorPessoaId` e `ehMor` vêm de quem chama; o MOR que abriu
         // a Entrega aprova como autoaprovação (motivo obrigatório).
-        public Result Aprovar(PessoaEntity pessoa, long abertaPorPessoaId, bool ehMor, string? motivo, DateTime em)
+        // E3c: no hotfix, `quemPediuId` (quem pediu o pedido) também não aprova; o MOR aprova como autoaprovação.
+        public Result Aprovar(PessoaEntity pessoa, long abertaPorPessoaId, bool ehMor, string? motivo, DateTime em, long? quemPediuId = null)
         {
             if (Etapa is not (EtapaDoFluxo.Qa or EtapaDoFluxo.Hml) || Estado != EstadoEtapa.AguardandoAprovacao)
                 return EstadoInvalido();
 
-            var erro = ValidarDecisao(pessoa, abertaPorPessoaId, ehMor, motivo, out var autoaprovacao);
+            var erro = ValidarDecisao(pessoa, abertaPorPessoaId, ehMor, motivo, out var autoaprovacao, quemPediuId);
             if (erro is not null) return Result.Falha(erro);
 
             Estado = EstadoEtapa.Concluido;
@@ -188,9 +189,17 @@ namespace Esteira.Domain.Entregas
         }
 
         // Ordem: quem abriu (403), depois o motivo (422). Quem abriu e é MOR = autoaprovação.
-        private static Erro? ValidarDecisao(PessoaEntity pessoa, long abertaPorPessoaId, bool ehMor, string? motivo, out bool autoaprovacao)
+        private static Erro? ValidarDecisao(
+            PessoaEntity pessoa, long abertaPorPessoaId, bool ehMor, string? motivo, out bool autoaprovacao, long? quemPediuId = null)
         {
             autoaprovacao = pessoa.Id == abertaPorPessoaId;
+            if (quemPediuId == pessoa.Id)
+            {
+                if (!ehMor)
+                    return new Erro("hotfix.quem-pediu-nao-aprova", "Quem pediu o hotfix não aprova as etapas dele.", TipoErro.Forbidden);
+                autoaprovacao = true;
+            }
+
             if (autoaprovacao && !ehMor)
                 return new Erro("aprovacao.quem-abriu-nao-decide", "Quem abriu a Entrega não decide as etapas dela.", TipoErro.Forbidden);
 
