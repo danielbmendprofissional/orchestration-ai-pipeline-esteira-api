@@ -122,3 +122,7 @@ Configuração: só as chaves do contrato (`../docs/agents/infra-local.md`: `Con
 ## Da E3c (2026-12-21)
 
 - [x] **CI da MR na listagem (Painel):** `GET /projects/:id/merge_requests` do GitLab não devolve `head_pipeline` (só o GET de uma MR). `GitLabHttp.ListarMergeRequestsAsync` lê o campo da listagem, então o Aprovar da Fatia (`AprovarFatiaCommand`, `RevisaoDaFatia`) enxerga "CI não verde" contra o GitLab real. Conferir e corrigir lendo cada MR aberta. — feito na X6.
+
+## Da X6 (2026-12-22)
+
+- [ ] **Mesma janela de liberação da reconciliação em outros caminhos (E4):** `TratadorDeWebhookGitLab` (liberação da produção na prd concluída) e `OrquestradorDoFluxo` (`AoSairDoHmlAsync`, `AoSuperarAsync`, `AoCancelarAsync`) conferem o ocupante e `AoLiberarAsync` relê: uma liberação concorrente entre as duas leituras solta o Fluxo recém-promovido. Correção provável: preencher `ContextoDaOrquestracao.SomenteDoFluxo`. Achado por leitura, sem reprodução.
