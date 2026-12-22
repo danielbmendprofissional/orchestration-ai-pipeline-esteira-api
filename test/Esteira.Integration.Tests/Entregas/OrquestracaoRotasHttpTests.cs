@@ -18,6 +18,7 @@ namespace Esteira.Integration.Tests.Entregas
 {
     // E4.5 (critérios 15, 20 e 21) na borda HTTP: PostgreSQL real, sessão simulada. As rotas novas (Substituir, Reexecutar) só existem com Features:E4.
     [Trait("Fatia", "E4")]
+    [Trait("Fatia", "X6")]
     public sealed class OrquestracaoRotasHttpTests : IClassFixture<ApiDeTeste>
     {
         private readonly InfraestruturaFixture _infra;

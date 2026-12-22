@@ -10,6 +10,7 @@ namespace Esteira.Application.Tests.Aplicacoes
 {
     // P1.3: ListarIssues, ListarMergeRequests e ObterProjeto do adaptador IGitLab contra HttpMessageHandler falso.
     [Trait("Fatia", "P1")]
+    [Trait("Fatia", "X6")]
     public class GitLabHttpLeituraPainelTests
     {
         private const string Token = "glpat-SEGREDO-123";

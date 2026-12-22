@@ -22,6 +22,7 @@ namespace Esteira.Application.Tests.Fatias
     // E4.8 (critério 27): o executor do `reexecutar` segue a escolha gravada na Ação: reaproveitar-imagem dispara `promocao` (ARTEFATO_SHA, sem tag nova),
     // reconstruir-imagem dispara `fluxo` (tag idempotente + FLUXO_SHA), em qualquer Ambiente.
     [Trait("Fatia", "E4")]
+    [Trait("Fatia", "X6")]
     public class ExecutorDeAcaoBotReexecutarImagemE4Tests
     {
         private static CancellationToken Ct => TestContext.Current.CancellationToken;

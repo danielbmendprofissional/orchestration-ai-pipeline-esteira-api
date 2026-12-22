@@ -10,11 +10,11 @@ Achados das rodadas 8 a 15 do `/code-review` que **não** foram corrigidos antes
 
 ## Nits da rodada 8 (spec e código da E4.1–E4.6)
 
-- [x] `ExecutarCancelarPipelineAsync` cancela a pipeline e depois apaga a tag; confirmar se uma tag de Fluxo Superado cuja pipeline já sumiu (404) fica órfã (agora o 404 vira `gitlab.nao-cancelavel` e a tag é apagada: conferir com teste ponta a ponta). — feito na X6.
+- [x] `ExecutarCancelarPipelineAsync` cancela a pipeline e depois apaga a tag; confirmar se uma tag de Fluxo Superado cuja pipeline já sumiu (404) fica órfã (agora o 404 vira `gitlab.nao-cancelavel` e a tag é apagada: conferir com teste ponta a ponta). — feito na X6, coberto por teste unitário com fakes (a confirmação do 404 num GitLab real segue pendente).
 - [x] `PermissoesDoFluxo.PodeReexecutar` (leitura) não aplica a trava de segundo clique (`PrazoDaReexecucaoMinutos`) nem a regra do Projeto da própria Esteira que a rota aplica: a tela pode mostrar o botão ativo e a rota responder 409. Extrair um predicado único usado pela rota e pela leitura. — feito na X6.
 - [x] `comentar-atalho` entra na gaveta da Fatia (`AcoesDaFatiaQuery`/`DerivadorDeRevisao`) com `MrIid = 0` e `PodeReexecutar` calculado; filtrar as Ações de Fluxo (`comentar-atalho` e as quatro de Fluxo) da gaveta de review. — feito na X6.
-- [x] A auditoria da orquestração usa a categoria `Entrega`; a spec fala em `Orquestracao`. Criar o valor no enum `CategoriaAuditoria` ou ajustar a spec. — feito na X6.
-- [x] `ProjetoEntity.DaPropriaEsteira` decide pelo nome do repositório (`esteira-api`/`esteira-frontend`); a spec diz `ESTEIRA_FALLBACK=true`. Usar flag persistida no cadastro do Projeto. — feito na X6.
+- [x] A auditoria da orquestração usa a categoria `Entrega`; a spec fala em `Orquestracao`. Criar o valor no enum `CategoriaAuditoria` ou ajustar a spec. — resolvido na X6 ajustando a spec da E4: a categoria continua `Entrega`.
+- [x] `ProjetoEntity.DaPropriaEsteira` decide pelo nome do repositório (`esteira-api`/`esteira-frontend`); a spec diz `ESTEIRA_FALLBACK=true`. Usar flag persistida no cadastro do Projeto. — resolvido na X6 ajustando a spec da E4: segue pelo nome do repositório; a flag no cadastro não foi criada.
 - [x] `AbrirEntregaCommand` chama o GitLab (SHA verde) por Projeto, em série, com a transação já aberta; resolver os SHAs antes da transação (ou em paralelo). — feito na X6.
 - [x] `ExecutarCancelarPipelineAsync` do Superado: se o cancelamento falha por erro transitório até esgotar as tentativas, a tag `fluxo/<id>` fica; avaliar apagar a tag de forma independente do cancelamento. — feito na X6.
 
