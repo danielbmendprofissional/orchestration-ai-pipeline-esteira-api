@@ -6,7 +6,11 @@ namespace Esteira.Application.Entregas.Orquestracao
 {
     // Quem decide (a Aplicação da Entrega e a pessoa que pediu): vai na Ação do bot e na auditoria.
     // `Origem` é a da auditoria: sem sessão (webhook, esteira-abrir, reconciliador) o autor é o ator fixo da origem, nunca o usuário atual.
-    public sealed record ContextoDaOrquestracao(long AplicacaoId, long PessoaId, OrigemAuditoria Origem = OrigemAuditoria.Tela);
+    // `SomenteDoFluxo` (reconciliador): `AoLiberarAsync` só solta se o ocupante ainda for esse Fluxo; senão `ambiente.ocupado`, sem mudar nada.
+    public sealed record ContextoDaOrquestracao(long AplicacaoId, long PessoaId, OrigemAuditoria Origem = OrigemAuditoria.Tela)
+    {
+        public long? SomenteDoFluxo { get; init; }
+    }
 
     // E4.3 (spec 06): reserva da ocupação, fila FIFO e Ações `promover`/`disparar-fluxo`. Serviço de aplicação chamado DENTRO da
     // transação de quem decide (aprovar, confirmar, Atalho, Substituir), nunca do controller. Com Features:E4 desligada é inerte.

@@ -47,6 +47,10 @@ namespace Esteira.Application.Entregas.Orquestracao
                 return Result.Sucesso();
 
             var ocupante = await ocupacoes.ObterAsync(projetoId, ambiente, cancellationToken);
+            // A condição vale sobre esta leitura, a que decide quem é solto: quem comitar depois dela esbarra no token de concorrência da linha.
+            if (contexto.SomenteDoFluxo is { } esperado && ocupante?.FluxoId != esperado)
+                return Result.Falha(OcupacaoAmbienteEntity.Ocupado());
+
             if (ocupante is not null)
             {
                 var liberada = await ocupacoes.LiberarAsync(projetoId, ambiente, ocupante.FluxoId, cancellationToken);
@@ -54,7 +58,8 @@ namespace Esteira.Application.Entregas.Orquestracao
                     return liberada;
             }
 
-            return await PromoverProximoAsync(contexto, projetoId, ambiente, cancellationToken);
+            // A condição é só da liberação pedida: não segue para a promoção (que pode soltar o hml do promovido).
+            return await PromoverProximoAsync(contexto with { SomenteDoFluxo = null }, projetoId, ambiente, cancellationToken);
         }
 
         // E4b.4: a prd concluiu; Fluxo com número e ainda sem rótulo pede a Ação `rotular` (tentativa = TentativasDeRotulo), idempotente pela chave.
