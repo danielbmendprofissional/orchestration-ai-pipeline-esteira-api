@@ -149,6 +149,14 @@ namespace Esteira.Integration.Tests.Entregas
             var aprovador = await SessaoAsync(_ligada, c.Aprovador);
             var url = $"/api/v1/entregas/{c.Pipeline.Entrega.PublicId}";
             (await EnviarAsync(_ligada, HttpMethod.Post, Base(c) + "/etapas/qa/reexecutar", aprovador, new { })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+            await using (var ctx = ContextoDoCadastro.Novo(_infra))
+            {
+                // X6: com a Ação em curso a leitura nega o Reexecutar; ela falha para a trava soltar.
+                var acao = await ctx.Set<AcaoBotEntity>().OrderByDescending(x => x.Id).FirstAsync(x => x.Tipo == TipoAcaoBot.Reexecutar, Ct);
+                acao.Iniciar(Agora).IsSuccess.Should().BeTrue();
+                acao.Falhar("gitlab.indisponivel", Agora).IsSuccess.Should().BeTrue();
+                await ctx.SaveChangesAsync(Ct);
+            }
 
             var tecnico = await JsonAsync(await EnviarAsync(_ligada, HttpMethod.Get, url, aprovador));
             var publicador = await JsonAsync(await EnviarAsync(_ligada, HttpMethod.Get, url, await SessaoAsync(_ligada, c.Publicador)));

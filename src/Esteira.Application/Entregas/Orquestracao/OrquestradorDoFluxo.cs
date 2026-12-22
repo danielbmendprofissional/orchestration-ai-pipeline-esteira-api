@@ -322,24 +322,13 @@ namespace Esteira.Application.Entregas.Orquestracao
         // pipeline é quem leva a Etapa a `executando`.
         public async Task<Result> ReexecutarAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, EtapaFluxoEntity etapa, CancellationToken cancellationToken = default, bool reconstruir = false)
         {
-            if (await InertoAsync(fluxo, cancellationToken) || etapa.Etapa is not (EtapaDoFluxo.Qa or EtapaDoFluxo.Hml or EtapaDoFluxo.Prd))
+            var tentativaAtual = RegrasDaReexecucao.ChaveDaTentativaAtual(contexto.AplicacaoId, fluxo, etapa) is { } chave
+                ? await acoes.ObterPorChaveAsync(chave, cancellationToken)
+                : null;
+            var prazo = TimeSpan.FromMinutes(opcoes.PrazoDaReexecucaoMinutos > 0 ? opcoes.PrazoDaReexecucaoMinutos : 15);
+            if (!Ativo || RegrasDaReexecucao.Recusa(fluxo, etapa, await DaPropriaEsteiraAsync(fluxo.ProjetoId, cancellationToken), tentativaAtual,
+                    relogio.GetUtcNow().UtcDateTime, prazo))
                 return Result.Falha(OrquestracaoErros.ReexecucaoInvalida);
-
-            // Reexecução em curso: a Ação da tentativa anterior ainda não terminou (o esteira-abrir da nova pipeline não chegou), então
-            // outra chamada criaria um segundo deploy simultâneo.
-            if (etapa.Estado == EstadoEtapa.Falhou && etapa.TentativasDeDisparo > 0)
-            {
-                var ambienteAtual = etapa.Etapa switch { EtapaDoFluxo.Qa => AmbienteDeploy.Qa, EtapaDoFluxo.Hml => AmbienteDeploy.Hml, _ => AmbienteDeploy.Producao };
-                var emCurso = await acoes.ObterPorChaveAsync(
-                    AcaoBotEntity.MontarChaveDeFluxo(contexto.AplicacaoId, fluxo.Id, TipoAcaoBot.Reexecutar, ambienteAtual, etapa.TentativasDeDisparo), cancellationToken);
-                // Confirmada também conta enquanto a nova pipeline ainda não chegou à Etapa (o esteira-abrir leva a Etapa a `executando` com o id dela),
-                // mas só até o prazo: sem esteira-abrir depois dele a trava solta (a pipeline nova que falha antes disso solta pelo webhook).
-                var prazo = TimeSpan.FromMinutes(opcoes.PrazoDaReexecucaoMinutos > 0 ? opcoes.PrazoDaReexecucaoMinutos : 15);
-                if (emCurso is { Estado: EstadoAcaoBot.Pedida or EstadoAcaoBot.Executando }
-                    || emCurso is { Estado: EstadoAcaoBot.Confirmada, PipelineId: { } nova } && nova != etapa.PipelineGitLabId
-                        && relogio.GetUtcNow().UtcDateTime - emCurso.AtualizadaEm < prazo)
-                    return Result.Falha(OrquestracaoErros.ReexecucaoInvalida);
-            }
 
             var agora = relogio.GetUtcNow().UtcDateTime;
             var reexecutada = etapa.Reexecutar(agora);

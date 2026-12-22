@@ -59,7 +59,9 @@ namespace Esteira.Application.Entregas.Queries.Obter
     public sealed record OrquestracaoDaLeitura(
         IReadOnlyList<FilaDaLeitura> Fila, IReadOnlyList<OcupacaoDaLeitura> Ocupacoes, IReadOnlyList<DeployDaLeitura> Deploys,
         IReadOnlyDictionary<long, Guid> PublicIdsDosFluxos, IReadOnlyDictionary<long, QaDoSuperador>? QaDosSuperadores = null,
-        IReadOnlyDictionary<long, IReadOnlyList<string>>? VersoesDosProjetos = null, IReadOnlyDictionary<long, AcaoBotEntity>? UltimaAcaoDeRotulo = null);
+        IReadOnlyDictionary<long, IReadOnlyList<string>>? VersoesDosProjetos = null, IReadOnlyDictionary<long, AcaoBotEntity>? UltimaAcaoDeRotulo = null,
+        // X6 (critério 8): as Ações `reexecutar` dos Fluxos da Entrega, para a leitura aplicar a trava de segundo clique da rota.
+        IReadOnlyList<AcaoBotEntity>? Reexecucoes = null);
 
     // E4.8: o qa de quem superou outro Fluxo (pode ser de outra Entrega): estado e se algum Deploy dele já concluiu.
     public sealed record QaDoSuperador(EstadoEtapa Estado, bool TemDeployConcluido);
@@ -184,6 +186,13 @@ namespace Esteira.Application.Entregas.Queries.Obter
                 var projeto = projetos.GetValueOrDefault(f.ProjetoId);
                 var naFila = !f.Vivo ? null : o?.Fila.FirstOrDefault(x => x.FluxoId == f.Id);
                 var estadoDoFluxo = regra.DoFluxo(f, naFila is not null, rollbacks);
+                // X6 (critério 8): o mesmo predicado da rota Reexecutar (trava de segundo clique e Projeto da própria Esteira).
+                bool ReexecucaoRecusada(EtapaFluxoEntity e)
+                {
+                    var chave = RegrasDaReexecucao.ChaveDaTentativaAtual(entrega.AplicacaoId, f, e);
+                    var tentativaAtual = chave is null ? null : o?.Reexecucoes?.FirstOrDefault(a => a.ChaveIdempotencia == chave);
+                    return RegrasDaReexecucao.Recusa(f, e, projeto?.DaPropriaEsteira == true, tentativaAtual, agora, prazo);
+                }
                 return new FluxoDaEntregaDto(
                     f.PublicId,
                     new IdNomeDto(projeto?.PublicId ?? Guid.Empty, projeto?.Nome ?? string.Empty),
@@ -204,10 +213,10 @@ namespace Esteira.Application.Entregas.Queries.Obter
                         e.ConfirmadaEm,
                         e4 ? e.TentativasDeDisparo : 0,
                         DeploysDaEtapa(o, e),
-                        e4 && PermissoesDoFluxo.PodeReexecutar(f, e, acesso))).ToList(),
+                        e4 && PermissoesDoFluxo.PodeReexecutar(f, e, acesso, ReexecucaoRecusada))).ToList(),
                     PermissoesDoCancelamentoERollback(
                         PermissoesDaLiberacao(
-                            PermissoesDaVersao(PermissoesDoFluxo.Calcular(f, acesso, abriu, e3, e4, naFilaDoHml: naFila?.Ambiente == AmbienteDeploy.Hml, leitorPediu: pediu), e4b, entrega, f, acesso, o, agora, prazo),
+                            PermissoesDaVersao(PermissoesDoFluxo.Calcular(f, acesso, abriu, e3, e4, naFilaDoHml: naFila?.Ambiente == AmbienteDeploy.Hml, leitorPediu: pediu, reexecucaoRecusada: ReexecucaoRecusada), e4b, entrega, f, acesso, o, agora, prazo),
                             dadosE7, estado, f, acesso, abriu),
                         e6, entrega, f, acesso, contextoE6),
                     EnumKebab.Texto(estadoDoFluxo.Estado),

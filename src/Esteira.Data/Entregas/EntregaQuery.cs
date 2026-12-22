@@ -155,7 +155,11 @@ namespace Esteira.Data.Entregas
             var rotulos = (await contexto.Set<AcaoBotEntity>().Where(a => a.Tipo == TipoAcaoBot.Rotular && a.FluxoId != null && fluxoIds.Contains(a.FluxoId.Value)).ToListAsync(ct))
                 .GroupBy(a => a.FluxoId!.Value).ToDictionary(g => g.Key, g => g.OrderByDescending(a => a.Id).First());
 
-            return new OrquestracaoDaLeitura(fila, ocupacoes, deploys, publicIds, qaDosSuperadores, versoes, rotulos);
+            // X6 (critério 8): as Ações `reexecutar` dos Fluxos da Entrega (trava de segundo clique).
+            var reexecucoes = await contexto.Set<AcaoBotEntity>()
+                .Where(a => a.Tipo == TipoAcaoBot.Reexecutar && a.FluxoId != null && fluxoIds.Contains(a.FluxoId.Value)).ToListAsync(ct);
+
+            return new OrquestracaoDaLeitura(fila, ocupacoes, deploys, publicIds, qaDosSuperadores, versoes, rotulos, reexecucoes);
         }
     }
 }
