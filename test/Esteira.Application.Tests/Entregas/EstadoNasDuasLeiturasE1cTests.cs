@@ -200,6 +200,19 @@ namespace Esteira.Application.Tests.Entregas
             await IguaisAsync(estado, null, estado, new Opcoes(E4Ligada: e4, E6Ligada: e6, E7Ligada: false));
         }
 
+        [Theory, DisplayName("Critério 8: o item diz que o Fluxo foi cancelado (só com E6), como a leitura da Entrega")]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task FluxoCancelado(bool e6)
+        {
+            _fluxo.Cancelar(DestinoDoCodigo.Absorver, "motivo do cancelamento", "sub", "Fulano", T0).IsSuccess.Should().BeTrue();
+
+            var (leitura, item) = await LerAsync(new Opcoes(E6Ligada: e6));
+
+            item.Fluxos.Single().Cancelado.Should().Be(e6);
+            (leitura.Fluxos.Single().Cancelamento is not null).Should().Be(e6);
+        }
+
         [Theory, DisplayName("Item: `liberacao` resume as Liberações das Fatias da Entrega")]
         [InlineData("nao-iniciada", null, null)]
         [InlineData("aguardando", EstadoLiberacao.Aguardando, EstadoLiberacao.Aguardando)]

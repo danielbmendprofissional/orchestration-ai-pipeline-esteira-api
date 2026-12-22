@@ -208,6 +208,16 @@ namespace Esteira.Integration.Tests.Entregas
             (await IdsAsync($"?busca={Uri.EscapeDataString(busca)}", await SessaoAsync(sub))).Should().Equal(alvo.PublicId);
         }
 
+        [Theory, DisplayName("Critério 5: busca com caractere nulo é 400, na lista e nas contagens")]
+        [InlineData("")]
+        [InlineData("/contagens")]
+        public async Task BuscaComCaractereNulo(string rota)
+        {
+            var r = await GetAsync($"{Rota}{rota}?busca=a%00b", await SessaoAsync(Sub()));
+
+            r.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        }
+
         [Fact, DisplayName("Critério 2: a busca não amplia o escopo por papel")]
         public async Task BuscaNaoAmpliaEscopo()
         {

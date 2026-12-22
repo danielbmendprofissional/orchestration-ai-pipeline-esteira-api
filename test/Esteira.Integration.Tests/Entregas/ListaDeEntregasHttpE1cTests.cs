@@ -177,7 +177,8 @@ namespace Esteira.Integration.Tests.Entregas
             item["fatias"]!.AsArray().Select(f => f!.GetValue<string>()).Should().Equal("B2", "B3");
 
             var fluxo = item["fluxos"]!.AsArray().Single()!.AsObject();
-            fluxo.Select(p => p.Key).Should().BeEquivalentTo("projeto", "estado", "versao", "etapas");
+            fluxo.Select(p => p.Key).Should().BeEquivalentTo("projeto", "estado", "versao", "etapas", "cancelado");
+            fluxo["cancelado"]!.GetValue<bool>().Should().BeFalse();
             fluxo["projeto"]!["id"]!.GetValue<Guid>().Should().Be(a.Projeto.PublicId);
             fluxo["projeto"]!["nome"]!.GetValue<string>().Should().Be("api");
             fluxo["estado"]!.GetValue<string>().Should().Be("em-andamento");

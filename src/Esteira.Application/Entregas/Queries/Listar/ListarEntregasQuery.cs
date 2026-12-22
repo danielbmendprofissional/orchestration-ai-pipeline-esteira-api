@@ -41,7 +41,7 @@ namespace Esteira.Application.Entregas.Queries.Listar
 
     public sealed record EtapaNaListaDto(string Etapa, string Estado);
 
-    public sealed record FluxoNaListaDto(IdNomeDto Projeto, string Estado, string? Versao, IReadOnlyList<EtapaNaListaDto> Etapas);
+    public sealed record FluxoNaListaDto(IdNomeDto Projeto, string Estado, string? Versao, IReadOnlyList<EtapaNaListaDto> Etapas, bool Cancelado);
 
     public sealed record EntregaNaListaDto(
         Guid Id, string? Nome, IdNomeDto Aplicacao, string Situacao, string Estado, string? VezDe, DateTime AtualizadaEm,
@@ -61,6 +61,9 @@ namespace Esteira.Application.Entregas.Queries.Listar
     {
         public async Task<Result<ContagensDeEntregaDto>> Handle(ContarEntregasQuery request, CancellationToken cancellationToken)
         {
+            if (BuscaInvalida(request.Busca) is { } erro)
+                return erro;
+
             var filtro = new FiltroDeEntregas(GruposDeEntrega.Todas, request.AplicacaoIds ?? [], request.Busca);
             return Result<ContagensDeEntregaDto>.Sucesso(await query.ContarAsync(filtro, usuario.Id, usuario.EhMor, cancellationToken));
         }
@@ -70,6 +73,9 @@ namespace Esteira.Application.Entregas.Queries.Listar
             var grupo = string.IsNullOrEmpty(request.Grupo) ? GruposDeEntrega.Abertas : request.Grupo;
             if (!GruposDeEntrega.Valido(grupo))
                 return new Erro("entrega.grupo-invalido", "O grupo deve ser abertas, concluidas, canceladas ou todas.", TipoErro.Validation);
+
+            if (BuscaInvalida(request.Busca) is { } erro)
+                return erro;
 
             var filtro = new FiltroDeEntregas(grupo, request.AplicacaoIds ?? [], request.Busca);
             var pagina = await query.ListarAsync(request.Paginacao, filtro, usuario.Id, usuario.EhMor, cancellationToken);
@@ -85,6 +91,10 @@ namespace Esteira.Application.Entregas.Queries.Listar
                 Total = pagina.Value.Total
             });
         }
+
+        // O PostgreSQL recusa o byte 0x00 em texto: sem isto o pedido vira 500.
+        private static Erro? BuscaInvalida(string? busca)
+            => busca?.Contains('\0') == true ? new Erro("entrega.busca-invalida", "A busca tem um caractere inválido.", TipoErro.Validation) : null;
 
         private static EntregaNaListaDto Item(EntregaDaLista lida, EstadoNaLeitura regra)
         {
@@ -113,7 +123,7 @@ namespace Esteira.Application.Entregas.Queries.Listar
                 regra.E7 ? Liberacao(entrega, liberacoes) : null,
                 entrega.Fluxos.SelectMany(f => f.Fatias).Select(f => f.CodigoFatia).Distinct().Order(StringComparer.Ordinal).ToList(),
                 entrega.Fluxos.OrderBy(f => f.Id)
-                    .Select(f => Fluxo(f, projetos.GetValueOrDefault(f.ProjetoId), regra.DoFluxo(f, emFila.Contains(f.Id), rollbacks))).ToList());
+                    .Select(f => Fluxo(f, projetos.GetValueOrDefault(f.ProjetoId), regra.DoFluxo(f, emFila.Contains(f.Id), rollbacks), regra.E6 && f.Cancelado)).ToList());
         }
 
         // Resumo das Liberações das Fatias da Entrega: a falha primeiro, depois o que está sendo aplicado e o que aguarda. `liberada` só com
@@ -133,11 +143,12 @@ namespace Esteira.Application.Entregas.Queries.Listar
             return estados.Count > 0 && todas ? "liberada" : "nao-iniciada";
         }
 
-        private static FluxoNaListaDto Fluxo(FluxoEntity fluxo, ProjetoDoFluxo? projeto, EstadoDoFluxo estado)
+        private static FluxoNaListaDto Fluxo(FluxoEntity fluxo, ProjetoDoFluxo? projeto, EstadoDoFluxo estado, bool cancelado)
             => new(
                 new IdNomeDto(projeto?.PublicId ?? Guid.Empty, projeto?.Nome ?? string.Empty),
                 EnumKebab.Texto(estado.Estado),
                 fluxo.Versao,
-                fluxo.Etapas.OrderBy(e => e.Etapa).Select(e => new EtapaNaListaDto(EnumKebab.Texto(e.Etapa), EnumKebab.Texto(e.Estado))).ToList());
+                fluxo.Etapas.OrderBy(e => e.Etapa).Select(e => new EtapaNaListaDto(EnumKebab.Texto(e.Etapa), EnumKebab.Texto(e.Estado))).ToList(),
+                cancelado);
     }
 }
