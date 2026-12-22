@@ -16,7 +16,7 @@ namespace Esteira.Integration.Tests.Entregas
 {
     // X2.1, critérios 1 a 5: GET /api/v1/entregas/painel com sessão e PostgreSQL real.
     [Trait("Fatia", "X2")]
-    public sealed class PainelDeEntregasHttpX2Tests : IClassFixture<ApiDeTeste>
+    public sealed class PainelDeEntregasHttpX2Tests : IClassFixture<ApiDeTeste>, IAsyncDisposable
     {
         private const string Rota = "/api/v1/entregas/painel";
 
@@ -55,7 +55,7 @@ namespace Esteira.Integration.Tests.Entregas
         private async Task<AplicacaoEntity> AplicacaoAsync(string? sub, int entregas)
         {
             await using var ctx = ContextoDoCadastro.Novo(_infra);
-            var aplicacao = AplicacaoEntity.Criar("App X2", ContextoDoCadastro.SiglaUnica(), ContextoDoCadastro.IdUnico(), "g").Value;
+            var aplicacao = AplicacaoEntity.Criar("X2-Http|App", ContextoDoCadastro.SiglaUnica(), ContextoDoCadastro.IdUnico(), "g").Value;
             var pessoa = PessoaEntity.Criar(Guid.NewGuid().ToString(), "Fulano", "f@x.com", CenarioDeEntrega.T0);
             ctx.AddRange(aplicacao, pessoa);
             await ctx.SaveChangesAsync(Ct);
@@ -212,5 +212,7 @@ namespace Esteira.Integration.Tests.Entregas
 
         private static DateTime SegundaDe(DateTime utc)
             => utc.Date.AddDays(-(((int)utc.DayOfWeek + 6) % 7));
+
+        public async ValueTask DisposeAsync() => await ResiduoX2.EncerrarAsync(_infra, "X2-Http");
     }
 }

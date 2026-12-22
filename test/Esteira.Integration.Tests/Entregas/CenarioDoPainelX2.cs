@@ -16,11 +16,11 @@ namespace Esteira.Integration.Tests.Entregas
         public AplicacaoEntity Aplicacao { get; private set; } = default!;
         public PessoaEntity Pessoa { get; private set; } = default!;
 
-        public static async Task<CenarioDoPainelX2> CriarAsync(InfraestruturaFixture infra, bool comPapel = true, string nome = "App X2")
+        public static async Task<CenarioDoPainelX2> CriarAsync(InfraestruturaFixture infra, string prefixo, bool comPapel = true, string nome = "App")
         {
             var c = new CenarioDoPainelX2(infra);
             await using var ctx = ContextoDoCadastro.Novo(infra);
-            c.Aplicacao = AplicacaoEntity.Criar(nome, ContextoDoCadastro.SiglaUnica(), ContextoDoCadastro.IdUnico(), "g").Value;
+            c.Aplicacao = AplicacaoEntity.Criar($"{prefixo}|{nome}", ContextoDoCadastro.SiglaUnica(), ContextoDoCadastro.IdUnico(), "g").Value;
             c.Pessoa = PessoaEntity.Criar(Guid.NewGuid().ToString(), "Fulano", "f@x.com", CenarioDeEntrega.T0);
             ctx.AddRange(c.Aplicacao, c.Pessoa);
             await ctx.SaveChangesAsync(Ct);

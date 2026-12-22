@@ -12,9 +12,11 @@ namespace Esteira.Integration.Tests.Entregas
 {
     // X2.3, critério 12: a grade de Ambientes por Projeto (QA, HML e PRD), com PostgreSQL real e sessão simulada.
     [Trait("Fatia", "X2")]
-    public sealed class PainelDeEntregasAmbientesX2Tests : IClassFixture<ApiDeTeste>
+    public sealed class PainelDeEntregasAmbientesX2Tests : IClassFixture<ApiDeTeste>, IAsyncDisposable
     {
         private const string Rota = "/api/v1/entregas/painel";
+
+        private const string Prefixo = "X2-Ambientes";
 
         private readonly InfraestruturaFixture _infra;
         private readonly WebApplicationFactory<Program> _api;
@@ -45,14 +47,14 @@ namespace Esteira.Integration.Tests.Entregas
         [Fact, DisplayName("Critério 12: Projeto sem ocupação vem livre nos três Ambientes, com Projeto e Aplicação no item")]
         public async Task TudoLivre()
         {
-            var c = await CenarioDoPainelX2.CriarAsync(_infra, nome: "Aplicação Livre");
+            var c = await CenarioDoPainelX2.CriarAsync(_infra, Prefixo, nome: "Aplicação Livre");
             var projeto = await c.NovoProjetoAsync("livre-api");
 
             var linha = Linha(await PainelAsync(c), "livre-api");
 
             linha["projeto"]!["id"]!.GetValue<Guid>().Should().Be(projeto.PublicId);
             linha["aplicacao"]!["id"]!.GetValue<Guid>().Should().Be(c.Aplicacao.PublicId);
-            linha["aplicacao"]!["nome"]!.GetValue<string>().Should().Be("Aplicação Livre");
+            linha["aplicacao"]!["nome"]!.GetValue<string>().Should().Be(c.Aplicacao.Nome);
             foreach (var ambiente in new[] { "qa", "hml", "prd" })
             {
                 Estado(linha, ambiente).Should().Be("livre");
@@ -64,7 +66,7 @@ namespace Esteira.Integration.Tests.Entregas
         [Fact, DisplayName("Critério 12: hml e prd ocupados mostram a Entrega; prd livre traz a versão publicada mais recente do Projeto")]
         public async Task OcupadoEVersaoNoPrdLivre()
         {
-            var c = await CenarioDoPainelX2.CriarAsync(_infra);
+            var c = await CenarioDoPainelX2.CriarAsync(_infra, Prefixo);
             var ocupado = await c.NovoProjetoAsync("ocupado-api");
             var publicado = await c.NovoProjetoAsync("publicado-api");
             var agora = DateTime.UtcNow;
@@ -102,7 +104,7 @@ namespace Esteira.Integration.Tests.Entregas
         [Fact, DisplayName("Critério 12: Ambiente ocupado por Fluxo com a Etapa Bloqueada ou Falhou vem bloqueado")]
         public async Task Bloqueado()
         {
-            var c = await CenarioDoPainelX2.CriarAsync(_infra);
+            var c = await CenarioDoPainelX2.CriarAsync(_infra, Prefixo);
             var projeto = await c.NovoProjetoAsync("bloqueado-api");
             var agora = DateTime.UtcNow;
             var (entrega, fluxo) = await c.NovaEntregaAsync("Entrega com falha", agora, projeto);
@@ -118,7 +120,7 @@ namespace Esteira.Integration.Tests.Entregas
         [Fact, DisplayName("Critério 12: Ambiente ocupado com outro Fluxo esperando na fila vem em-fila, com a Entrega que o ocupa")]
         public async Task EmFila()
         {
-            var c = await CenarioDoPainelX2.CriarAsync(_infra);
+            var c = await CenarioDoPainelX2.CriarAsync(_infra, Prefixo);
             var projeto = await c.NovoProjetoAsync("fila-api");
             var agora = DateTime.UtcNow;
             var (dona, fluxoDono) = await c.NovaEntregaAsync("Dona do PRD", agora, projeto);
@@ -136,7 +138,7 @@ namespace Esteira.Integration.Tests.Entregas
         [Fact, DisplayName("Critério 12: o QA não tem fila: Etapa qa em andamento ou bloqueada de Fluxo vivo ocupa; superado, Entrega cancelada ou concluída não")]
         public async Task Qa()
         {
-            var c = await CenarioDoPainelX2.CriarAsync(_infra);
+            var c = await CenarioDoPainelX2.CriarAsync(_infra, Prefixo);
             var andando = await c.NovoProjetoAsync("qa-andando");
             var travado = await c.NovoProjetoAsync("qa-travado");
             var vazio = await c.NovoProjetoAsync("qa-vazio");
@@ -166,9 +168,9 @@ namespace Esteira.Integration.Tests.Entregas
         [Fact, DisplayName("Critério 12: só entram os Projetos das Aplicações com papel; o filtro de Aplicação restringe")]
         public async Task EscopoEFiltro()
         {
-            var c = await CenarioDoPainelX2.CriarAsync(_infra);
+            var c = await CenarioDoPainelX2.CriarAsync(_infra, Prefixo);
             await c.NovoProjetoAsync("meu-projeto");
-            var alheia = await CenarioDoPainelX2.CriarAsync(_infra, comPapel: false);
+            var alheia = await CenarioDoPainelX2.CriarAsync(_infra, Prefixo, comPapel: false);
             var projetoAlheio = await alheia.NovoProjetoAsync("projeto-alheio");
             var (_, fluxoAlheio) = await alheia.NovaEntregaAsync("Entrega alheia", DateTime.UtcNow, projetoAlheio);
             await alheia.OcuparAsync(projetoAlheio, AmbienteDeploy.Hml, fluxoAlheio);
@@ -185,5 +187,7 @@ namespace Esteira.Integration.Tests.Entregas
             (await PainelAsync(c, $"?aplicacaoId={alheia.Aplicacao.PublicId}"))["ambientes"]!.AsArray().Should().BeEmpty();
             outra.Should().NotBeNull();
         }
+
+        public async ValueTask DisposeAsync() => await ResiduoX2.EncerrarAsync(_infra, Prefixo);
     }
 }

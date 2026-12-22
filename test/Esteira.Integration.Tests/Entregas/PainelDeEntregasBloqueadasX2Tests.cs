@@ -11,9 +11,11 @@ namespace Esteira.Integration.Tests.Entregas
 {
     // X2.3, critério 10: bloqueadas ou com falha, com PostgreSQL real e sessão simulada.
     [Trait("Fatia", "X2")]
-    public sealed class PainelDeEntregasBloqueadasX2Tests : IClassFixture<ApiDeTeste>
+    public sealed class PainelDeEntregasBloqueadasX2Tests : IClassFixture<ApiDeTeste>, IAsyncDisposable
     {
         private const string Rota = "/api/v1/entregas/painel";
+
+        private const string Prefixo = "X2-Bloqueadas";
 
         private readonly InfraestruturaFixture _infra;
         private readonly WebApplicationFactory<Program> _api;
@@ -39,7 +41,7 @@ namespace Esteira.Integration.Tests.Entregas
         [Fact, DisplayName("Critério 10: conta Etapa Bloqueada ou Falhou de Entrega aberta, total completo e até 3 nomes (mais recentes primeiro) com o código da falha")]
         public async Task TotalCompletoComTresNomes()
         {
-            var c = await CenarioDoPainelX2.CriarAsync(_infra);
+            var c = await CenarioDoPainelX2.CriarAsync(_infra, Prefixo);
             var projeto = await c.NovoProjetoAsync();
             var agora = DateTime.UtcNow;
 
@@ -63,7 +65,7 @@ namespace Esteira.Integration.Tests.Entregas
             await c.EtapaAsync(cancelada, "qa", "bloqueada", agora, "gate.cancelada");
             await c.CancelarEntregaAsync(cancelada);
 
-            var alheia = await CenarioDoPainelX2.CriarAsync(_infra, comPapel: false);
+            var alheia = await CenarioDoPainelX2.CriarAsync(_infra, Prefixo, comPapel: false);
             var projetoAlheio = await alheia.NovoProjetoAsync();
             var (_, alheio) = await alheia.NovaEntregaAsync("Alheia", agora, projetoAlheio);
             await alheia.EtapaAsync(alheio, "qa", "bloqueada", agora, "gate.alheia");
@@ -80,7 +82,7 @@ namespace Esteira.Integration.Tests.Entregas
         [Fact, DisplayName("Critério 10: sem Etapa bloqueada ou com falha, total zero e lista vazia")]
         public async Task SemBloqueadas()
         {
-            var c = await CenarioDoPainelX2.CriarAsync(_infra);
+            var c = await CenarioDoPainelX2.CriarAsync(_infra, Prefixo);
             var projeto = await c.NovoProjetoAsync();
             await c.NovaEntregaAsync("Saudável", DateTime.UtcNow, projeto);
 
@@ -89,5 +91,7 @@ namespace Esteira.Integration.Tests.Entregas
             cartao["total"]!.GetValue<int>().Should().Be(0);
             cartao["entregas"]!.AsArray().Should().BeEmpty();
         }
+
+        public async ValueTask DisposeAsync() => await ResiduoX2.EncerrarAsync(_infra, Prefixo);
     }
 }

@@ -19,7 +19,7 @@ namespace Esteira.Integration.Tests.Entregas
     // X2.2, critérios 6 a 9: publicações, gate e tempos do painel, com PostgreSQL real. As datas das Etapas e das decisões são
     // gravadas direto (o domínio só aceita o "agora"), sempre relativas à segunda-feira da semana atual (UTC).
     [Trait("Fatia", "X2")]
-    public sealed class PainelDeEntregasIndicadoresX2Tests : IClassFixture<ApiDeTeste>
+    public sealed class PainelDeEntregasIndicadoresX2Tests : IClassFixture<ApiDeTeste>, IAsyncDisposable
     {
         private const string Rota = "/api/v1/entregas/painel";
 
@@ -56,7 +56,7 @@ namespace Esteira.Integration.Tests.Entregas
             {
                 var c = new Cenario(infra);
                 await using var ctx = ContextoDoCadastro.Novo(infra);
-                c.Aplicacao = AplicacaoEntity.Criar("App X2", ContextoDoCadastro.SiglaUnica(), ContextoDoCadastro.IdUnico(), "g").Value;
+                c.Aplicacao = AplicacaoEntity.Criar("X2-Indicadores|App", ContextoDoCadastro.SiglaUnica(), ContextoDoCadastro.IdUnico(), "g").Value;
                 c.Pessoa = PessoaEntity.Criar(Guid.NewGuid().ToString(), "Fulano", "f@x.com", CenarioDeEntrega.T0);
                 ctx.AddRange(c.Aplicacao, c.Pessoa);
                 await ctx.SaveChangesAsync(Ct);
@@ -345,5 +345,7 @@ namespace Esteira.Integration.Tests.Entregas
             TempoDe(painel, "qa")["horas"]!.GetValue<double>().Should().BeApproximately(2, 0.001);
             TempoDe(painel, "qa")["amostra"]!.GetValue<int>().Should().Be(1);
         }
+
+        public async ValueTask DisposeAsync() => await ResiduoX2.EncerrarAsync(_infra, "X2-Indicadores");
     }
 }

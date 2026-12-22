@@ -13,10 +13,12 @@ namespace Esteira.Integration.Tests.Entregas
 {
     // X2.3, critério 11: o cartão "Aguardando você" traz o mesmo total de Decisões da caixa da E3b, e some sem a flag.
     [Trait("Fatia", "X2")]
-    public sealed class PainelDeEntregasAguardandoX2Tests : IClassFixture<ApiDeTeste>
+    public sealed class PainelDeEntregasAguardandoX2Tests : IClassFixture<ApiDeTeste>, IAsyncDisposable
     {
         private const string Painel = "/api/v1/entregas/painel";
         private const string Contagem = "/api/v1/aguardando/contagem";
+
+        private const string Prefixo = "X2-Aguardando";
 
         private readonly InfraestruturaFixture _infra;
         private readonly ApiDeTeste _api;
@@ -38,7 +40,7 @@ namespace Esteira.Integration.Tests.Entregas
         // Uma Entrega com o QA aguardando aprovação e uma pessoa com papel de Aprovador Técnico (que não a abriu).
         private async Task<(CenarioDoPainelX2 Cenario, string Aprovador)> CenarioComDecisaoAsync()
         {
-            var c = await CenarioDoPainelX2.CriarAsync(_infra, comPapel: false);
+            var c = await CenarioDoPainelX2.CriarAsync(_infra, Prefixo, comPapel: false);
             var aprovador = $"sub-aprovador-{Guid.NewGuid():N}";
             await using (var ctx = ContextoDoCadastro.Novo(_infra))
             {
@@ -86,5 +88,7 @@ namespace Esteira.Integration.Tests.Entregas
             indicadores.ContainsKey("aguardandoVoce").Should().BeFalse();
             indicadores.ContainsKey("abertas").Should().BeTrue();
         }
+
+        public async ValueTask DisposeAsync() => await ResiduoX2.EncerrarAsync(_infra, Prefixo);
     }
 }

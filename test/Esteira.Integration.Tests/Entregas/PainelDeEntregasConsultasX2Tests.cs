@@ -17,9 +17,11 @@ namespace Esteira.Integration.Tests.Entregas
 {
     // X2.3, critério 13: o número de consultas ao banco não cresce com o volume de Entregas.
     [Trait("Fatia", "X2")]
-    public sealed class PainelDeEntregasConsultasX2Tests : IClassFixture<ApiDeTeste>
+    public sealed class PainelDeEntregasConsultasX2Tests : IClassFixture<ApiDeTeste>, IAsyncDisposable
     {
         private const string Rota = "/api/v1/entregas/painel";
+
+        private const string Prefixo = "X2-Consultas";
 
         private readonly InfraestruturaFixture _infra;
         private readonly ContadorDeComandos _contador = new();
@@ -40,7 +42,7 @@ namespace Esteira.Integration.Tests.Entregas
         // Aplicação com `quantidade` Entregas; as `bloqueadas` primeiras travam o qa, e a primeira ocupa o hml e o prd.
         private async Task<CenarioDoPainelX2> PopularAsync(int quantidade, int bloqueadas)
         {
-            var c = await CenarioDoPainelX2.CriarAsync(_infra);
+            var c = await CenarioDoPainelX2.CriarAsync(_infra, Prefixo);
             var projeto = await c.NovoProjetoAsync();
             var agora = DateTime.UtcNow;
             await c.NovasEntregasAsync(quantidade, agora.AddDays(-1), projeto);
@@ -95,5 +97,7 @@ namespace Esteira.Integration.Tests.Entregas
                 return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
             }
         }
+
+        public async ValueTask DisposeAsync() => await ResiduoX2.EncerrarAsync(_infra, Prefixo);
     }
 }
