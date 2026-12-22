@@ -24,7 +24,7 @@ namespace Esteira.Integration.Tests.Entregas
     // o leitor baixa o flags-real.json (falso), abre a divergência, resolve quando volta a bater e, sem artefato, só marca a leitura incompleta.
     [Trait("Fatia", "E7")]
     [Collection("LeitorDeFlags")] // E7.6: a conclusão das leituras varre todas as Ações ler-flags do banco; não roda em paralelo com LiberacaoCorridasE7Tests
-    public sealed class LeitorDeDivergenciaDeFlagE7Tests : IClassFixture<ApiDeTeste>
+    public sealed class LeitorDeDivergenciaDeFlagE7Tests : IClassFixture<ApiDeTeste>, IClassFixture<BancoProprio>
     {
         private readonly InfraestruturaFixture _infra;
         private readonly IGitLab _gitlab = GitLabDaLiberacaoFalso.Novo();
@@ -32,9 +32,9 @@ namespace Esteira.Integration.Tests.Entregas
         // Conteúdo do flags-real.json por pipeline; pipeline sem entrada = job sem artefato.
         private readonly ConcurrentDictionary<long, string> _artefatos = new();
 
-        public LeitorDeDivergenciaDeFlagE7Tests(ApiDeTeste api, InfraestruturaFixture infra)
+        public LeitorDeDivergenciaDeFlagE7Tests(ApiDeTeste api, BancoProprio banco)
         {
-            _infra = infra;
+            _infra = banco.Infra;
             GitLabDaLiberacaoFalso.Configurar(_gitlab);
             _gitlab.ObterPipelineAsync(default!, default, default, default)
                 .ReturnsForAnyArgs(c => Result<PipelineGitLabDto>.Sucesso(new PipelineGitLabDto(c.ArgAt<long>(2), "success")));
@@ -50,8 +50,12 @@ namespace Esteira.Integration.Tests.Entregas
                 b.UseSetting("Features:E3", "true");
                 b.UseSetting("Features:E4", "true");
                 b.UseSetting("Features:E7", "true");
+                // Banco próprio: o teste confere a tentativa das leituras e responde pelo artefato; o leitor de outro host não pode pedir nem concluir.
+                b.UseSetting("ConnectionStrings:Postgres", _infra.ConnectionString);
                 b.ConfigureTestServices(s =>
                 {
+                    // O teste chama o leitor direto; a passada periódica que o host faz ao subir pediria a leitura 0 antes dele.
+                    SemLeitorPeriodicoDeFlags.Remover(s);
                     s.RemoveAll<IGitLab>();
                     s.AddSingleton(_gitlab);
                 });

@@ -25,8 +25,13 @@ namespace Esteira.Integration.Tests.Fatias
 {
     // P2.2, critérios 1 e (corrida do duplo clique): Ação, auditoria e linha de outbox saem da mesma transação, no banco real.
     [Trait("Fatia", "P2")]
-    public class AbrirReviewIntegracaoTests(InfraestruturaFixture infra)
+    public class AbrirReviewIntegracaoTests(BancoProprio banco) : IClassFixture<BancoProprio>
     {
+        private readonly InfraestruturaFixture infra = banco.Infra;
+
+        // Os testes contam as linhas do outbox: banco próprio e sem delivery service, senão elas são entregues e apagadas antes da contagem.
+        private IHost CriarHost() => HostDeTeste.Criar(infra, HostDeTeste.AmbienteUnico(),servicos: s => s.SemEntregaDoOutbox());
+
         private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
         private sealed record Cenario(long AppId, Guid AppPublicId, long ProjetoId, string Sub, AplicacaoNoPainel App);
@@ -89,7 +94,7 @@ namespace Esteira.Integration.Tests.Fatias
         [Fact, DisplayName("1: grava a Ação, a auditoria e a linha de outbox AcaoBotPedida na mesma transação")]
         public async Task Grava_acao_auditoria_e_outbox()
         {
-            using var host = HostDeTeste.Criar(infra, HostDeTeste.AmbienteUnico());
+            using var host = CriarHost();
             await host.StartAsync(Ct);
             var c = await CriarCenarioAsync();
 
@@ -103,7 +108,7 @@ namespace Esteira.Integration.Tests.Fatias
         [Fact, DisplayName("Segundo pedido em sequência devolve a primeira Ação (critério 7) e não duplica Ação, auditoria nem outbox")]
         public async Task Sequencial_nao_duplica()
         {
-            using var host = HostDeTeste.Criar(infra, HostDeTeste.AmbienteUnico());
+            using var host = CriarHost();
             await host.StartAsync(Ct);
             var c = await CriarCenarioAsync();
             var primeiro = await PedirAsync(host, c);
@@ -119,7 +124,7 @@ namespace Esteira.Integration.Tests.Fatias
         [Fact, DisplayName("Duplo clique concorrente cria uma Ação só: ninguém recebe erro inesperado e o banco fica com uma linha de cada")]
         public async Task Concorrente_cria_uma_so()
         {
-            using var host = HostDeTeste.Criar(infra, HostDeTeste.AmbienteUnico());
+            using var host = CriarHost();
             await host.StartAsync(Ct);
             var c = await CriarCenarioAsync();
 
