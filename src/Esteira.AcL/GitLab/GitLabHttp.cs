@@ -27,7 +27,7 @@ namespace Esteira.AcL.GitLab
     // Adaptador da porta IGitLab sobre a REST v4: leitura (GET) e escrita da Ação do bot. O token do bot vai só no
     // header PRIVATE-TOKEN de cada pedido; o token de trigger criado na hora vai só no corpo do disparo da pipeline.
     // Nenhum dos dois entra em mensagem de erro, retorno ou log.
-    public sealed class GitLabHttp(HttpClient http, IOptions<GitLabOptions> opcoes, ILogger<GitLabHttp> log) : IGitLab
+    public sealed class GitLabHttp(HttpClient http, IOptions<GitLabOptions> opcoes, ILogger<GitLabHttp> log) : IGitLab, IHistoricoDoGitLab
     {
         private const int PorPagina = 100;
         private const int MaximoDePaginas = 50;
@@ -502,6 +502,26 @@ namespace Esteira.AcL.GitLab
             }));
         }
 
+        // E3c.5: `merge_base` dos dois SHAs; o commit está contido quando a base é ele mesmo. 404 = sem base comum (não contém).
+        public async Task<Result<bool>> ContemCommitAsync(
+            string grupoCaminho, long projetoId, string shaDoCommit, string shaDeReferencia, CancellationToken cancellationToken = default)
+        {
+            var url = $"api/v4/projects/{projetoId}/repository/merge_base?refs[]={Uri.EscapeDataString(shaDoCommit)}&refs[]={Uri.EscapeDataString(shaDeReferencia)}";
+            var resposta = await ExecutarAsync(grupoCaminho, HttpMethod.Get, url, null, cancellationToken);
+            if (resposta.Erro is not null)
+                return Result<bool>.Falha(resposta.Erro);
+
+            using var mensagem = resposta.Mensagem!;
+            if (mensagem.StatusCode == HttpStatusCode.NotFound)
+                return Result<bool>.Sucesso(false);
+            if (!mensagem.IsSuccessStatusCode)
+                return Result<bool>.Falha(ErroDeEscritaDoProjeto(mensagem.StatusCode));
+
+            return await LerJsonAsync(mensagem, raiz =>
+                raiz.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String
+                && string.Equals(id.GetString(), shaDoCommit, StringComparison.OrdinalIgnoreCase), cancellationToken);
+        }
+
         private sealed record UltimaPipeline(string? Sha, string? Status);
 
         private static Erro SemVerde(string mensagem) => new("gitlab.sem-pipeline-verde", mensagem, TipoErro.NotFound);
@@ -667,7 +687,12 @@ namespace Esteira.AcL.GitLab
                 raiz.TryGetProperty("sha", out var sha) && sha.ValueKind == JsonValueKind.String ? sha.GetString() : null,
                 (raiz.TryGetProperty("head_pipeline", out var p) && p.ValueKind == JsonValueKind.Object
                     && p.TryGetProperty("status", out var st) && st.ValueKind == JsonValueKind.String)
-                    ? st.GetString() : null);
+                    ? st.GetString() : null,
+                // Merge sem squash: merge_commit_sha; com squash/fast-forward o GitLab só preenche squash_commit_sha.
+                TextoOuNulo(raiz, "merge_commit_sha") ?? TextoOuNulo(raiz, "squash_commit_sha"));
+
+        private static string? TextoOuNulo(JsonElement raiz, string campo)
+            => raiz.TryGetProperty(campo, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
         private async Task<Result<T>> LerJsonAsync<T>(
             HttpResponseMessage mensagem, Func<JsonElement, T> mapear, CancellationToken cancellationToken)

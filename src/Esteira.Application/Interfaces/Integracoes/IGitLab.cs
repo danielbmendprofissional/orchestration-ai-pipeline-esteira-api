@@ -22,7 +22,7 @@ namespace Esteira.Application.Interfaces.Integracoes
     // Leitura de uma MR por iid para a Ação do bot (P2b): Estado como o GitLab devolve (opened | closed | merged | locked),
     // BranchOrigem = source_branch, ShaCabeca = sha da cabeça, StatusPipeline = `head_pipeline.status` (null se não há).
     public sealed record MergeRequestDaAcaoGitLabDto(
-        long Iid, string Estado, string BranchOrigem, string? ShaCabeca, string? StatusPipeline);
+        long Iid, string Estado, string BranchOrigem, string? ShaCabeca, string? StatusPipeline, string? ShaDoMerge = null);
 
     // Trigger token do Projeto criado na hora pelo executor: Id para apagar depois, Token para disparar a pipeline.
     // O Token nunca é logado nem guardado em banco.

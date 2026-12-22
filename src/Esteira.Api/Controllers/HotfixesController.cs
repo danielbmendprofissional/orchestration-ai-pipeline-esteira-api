@@ -62,6 +62,24 @@ namespace Esteira.Api.Controllers
         public Task<IActionResult> Reabrir(Guid aplicacaoId, long issue, CancellationToken cancellationToken)
             => Decidir(new DecidirHotfixCommand(aplicacaoId, issue, TipoAcaoBot.Reabrir), cancellationToken);
 
+        // E3c.5: abre a Entrega do pedido Pronto para Entrega (Membro ou MOR). 201 com o id e o Location da Entrega.
+        [HttpPost("{issue:long}/entrega")]
+        [ProducesResponseType<EntregaDeHotfixAbertaDto>(StatusCodes.Status201Created)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status422UnprocessableEntity)]
+        public async Task<IActionResult> AbrirEntrega(Guid aplicacaoId, long issue, CancellationToken cancellationToken)
+        {
+            var resultado = await mediator.Send(new AbrirEntregaDeHotfixCommand(aplicacaoId, issue), cancellationToken);
+            return resultado.IsSuccess
+                ? Created($"/api/v1/entregas/{resultado.Value}", new EntregaDeHotfixAbertaDto(resultado.Value))
+                : new ObjectResult(resultado);
+        }
+
+        public sealed record EntregaDeHotfixAbertaDto(Guid Id);
+
         private async Task<IActionResult> Decidir(DecidirHotfixCommand comando, CancellationToken cancellationToken)
         {
             var resultado = await mediator.Send(comando, cancellationToken);
