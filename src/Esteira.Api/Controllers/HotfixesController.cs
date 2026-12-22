@@ -19,6 +19,17 @@ namespace Esteira.Api.Controllers
     {
         public sealed record PedirHotfixRequest(Guid? ProjetoId, string? Motivo, string? Executor);
 
+        // E3c.3: o bloco "Hotfixes pedidos". Só das Aplicações em que a pessoa tem papel (MOR: todas).
+        [HttpGet("/api/v1/hotfixes")]
+        [ProducesResponseType<ListaDeHotfixesDto>(StatusCodes.Status200OK)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> Listar([FromQuery] Guid? aplicacaoId, CancellationToken cancellationToken)
+        {
+            var resultado = await mediator.Send(new ListarHotfixesQuery(aplicacaoId), cancellationToken);
+            return resultado.IsSuccess ? Ok(resultado.Value) : new ObjectResult(resultado);
+        }
+
         // O motivo é texto da pessoa: nunca vai para log.
         [HttpPost]
         [ProducesResponseType<HotfixPedidoDto>(StatusCodes.Status200OK)]

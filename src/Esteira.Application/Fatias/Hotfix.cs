@@ -5,10 +5,11 @@ namespace Esteira.Application.Fatias
 {
     public enum EstadoDoHotfix { AguardandoCorrecao, MrAberta, ProntoParaEntrega }
 
-    public sealed record MrDoHotfix(RepositorioFatia Repositorio, long Iid, string Titulo, string Estado, string Branch);
+    public sealed record MrDoHotfix(RepositorioFatia Repositorio, long Iid, string Titulo, string Estado, string Branch, string? StatusPipeline = null);
 
     // `Mr` = a MR que define o estado (aberta ou mergeada); nula em Aguardando a correção.
-    public sealed record HotfixLido(long Iid, string Motivo, EstadoDoHotfix Estado, MrDoHotfix? Mr);
+    // `MrFechada` (E3c.3) = a última MR fechada sem merge, só em Aguardando a correção (é o que se pode reabrir).
+    public sealed record HotfixLido(long Iid, string Motivo, EstadoDoHotfix Estado, MrDoHotfix? Mr, MrDoHotfix? MrFechada = null);
 
     // Pedido de hotfix (ADR-0027): issue `Hotfix: <motivo>` com label `ready-for-human`. Funções puras; nunca lançam.
     public static class LeitorDeHotfix
@@ -73,15 +74,20 @@ namespace Esteira.Application.Fatias
                 var escolhida = Escolher(citam, "merged") ?? Escolher(citam, "opened");
 
                 lidos.Add(escolhida is null
-                    ? new HotfixLido(issue.Iid, motivo, EstadoDoHotfix.AguardandoCorrecao, null)
+                    ? new HotfixLido(issue.Iid, motivo, EstadoDoHotfix.AguardandoCorrecao, null, Mr(Escolher(citam, "closed")))
                     : new HotfixLido(
                         issue.Iid, motivo,
                         escolhida.Value.Mr.Estado.Equals("merged", StringComparison.OrdinalIgnoreCase) ? EstadoDoHotfix.ProntoParaEntrega : EstadoDoHotfix.MrAberta,
-                        new MrDoHotfix(escolhida.Value.Repositorio, escolhida.Value.Mr.Iid, escolhida.Value.Mr.Titulo, escolhida.Value.Mr.Estado, escolhida.Value.Mr.BranchOrigem)));
+                        Mr(escolhida)));
             }
 
             return lidos;
         }
+
+        private static MrDoHotfix? Mr((RepositorioFatia Repositorio, MergeRequestGitLabDto Mr)? x)
+            => x is not { } v
+                ? null
+                : new MrDoHotfix(v.Repositorio, v.Mr.Iid, v.Mr.Titulo, v.Mr.Estado, v.Mr.BranchOrigem, v.Mr.StatusPipeline);
 
         private static (RepositorioFatia Repositorio, MergeRequestGitLabDto Mr)? Escolher(
             List<(RepositorioFatia Repositorio, MergeRequestGitLabDto Mr)> mrs, string estado)

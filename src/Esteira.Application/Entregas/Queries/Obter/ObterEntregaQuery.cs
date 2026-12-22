@@ -119,7 +119,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
 
     public sealed record EntregaDto(
         Guid Id, IdNomeDto Aplicacao, NomeDto AbertaPor, DateTime AbertaEm, string Estado, string? VezDe, IReadOnlyList<FluxoDaEntregaDto> Fluxos,
-        string? Nome = null);
+        string? Nome = null, string Tipo = "normal");
 
     public sealed record ObterEntregaQuery(Guid Id) : IRequest<Result<EntregaDto>>;
 
@@ -216,7 +216,8 @@ namespace Esteira.Application.Entregas.Queries.Obter
                 EnumKebab.Texto(estado.Estado),
                 estado.VezDe is null ? null : EnumKebab.Texto(estado.VezDe.Value),
                 fluxos,
-                entrega.Nome));
+                entrega.Nome,
+                EnumKebab.Texto(entrega.Tipo)));
         }
 
         // E6.5: as três permissões novas e os motivos saem das mesmas regras das rotas; sem Features:E6 ficam nulas (omitidas).

@@ -46,7 +46,7 @@ namespace Esteira.Application.Entregas.Queries.Listar
     public sealed record EntregaNaListaDto(
         Guid Id, string? Nome, IdNomeDto Aplicacao, string Situacao, string Estado, string? VezDe, DateTime AtualizadaEm,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Liberacao,
-        IReadOnlyList<string> Fatias, IReadOnlyList<FluxoNaListaDto> Fluxos);
+        IReadOnlyList<string> Fatias, IReadOnlyList<FluxoNaListaDto> Fluxos, string Tipo = "normal");
 
     public sealed record ListarEntregasQuery(
         PaginacaoDto Paginacao, string? Grupo = null, IReadOnlyList<Guid>? AplicacaoIds = null, string? Busca = null)
@@ -120,10 +120,12 @@ namespace Esteira.Application.Entregas.Queries.Listar
                 vezDe is null ? null : EnumKebab.Texto(vezDe.Value),
                 entrega.Fluxos.SelectMany(f => f.Etapas).Select(e => e.AtualizadaEm)
                     .Append(entrega.LiberacaoDecididaEm ?? entrega.AbertaEm).Append(entrega.AbertaEm).Max(),
-                regra.E7 ? Liberacao(entrega, liberacoes) : null,
+                // E3c: o hotfix não tem Liberação.
+                regra.E7 && entrega.Tipo != TipoEntrega.Hotfix ? Liberacao(entrega, liberacoes) : null,
                 entrega.Fluxos.SelectMany(f => f.Fatias).Select(f => f.CodigoFatia).Distinct().Order(StringComparer.Ordinal).ToList(),
                 entrega.Fluxos.OrderBy(f => f.Id)
-                    .Select(f => Fluxo(f, projetos.GetValueOrDefault(f.ProjetoId), regra.DoFluxo(f, emFila.Contains(f.Id), rollbacks), regra.E6 && f.Cancelado)).ToList());
+                    .Select(f => Fluxo(f, projetos.GetValueOrDefault(f.ProjetoId), regra.DoFluxo(f, emFila.Contains(f.Id), rollbacks), regra.E6 && f.Cancelado)).ToList(),
+                EnumKebab.Texto(entrega.Tipo));
         }
 
         // Resumo das Liberações das Fatias da Entrega: a falha primeiro, depois o que está sendo aplicado e o que aguarda. `liberada` só com

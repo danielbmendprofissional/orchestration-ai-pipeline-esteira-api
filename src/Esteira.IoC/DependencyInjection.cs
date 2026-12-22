@@ -40,6 +40,7 @@ namespace Esteira.IoC
             services.AddScoped<Esteira.Domain.Entregas.IEntregaRepositorio, Esteira.Data.Entregas.EntregaRepositorio>();
             services.AddScoped<Esteira.Domain.Entregas.IReservaDeFatias, Esteira.Data.Entregas.ReservaDeFatias>();
             services.AddScoped<Esteira.Domain.Entregas.IPedidoDeHotfixRepositorio, Esteira.Data.Entregas.PedidoDeHotfixRepositorio>();
+            services.AddScoped<Esteira.Application.Entregas.Hotfixes.IPedidosDeHotfixQuery, Esteira.Data.Entregas.PedidosDeHotfixQuery>();
             services.AddScoped<Esteira.Domain.Entregas.IOcupacaoAmbienteRepositorio, Esteira.Data.Entregas.OcupacaoAmbienteRepositorio>();
             services.AddScoped<Esteira.Domain.Entregas.IFilaAmbienteRepositorio, Esteira.Data.Entregas.FilaAmbienteRepositorio>();
             services.AddScoped<Esteira.Domain.Entregas.IDeployRepositorio, Esteira.Data.Entregas.DeployRepositorio>();
