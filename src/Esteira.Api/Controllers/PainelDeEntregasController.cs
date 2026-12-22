@@ -18,6 +18,7 @@ namespace Esteira.Api.Controllers
     {
         [HttpGet]
         [ProducesResponseType<PainelDeEntregasDto>(StatusCodes.Status200OK)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status400BadRequest)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
         public async Task<Result<PainelDeEntregasDto>> Obter([FromQuery] Guid[]? aplicacaoId, CancellationToken cancellationToken)
             => await mediator.Send(new PainelDeEntregasQuery(aplicacaoId), cancellationToken);
