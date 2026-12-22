@@ -60,7 +60,7 @@ namespace Esteira.Data.Entregas
             IQueryable<Problema> problemas =
                 from x in contexto.Set<EtapaFluxoEntity>().Where(DefinicoesDoPainel.EtapaComProblema)
                 join f in contexto.Set<FluxoEntity>() on x.FluxoId equals f.Id
-                where f.SuperadoEm == null
+                where f.SuperadoEm == null && f.CanceladoEm == null
                 select new Problema { EntregaId = f.EntregaId, Id = x.Id, Estado = x.Estado, CodigoFalha = x.CodigoFalha, AtualizadaEm = x.AtualizadaEm };
 
             var comProblema = abertas.Where(e => problemas.Any(p => p.EntregaId == e.Id));
@@ -103,7 +103,7 @@ namespace Esteira.Data.Entregas
             }
 
             // A versão publicada mais recente: Fluxo que vale (não superado, Entrega não cancelada) com a `prd` concluída.
-            var vivos = contexto.Set<EntregaEntity>().Where(e => e.Situacao != SituacaoEntrega.Cancelada).SelectMany(e => e.Fluxos).Where(f => f.SuperadoEm == null);
+            var vivos = contexto.Set<EntregaEntity>().Where(e => e.Situacao != SituacaoEntrega.Cancelada).SelectMany(e => e.Fluxos).Where(f => f.SuperadoEm == null && f.CanceladoEm == null);
             var projetos = await (
                 from p in contexto.Set<ProjetoEntity>()
                 join a in aplicacoes on p.AplicacaoId equals a.Id
@@ -139,7 +139,7 @@ namespace Esteira.Data.Entregas
                 where x.Etapa == EtapaDoFluxo.Qa
                     && (x.Estado == EstadoEtapa.Executando || x.Estado == EstadoEtapa.AguardandoAprovacao || x.Estado == EstadoEtapa.Bloqueada || x.Estado == EstadoEtapa.Falhou)
                 join f in contexto.Set<FluxoEntity>() on x.FluxoId equals f.Id
-                where f.SuperadoEm == null && ids.Contains(f.ProjetoId)
+                where f.SuperadoEm == null && f.CanceladoEm == null && ids.Contains(f.ProjetoId)
                 join e in contexto.Set<EntregaEntity>() on f.EntregaId equals e.Id
                 where e.Situacao == SituacaoEntrega.Aberta
                 select new LinhaDoQa(f.ProjetoId, f.Id, e.PublicId, e.Nome, x.Estado))

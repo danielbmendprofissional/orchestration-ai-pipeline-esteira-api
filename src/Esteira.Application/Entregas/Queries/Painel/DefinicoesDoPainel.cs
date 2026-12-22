@@ -17,21 +17,22 @@ namespace Esteira.Application.Entregas.Queries.Painel
         DateTime? Prd,
         DateTime? Liberacao,
         bool Superado,
-        bool EntregaCancelada)
+        bool EntregaCancelada,
+        bool FluxoCancelado = false)
     {
         // Só para a projeção por inicializador de membros (o EF não compõe filtro sobre construtor com subconsulta).
-        public MarcosDoFluxo() : this(0, default, null, null, null, null, null, false, false) { }
+        public MarcosDoFluxo() : this(0, default, null, null, null, null, null, false, false, false) { }
     }
 
     // X2 (spec 18, "Backend"): as definições do painel, uma só vez. Escritas como expressões para a API traduzi-las em SQL
     // (agregação no banco) e os testes executarem a mesma regra.
     public static class DefinicoesDoPainel
     {
-        // Fluxo superado e Entrega cancelada não contam em publicação, tempo nem gate.
-        public static readonly Expression<Func<MarcosDoFluxo, bool>> Vale = m => !m.Superado && !m.EntregaCancelada;
+        // Fluxo superado, Fluxo cancelado (E6) e Entrega cancelada não contam em publicação, tempo nem gate.
+        public static readonly Expression<Func<MarcosDoFluxo, bool>> Vale = m => !m.Superado && !m.FluxoCancelado && !m.EntregaCancelada;
 
         // Publicação: Fluxo que vale com a Etapa `prd` Concluido; a data é a conclusão dela.
-        public static readonly Expression<Func<MarcosDoFluxo, bool>> EhPublicacao = m => !m.Superado && !m.EntregaCancelada && m.Prd != null;
+        public static readonly Expression<Func<MarcosDoFluxo, bool>> EhPublicacao = m => !m.Superado && !m.FluxoCancelado && !m.EntregaCancelada && m.Prd != null;
 
         // Tempo até produção: da abertura da Entrega à conclusão de `prd`.
         public static readonly Expression<Func<MarcosDoFluxo, double?>> HorasAteProducao =
@@ -74,7 +75,8 @@ namespace Esteira.Application.Entregas.Queries.Painel
                 Prd = f.Etapas.Where(x => x.Etapa == EtapaDoFluxo.Prd && x.Estado == EstadoEtapa.Concluido).Select(x => (DateTime?)x.AtualizadaEm).FirstOrDefault(),
                 Liberacao = e.LiberacaoDecididaEm,
                 Superado = f.SuperadoEm != null,
-                EntregaCancelada = e.Situacao == SituacaoEntrega.Cancelada
+                EntregaCancelada = e.Situacao == SituacaoEntrega.Cancelada,
+                FluxoCancelado = f.CanceladoEm != null
             });
 
         // Gate = a decisão vigente: a última gravada por Fluxo, Ambiente e Momento (empate: a de maior Id).

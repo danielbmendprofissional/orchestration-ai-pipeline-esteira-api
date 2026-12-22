@@ -1,4 +1,5 @@
 using Esteira.Data.Entregas;
+using Esteira.Domain.Analises;
 using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Entregas;
 using Esteira.Integration.Tests.Aplicacoes;
@@ -76,6 +77,22 @@ namespace Esteira.Integration.Tests.Entregas
         {
             await using var ctx = ContextoDoCadastro.Novo(infra);
             await ctx.Database.ExecuteSqlRawAsync("UPDATE esteira.\"Fluxo\" SET \"SuperadoEm\" = now() WHERE \"Id\" = {0}", [fluxoId], Ct);
+        }
+
+        // E6: Fluxo cancelado (a Entrega segue aberta).
+        public async Task CancelarFluxoAsync(long fluxoId)
+        {
+            await using var ctx = ContextoDoCadastro.Novo(infra);
+            await ctx.Database.ExecuteSqlRawAsync("UPDATE esteira.\"Fluxo\" SET \"CanceladoEm\" = now(), \"CanceladoPorSub\" = 'sub-teste', \"CanceladoPorNome\" = 'Teste', "
+                + "\"MotivoCancelamento\" = 'cancelado no teste', \"DestinoDoCodigo\" = 'reverter' WHERE \"Id\" = {0}", [fluxoId], Ct);
+        }
+
+        public async Task DecidirGateAsync(long fluxoId, AmbienteDeploy ambiente, DecisaoGate decisao, DateTime em, long pipeline)
+        {
+            await using var ctx = ContextoDoCadastro.Novo(infra);
+            ctx.Add(DecisaoDoGateEntity.Criar(
+                fluxoId, ambiente, MomentoDoGate.Gate, new AvaliacaoDoGate(decisao, new ContagemDeSeveridade(0, 0, 0, 0), null), pipeline, em));
+            await ctx.SaveChangesAsync(Ct);
         }
 
         public async Task CancelarEntregaAsync(long fluxoId)

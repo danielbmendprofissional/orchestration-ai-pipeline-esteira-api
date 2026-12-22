@@ -12,8 +12,8 @@ namespace Esteira.Application.Tests.Entregas
 
         private static MarcosDoFluxo Fluxo(
             DateTime? qa = null, DateTime? hml = null, DateTime? prd = null, DateTime? liberacao = null,
-            bool superado = false, bool cancelada = false, DateTime? abertura = null)
-            => new(1, T0, abertura ?? T0, qa, hml, prd, liberacao, superado, cancelada);
+            bool superado = false, bool cancelada = false, DateTime? abertura = null, bool fluxoCancelado = false)
+            => new(1, T0, abertura ?? T0, qa, hml, prd, liberacao, superado, cancelada, fluxoCancelado);
 
         private static double? Horas(EtapaDoPainel etapa, MarcosDoFluxo m) => DefinicoesDoPainel.HorasDa(etapa).Compile()(m);
 
@@ -28,6 +28,7 @@ namespace Esteira.Application.Tests.Entregas
 
         [Fact, DisplayName("Critério 6: Entrega cancelada não tem Publicação")]
         public void CanceladaNaoPublica() => DefinicoesDoPainel.EhPublicacao.Compile()(Fluxo(prd: T0.AddHours(5), cancelada: true)).Should().BeFalse();
+[Fact, DisplayName("Fluxo cancelado (E6) não é Publicação nem Vale")] public void FluxoCanceladoNaoPublica() { DefinicoesDoPainel.EhPublicacao.Compile()(Fluxo(prd: T0.AddHours(5), fluxoCancelado: true)).Should().BeFalse(); DefinicoesDoPainel.Vale.Compile()(Fluxo(prd: T0.AddHours(5), fluxoCancelado: true)).Should().BeFalse(); }
 
         [Fact, DisplayName("Critério 8: tempo até produção vai da abertura da Entrega à conclusão de prd, em horas")]
         public void TempoAteProducao() => DefinicoesDoPainel.HorasAteProducao.Compile()(Fluxo(prd: T0.AddHours(36))).Should().Be(36);
