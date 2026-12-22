@@ -17,6 +17,7 @@ namespace Esteira.Integration.Tests.Entregas
 {
     // E4 review r11/r12: o cancelamento da pipeline órfã leva a pipeline na chave de idempotência (índice único real em AcaoBot).
     [Trait("Fatia", "E4")]
+    [Trait("Fatia", "X6")]
     public class CancelamentoOrfaoE4Tests(InfraestruturaFixture infra)
     {
         private static CancellationToken Ct => TestContext.Current.CancellationToken;
