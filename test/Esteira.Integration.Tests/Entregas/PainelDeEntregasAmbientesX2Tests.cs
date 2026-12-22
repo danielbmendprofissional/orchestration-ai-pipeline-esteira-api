@@ -3,10 +3,12 @@ using System.Net;
 using System.Text.Json.Nodes;
 using AwesomeAssertions;
 using Esteira.Domain.Aplicacoes;
+using Esteira.Integration.Tests.Aplicacoes;
 using Esteira.Integration.Tests.Excecoes;
 using Esteira.Integration.Tests.Http;
 using Esteira.Integration.Tests.Infraestrutura;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
 
 namespace Esteira.Integration.Tests.Entregas
 {
@@ -186,6 +188,26 @@ namespace Esteira.Integration.Tests.Entregas
             (await PainelAsync(c, $"?aplicacaoId={c.Aplicacao.PublicId}"))["ambientes"]!.AsArray().Should().HaveCount(2);
             (await PainelAsync(c, $"?aplicacaoId={alheia.Aplicacao.PublicId}"))["ambientes"]!.AsArray().Should().BeEmpty();
             outra.Should().NotBeNull();
+        }
+
+        [Fact, DisplayName("Critério 12: Projeto inativo e Projeto da própria Esteira não entram na grade")]
+        public async Task ProjetoInativoEDaEsteiraFicamFora()
+        {
+            var c = await CenarioDoPainelX2.CriarAsync(_infra, Prefixo);
+            await c.NovoProjetoAsync("ativo-api");
+            var inativo = await c.NovoProjetoAsync("inativo-api");
+            await c.NovoProjetoAsync("esteira-api");
+            await using (var ctx = ContextoDoCadastro.Novo(_infra))
+            {
+                var p = await ctx.Set<ProjetoEntity>().FindAsync(inativo.Id);
+                p!.Alterar(p.Stack, false);
+                await ctx.SaveChangesAsync();
+            }
+
+            var painel = await PainelAsync(c);
+            var nomes = painel["ambientes"]!.AsArray().Select(a => a!["projeto"]!["nome"]!.GetValue<string>()).ToList();
+
+            nomes.Should().Equal("ativo-api");
         }
 
         public async ValueTask DisposeAsync() => await ResiduoX2.EncerrarAsync(_infra, Prefixo);

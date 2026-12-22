@@ -107,6 +107,8 @@ namespace Esteira.Data.Entregas
             var projetos = await (
                 from p in contexto.Set<ProjetoEntity>()
                 join a in aplicacoes on p.AplicacaoId equals a.Id
+                where a.Ativa && p.Ativo && !p.Caminho.EndsWith("/esteira-api") && !p.Caminho.EndsWith("/esteira-frontend")
+                    && p.Caminho != "esteira-api" && p.Caminho != "esteira-frontend"
                 orderby a.Nome, p.Nome, p.Id
                 select new LinhaDoProjeto(p.Id, p.PublicId, p.Nome, a.PublicId, a.Nome,
                     vivos.Where(f => f.ProjetoId == p.Id && f.Versao != null && f.Etapas.Any(x => x.Etapa == EtapaDoFluxo.Prd && x.Estado == EstadoEtapa.Concluido))
