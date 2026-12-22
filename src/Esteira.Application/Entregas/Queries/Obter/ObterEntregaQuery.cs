@@ -39,7 +39,9 @@ namespace Esteira.Application.Entregas.Queries.Obter
         IReadOnlyList<Esteira.Domain.Entregas.FluxoEntity>? FluxosDosProjetos = null,
         IReadOnlyList<(long ProjetoId, long DependeDeProjetoId)>? Dependencias = null,
         // E3c.6: Id da Pessoa que pediu o hotfix (só na Entrega de hotfix); quem pediu não aprova o QA nem o HML.
-        long? PedidoDeHotfixPorPessoaId = null);
+        long? PedidoDeHotfixPorPessoaId = null,
+        // E3c: issue e motivo do pedido (só na Entrega de hotfix), para a tela mostrar a correção mesmo com a Entrega concluída.
+        long? PedidoDeHotfixIssue = null, string? PedidoDeHotfixMotivo = null);
 
     // E7.6: o que a Liberação tem sobre a Entrega. Fatias = as LiberacaoDaFatia da Entrega; Flags = as linhas de flag de produção dos Projetos dos
     // Fluxos; Divergentes = (Projeto, Fatia) com DivergenciaDeFlag aberta.
@@ -121,7 +123,11 @@ namespace Esteira.Application.Entregas.Queries.Obter
 
     public sealed record EntregaDto(
         Guid Id, IdNomeDto Aplicacao, NomeDto AbertaPor, DateTime AbertaEm, string Estado, string? VezDe, IReadOnlyList<FluxoDaEntregaDto> Fluxos,
-        string? Nome = null, string Tipo = "normal");
+        string? Nome = null, string Tipo = "normal",
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] HotfixDaEntregaDto? Hotfix = null);
+
+    // E3c: o pedido que originou a Entrega de hotfix (omitido nas demais).
+    public sealed record HotfixDaEntregaDto(long Issue, string Motivo);
 
     public sealed record ObterEntregaQuery(Guid Id) : IRequest<Result<EntregaDto>>;
 
@@ -224,7 +230,8 @@ namespace Esteira.Application.Entregas.Queries.Obter
                 estado.VezDe is null ? null : EnumKebab.Texto(estado.VezDe.Value),
                 fluxos,
                 entrega.Nome,
-                EnumKebab.Texto(entrega.Tipo)));
+                EnumKebab.Texto(entrega.Tipo),
+                leitura.PedidoDeHotfixIssue is { } issue && leitura.PedidoDeHotfixMotivo is { } motivo ? new HotfixDaEntregaDto(issue, motivo) : null));
         }
 
         // E6.5: as três permissões novas e os motivos saem das mesmas regras das rotas; sem Features:E6 ficam nulas (omitidas).

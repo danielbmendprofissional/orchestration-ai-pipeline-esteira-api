@@ -8,6 +8,7 @@ using Esteira.Application.Entregas.Orquestracao;
 using Esteira.Application.Entregas.Pipeline;
 using Esteira.Application.Common.Paginacao;
 using Esteira.Application.Entregas.Queries.Listar;
+using Esteira.Application.Entregas.Queries.Obter;
 using Esteira.Application.Interfaces.Aplicacoes;
 using Esteira.Application.Interfaces.Auditoria;
 using Esteira.Application.Interfaces.Fatias;
@@ -129,6 +130,24 @@ namespace Esteira.Application.Tests.Entregas
             var pagina = await new ListarEntregasHandler(lista, Substitute.For<IUsuarioAtual>(), _opcoes).Handle(new ListarEntregasQuery(paginacao), Ct);
 
             (pagina.Value.Itens.Single().Estado, pagina.Value.Itens.Single().VezDe).Should().Be(("concluida", (string?)null));
+        }
+
+        [Fact, DisplayName("27: a leitura da Entrega de hotfix traz motivo e issue do pedido, mesmo concluída")]
+        public async Task LeituraTrazMotivoEIssue()
+        {
+            ConcluirProducao();
+            var query = Substitute.For<IEntregaQuery>();
+            query.ObterAsync(_entrega.PublicId, Arg.Any<CancellationToken>()).Returns(new EntregaParaLeitura(
+                _entrega, Guid.NewGuid(), "App", "Quem Abriu", [new ProjetoDoFluxo(ProjetoId, _projeto.PublicId, "api", "grupo/api")],
+                PedidoDeHotfixIssue: 42, PedidoDeHotfixMotivo: "Login quebrado"));
+            var autorizacao = Substitute.For<IAutorizacaoAplicacao>();
+            autorizacao.ObterAcessoAsync(AppId, Arg.Any<CancellationToken>()).Returns(new AcessoAplicacao(true, []));
+
+            var r = await new ObterEntregaHandler(query, autorizacao, Substitute.For<IUrlDoGitLab>(), orquestracao: _opcoes)
+                .Handle(new ObterEntregaQuery(_entrega.PublicId), Ct);
+
+            r.Value.Hotfix.Should().NotBeNull();
+            (r.Value.Hotfix!.Issue, r.Value.Hotfix.Motivo).Should().Be((42L, "Login quebrado"));
         }
 
         [Fact, DisplayName("22: o rótulo do hotfix é aceito com a Entrega já encerrada")]
