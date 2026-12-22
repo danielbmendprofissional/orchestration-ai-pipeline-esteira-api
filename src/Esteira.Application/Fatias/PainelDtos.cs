@@ -9,7 +9,7 @@ namespace Esteira.Application.Fatias
         IReadOnlyList<string> Repositorios, bool SpecDisponivel,
         Decisoes.AcoesDaFatiaDto? Acoes = null, Decisoes.ReviewDaFatiaDto? Review = null, string? Decisao = null,
         bool Flag = true, IReadOnlyList<string>? DependeDe = null, Guid? EntregaId = null,
-        LiberacaoDaFatiaDto? Liberacao = null, PermissoesDaLiberacaoDto? Permissoes = null,
+        LiberacaoDoPainelDto? Liberacao = null, PermissoesDaLiberacaoDto? Permissoes = null,
         bool Contract = false, ExclusaoDaFatiaDto? Exclusao = null);
 
     // E8: a Fatia excluída enquanto Pronta (`FatiaExcluida`); só com `Features:E8` ligada. `IssueDeLimpeza` nulo = o GitLab falhou ao criar.
@@ -23,8 +23,13 @@ namespace Esteira.Application.Fatias
     // E7b: só nas linhas aguardando-liberacao/liberada/excluida (nulo nas demais, e com `Features:E7b` desligada).
     // `Estado`: aguardando | liberando | liberada | falha-ao-liberar | excluida. `IdadeDias`: dias inteiros desde a publicação (UTC).
     // `EntregaId`: PublicId da Entrega de origem. Nome e motivo são dado (nunca HTML).
-    public sealed record LiberacaoDaFatiaDto(
-        string Estado, int IdadeDias, bool LiberadaDepois, string? DecididaPor, string? ExcluidaPor, string? MotivoExclusao, Guid EntregaId,
+    public sealed record LiberacaoDoPainelDto(
+        string Estado, int IdadeDias, bool LiberadaDepois,
+        // X7: nulos já não saíam no JSON (NullValueHandling.Ignore); o atributo diz isso ao OpenAPI.
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? DecididaPor,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? ExcluidaPor,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? MotivoExclusao,
+        Guid EntregaId,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? Vencida = null,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? PrazoDias = null);
 

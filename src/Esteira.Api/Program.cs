@@ -81,7 +81,7 @@ builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ErroInesperadoHandler>();
 
 // Dois documentos: `v1` (front, sessão) e `pipeline-v2` (pipeline, id_token); o GroupName do controller os separa (ADR-0013).
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(o => o.AddSchemaTransformer(Esteira.Api.OpenApi.TransformadorDoContratoDoFront.Aplicar));
 // Rota sem grupo entra no `v1` (padrão do ASP.NET); o `pipeline-v2` só aceita o que declara o próprio grupo.
 builder.Services.AddOpenApi(PipelineV2Controller.DocumentoOpenApi, o =>
 {
