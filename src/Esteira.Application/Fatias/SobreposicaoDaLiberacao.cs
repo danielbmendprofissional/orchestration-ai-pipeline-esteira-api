@@ -42,7 +42,7 @@ namespace Esteira.Application.Fatias
         // Sem linha na tabela (ou desligado): o estado lido do GitLab, sem `liberacao` nem `permissoes`.
         // E8 (`Exclusoes` carregadas só com a flag ligada): a `FatiaExcluida` vira Excluída com `exclusao`; a Pronta sem linha, com flag
         // conhecido e fora de Entrega aberta (`entregaId` nulo), ganha `podeExcluir` para quem tem `ExcluirFatia`.
-        public (EstadoDaFatia Estado, LiberacaoDaFatiaDto? Liberacao, PermissoesDaLiberacaoDto? Permissoes, ExclusaoDaFatiaDto? Exclusao) Sobrepor(
+        public (EstadoDaFatia Estado, LiberacaoDoPainelDto? Liberacao, PermissoesDaLiberacaoDto? Permissoes, ExclusaoDaFatiaDto? Exclusao) Sobrepor(
             AplicacaoNoPainel app, FatiaLida fatia, Guid? entregaId = null, IReadOnlyList<FatiaLida>? mapa = null)
         {
             if (!_ligado || !_porAplicacao.TryGetValue(app.Id, out var dados))
@@ -78,7 +78,7 @@ namespace Esteira.Application.Fatias
                 var issue = l.IssueDeLimpezaNumero is { } n ? DestinoDaLimpeza.De(app, null)?.Issue(n) ?? new IssueDeLimpezaDto(n, null) : null;
                 var idade = Dias(_agora, l.ExcluidaEm ?? l.CriadaEm);
                 var pendente = LimpezaPendente(mapa, codigo);
-                var excluida = new LiberacaoDaFatiaDto(
+                var excluida = new LiberacaoDoPainelDto(
                     EnumKebab.Texto(l.Estado), Dias(_agora, l.CriadaEm), l.LiberadaDepois,
                     l.DecididaPorNome is null ? null : PainelErros.Cortar(l.DecididaPorNome),
                     l.ExcluidaPorNome is null ? null : PainelErros.Cortar(l.ExcluidaPorNome),
@@ -99,7 +99,7 @@ namespace Esteira.Application.Fatias
 
             // Sem a decisão da Liberação da Entrega de origem (E7), a Fatia é candidata a ela: o estado fica, mas sem liberar/excluir aqui.
             var aguardando = l.Estado == EstadoLiberacao.Aguardando && !l.SemFlag && l.EntregaDecidida;
-            var dto = new LiberacaoDaFatiaDto(
+            var dto = new LiberacaoDoPainelDto(
                 EnumKebab.Texto(l.Estado), Math.Max(0, (int)(_agora - l.CriadaEm).TotalDays), l.LiberadaDepois,
                 l.DecididaPorNome is null ? null : PainelErros.Cortar(l.DecididaPorNome),
                 l.ExcluidaPorNome is null ? null : PainelErros.Cortar(l.ExcluidaPorNome),
