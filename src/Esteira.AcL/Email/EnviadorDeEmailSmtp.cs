@@ -19,6 +19,10 @@ namespace Esteira.AcL.Email
         private static readonly Erro Falhou = new(
             "email.falha-no-envio", "Não foi possível enviar o e-mail agora.", TipoErro.Unavailable);
 
+        // `Smtp:Remetente` vazio (variável de ambiente em branco) cai no usuário e, sem ele, no padrão; não chega ao Parse.
+        public static string EscolherRemetente(SmtpOptions o)
+            => !string.IsNullOrWhiteSpace(o.Remetente) ? o.Remetente : !string.IsNullOrWhiteSpace(o.Usuario) ? o.Usuario : "esteira@localhost";
+
         public async Task<Result> EnviarAsync(string destinatario, EmailMontado email, CancellationToken cancellationToken = default)
         {
             var o = opcoes.Value;
@@ -28,7 +32,7 @@ namespace Esteira.AcL.Email
             try
             {
                 var mensagem = new MimeMessage();
-                mensagem.From.Add(MailboxAddress.Parse(o.Remetente ?? o.Usuario ?? "esteira@localhost"));
+                mensagem.From.Add(MailboxAddress.Parse(EscolherRemetente(o)));
                 mensagem.To.Add(MailboxAddress.Parse(destinatario));
                 mensagem.Subject = email.Assunto;
                 mensagem.Body = new BodyBuilder { TextBody = email.Texto, HtmlBody = email.Html }.ToMessageBody();

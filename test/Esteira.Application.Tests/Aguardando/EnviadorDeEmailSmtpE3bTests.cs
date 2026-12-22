@@ -10,6 +10,14 @@ namespace Esteira.Application.Tests.Aguardando
     public class EnviadorDeEmailSmtpE3bTests
     {
         [Theory]
+        [InlineData(null, null, "esteira@localhost")]
+        [InlineData("", "", "esteira@localhost")]
+        [InlineData("  ", "bot@x.com", "bot@x.com")]
+        [InlineData("esteira@x.com", "bot@x.com", "esteira@x.com")]
+        public void Remetente_vazio_ou_em_branco_cai_no_proximo_da_cadeia(string? remetente, string? usuario, string esperado)
+            => EnviadorDeEmailSmtp.EscolherRemetente(new SmtpOptions { Remetente = remetente, Usuario = usuario }).Should().Be(esperado);
+
+        [Theory]
         [InlineData(null)]
         [InlineData("")]
         [InlineData("   ")]
