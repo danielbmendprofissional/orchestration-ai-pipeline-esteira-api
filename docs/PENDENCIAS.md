@@ -114,3 +114,7 @@ Configuração: só as chaves do contrato (`../docs/agents/infra-local.md`: `Con
 - [x] **Merge preso ao `sha` da cabeça (achado de segurança, médio).** O `aprovar` confere a pipeline verde no GET, mas o `PUT /merge` não manda `sha`: um commit empurrado na branch entre os dois entraria na `main` sem CI verde, como o bot. Corrigir passando `sha = mr.ShaCabeca` (o DTO já tem) e tratando o 409 como `gitlab.merge-recusado`; muda a assinatura de `IGitLab.MergearMergeRequestAsync` (a spec congelou a porta com `IGitLabLeituraEEscritaDaAcaoTests`) e os 4 fakes de integração.
 - [ ] **Citação do humano ainda notifica (baixo).** `@usuario`, `@grupo`, `@all`, `#n` e `!n` continuam ativos dentro da citação postada pelo bot; mitigar com caractere de largura zero depois de `@` ou aceitar e documentar.
 - [x] **Desvincular Fluxo já publicado:** a LiberacaoDaFatia e o RollbackDoProjeto aberto do Fluxo desvinculado passam para a Entrega nova (E6). Fica só o histórico de rollback já encerrado, que segue na Entrega original.
+
+## Da E1c (2026-12-21)
+
+- [ ] **Testes de integração intermitentes:** `LeitorDeDivergenciaDeFlagE7Tests.AbreResolveEFicaIncompleta` e `AbrirReviewIntegracaoTests.Sequencial_nao_duplica` falharam na suite completa e passaram isolados.
