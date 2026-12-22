@@ -28,7 +28,7 @@ namespace Esteira.Application.Analises.Queries
     // (o Achado continua visível).
     public sealed record AchadoDto(
         string Severidade, string Titulo, string? RegraId, string? Arquivo, int? Linha, string? Descricao,
-        string ChaveDoTipo = "", bool Coberto = false, Guid? ExcecaoId = null);
+        [property: System.Text.Json.Serialization.JsonRequired] string ChaveDoTipo = "", bool Coberto = false, Guid? ExcecaoId = null);
 
     public sealed record FluxoLocalizado(long AplicacaoId, long FluxoId);
 

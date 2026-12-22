@@ -24,7 +24,12 @@ namespace Esteira.Application.Fatias
     // `Estado`: aguardando | liberando | liberada | falha-ao-liberar | excluida. `IdadeDias`: dias inteiros desde a publicação (UTC).
     // `EntregaId`: PublicId da Entrega de origem. Nome e motivo são dado (nunca HTML).
     public sealed record LiberacaoDoPainelDto(
-        string Estado, int IdadeDias, bool LiberadaDepois, string? DecididaPor, string? ExcluidaPor, string? MotivoExclusao, Guid EntregaId,
+        string Estado, int IdadeDias, bool LiberadaDepois,
+        // X7: nulos já não saíam no JSON (NullValueHandling.Ignore); o atributo diz isso ao OpenAPI.
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? DecididaPor,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? ExcluidaPor,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? MotivoExclusao,
+        Guid EntregaId,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? Vencida = null,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? PrazoDias = null);
 
