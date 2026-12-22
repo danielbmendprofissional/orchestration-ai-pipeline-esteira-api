@@ -8,8 +8,7 @@ using MediatR;
 
 namespace Esteira.Application.Entregas.Queries.Painel
 {
-    // X2: painel de indicadores da lista de Entregas. Só leitura. O contrato já tem a forma final; publicações, gate, tempos, cartões
-    // (além de `abertas`) e ambientes são preenchidos pelas tasks X2.2 e X2.3.
+    // X2: painel de indicadores da lista de Entregas. Só leitura.
     public sealed record AbertasDto(int Total, int Aplicacoes);
 
     public sealed record EntregaBloqueadaDto(Guid Id, string? Nome, string Motivo);
@@ -49,7 +48,7 @@ namespace Esteira.Application.Entregas.Queries.Painel
         IReadOnlyList<TempoPorEtapaDto> TempoPorEtapa,
         IReadOnlyList<ProjetoDoPainelDto> Ambientes);
 
-    // O que a consulta lê do banco, no escopo da pessoa. Cresce nas tasks X2.2 e X2.3.
+    // O que a consulta lê do banco, no escopo da pessoa.
     // `Publicacoes` e `Gate` têm um item por semana da janela (a mesma ordem de `Semanas`).
     public sealed record TempoMedioDoPainel(double? Horas, int Amostra);
 
