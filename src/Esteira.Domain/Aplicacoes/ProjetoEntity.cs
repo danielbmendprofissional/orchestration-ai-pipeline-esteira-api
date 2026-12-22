@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Esteira.Domain.Common.Base;
 using Esteira.Domain.Common.Validations;
 
@@ -16,8 +17,20 @@ namespace Esteira.Domain.Aplicacoes
 
         // E4 (ADR-0025): os repositórios da própria Esteira rodam com ESTEIRA_FALLBACK=true e ficam fora do esquema de Entrega/Fluxo.
         // Reconhecidos pelo último segmento do caminho; a Esteira não enxerga a variável de CI do repositório.
-        public bool DaPropriaEsteira
-            => Caminho.Split('/')[^1] is "esteira-api" or "esteira-frontend";
+        public const string NomeDaApi = "esteira-api";
+        public const string NomeDoFrontend = "esteira-frontend";
+
+        // A regra, uma só vez: expressão que o EF traduz em SQL (painel X2) e que a propriedade em memória reaproveita.
+        public static readonly Expression<Func<ProjetoEntity, bool>> EhDaPropriaEsteira = p =>
+            p.Caminho == NomeDaApi || p.Caminho.EndsWith("/" + NomeDaApi) || p.Caminho == NomeDoFrontend || p.Caminho.EndsWith("/" + NomeDoFrontend);
+
+        // O complemento, derivado da mesma expressão (para `Where` na consulta).
+        public static readonly Expression<Func<ProjetoEntity, bool>> ForaDaPropriaEsteira =
+            Expression.Lambda<Func<ProjetoEntity, bool>>(Expression.Not(EhDaPropriaEsteira.Body), EhDaPropriaEsteira.Parameters);
+
+        private static readonly Func<ProjetoEntity, bool> DaPropriaEsteiraCompilada = EhDaPropriaEsteira.Compile();
+
+        public bool DaPropriaEsteira => DaPropriaEsteiraCompilada(this);
 
         // Dados vêm do GitLab (não é digitação do usuário): valor inválido é erro de programação.
         public static ProjetoEntity Criar(long aplicacaoId, long projetoGitLabId, string caminho, string nome, Stack stack)
