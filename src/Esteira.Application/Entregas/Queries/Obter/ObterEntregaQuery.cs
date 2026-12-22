@@ -151,11 +151,9 @@ namespace Esteira.Application.Entregas.Queries.Obter
             var rollbacks = e6 ? leitura.Rollbacks ?? [] : [];
             var contextoE6 = new LeituraDoCancelamentoERollback.Contexto(
                 rollbacks, leitura.FluxosDosProjetos ?? entrega.Fluxos, leitura.Dependencias ?? [], projetos);
-            var emRollback = LeituraDoCancelamentoERollback.FluxosEmRollback(entrega, rollbacks);
             var dadosE7 = e7 ? leitura.Liberacao ?? new LiberacaoDaLeitura([], [], []) : null;
-            var estado = dadosE7 is null
-                ? EstadoDaEntrega.Calcular(entrega.Fluxos, emRollback)
-                : entrega.EstadoComLiberacao([.. dadosE7.Fatias.Where(l => l.DecididaEm is not null && !l.LiberadaDepois).Select(l => l.Estado)], emRollback);
+            var regra = EstadoNaLeitura.De(orquestracao);
+            var estado = regra.DaEntrega(entrega, rollbacks, dadosE7?.Fatias ?? []);
             var abriu = false;
             if ((e3 || e7) && pessoas is not null && usuario is not null)
                 abriu = (await pessoas.ObterPorSubAsync(usuario.Id, cancellationToken))?.Id == entrega.AbertaPorPessoaId;
@@ -172,7 +170,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
             {
                 var projeto = projetos.GetValueOrDefault(f.ProjetoId);
                 var naFila = !f.Vivo ? null : o?.Fila.FirstOrDefault(x => x.FluxoId == f.Id);
-                var estadoDoFluxo = EstadoDoFluxo.Calcular(f, emFila: naFila is not null, projetoEmRollback: e6 && LeituraDoCancelamentoERollback.ProjetoEmRollback(rollbacks, f.ProjetoId));
+                var estadoDoFluxo = regra.DoFluxo(f, naFila is not null, rollbacks);
                 return new FluxoDaEntregaDto(
                     f.PublicId,
                     new IdNomeDto(projeto?.PublicId ?? Guid.Empty, projeto?.Nome ?? string.Empty),

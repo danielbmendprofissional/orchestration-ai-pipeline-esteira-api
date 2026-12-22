@@ -115,12 +115,21 @@ namespace Esteira.Data.Entregas
                 .Select(p => new ProjetoDoFluxo(p.Id, p.PublicId, p.Nome, p.Caminho, p.DaPropriaEsteira))
                 .ToListAsync(ct);
 
+            // O que o estado de cada item usa, em lote para a página (mesmos dados que a leitura da Entrega).
+            var fluxoIds = entregas.Values.SelectMany(e => e.Fluxos).Select(f => f.Id).ToList();
+            var emFila = (await contexto.Set<FilaAmbienteEntity>().Where(f => fluxoIds.Contains(f.FluxoId)).Select(f => f.FluxoId).ToListAsync(ct))
+                .ToHashSet();
+            var rollbacks = await contexto.Set<RollbackDoProjetoEntity>().Where(r => projetoIds.Contains(r.ProjetoId)).ToListAsync(ct);
+            var liberacoes = (await contexto.Set<LiberacaoDaFatiaEntity>().Where(l => ids.Contains(l.EntregaId)).ToListAsync(ct))
+                .ToLookup(l => l.EntregaId);
+
             return ids.Select(id =>
             {
                 var entrega = entregas[id];
                 var aplicacao = aplicacoes[entrega.AplicacaoId];
                 var dela = entrega.Fluxos.Select(f => f.ProjetoId).ToHashSet();
-                return new EntregaDaLista(entrega, aplicacao.PublicId, aplicacao.Nome, projetos.Where(p => dela.Contains(p.Id)).ToList());
+                return new EntregaDaLista(entrega, aplicacao.PublicId, aplicacao.Nome, projetos.Where(p => dela.Contains(p.Id)).ToList(),
+                    emFila, rollbacks.Where(r => dela.Contains(r.ProjetoId)).ToList(), liberacoes[id].ToList());
             }).ToList();
         }
     }

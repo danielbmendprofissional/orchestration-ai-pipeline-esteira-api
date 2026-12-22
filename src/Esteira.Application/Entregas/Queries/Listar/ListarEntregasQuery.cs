@@ -9,8 +9,12 @@ using MediatR;
 
 namespace Esteira.Application.Entregas.Queries.Listar
 {
-    // A Entrega da página (com Fluxos, Fatias e Etapas) e os nomes que o item precisa.
-    public sealed record EntregaDaLista(EntregaEntity Entrega, Guid AplicacaoPublicId, string AplicacaoNome, IReadOnlyList<ProjetoDoFluxo> Projetos);
+    // A Entrega da página (com Fluxos, Fatias e Etapas) e os nomes que o item precisa; mais o que o estado usa, lido em lote para a página:
+    // os Fluxos em fila, os rollbacks dos Projetos e as Liberações da Entrega.
+    public sealed record EntregaDaLista(
+        EntregaEntity Entrega, Guid AplicacaoPublicId, string AplicacaoNome, IReadOnlyList<ProjetoDoFluxo> Projetos,
+        IReadOnlyCollection<long>? FluxosEmFila = null, IReadOnlyList<RollbackDoProjetoEntity>? Rollbacks = null,
+        IReadOnlyList<LiberacaoDaFatiaEntity>? Liberacoes = null);
 
     // As abas da lista, pela situação gravada: a Encerrada com todos os Fluxos superados conta em `canceladas`.
     public static class GruposDeEntrega
@@ -51,7 +55,7 @@ namespace Esteira.Application.Entregas.Queries.Listar
     public sealed record ContarEntregasQuery(IReadOnlyList<Guid>? AplicacaoIds, string? Busca) : IRequest<Result<ContagensDeEntregaDto>>;
 
     // E1c: quem vê é quem tem papel na Aplicação (MOR: todas); o escopo é aplicado na consulta.
-    public sealed class ListarEntregasHandler(IListaDeEntregasQuery query, IUsuarioAtual usuario)
+    public sealed class ListarEntregasHandler(IListaDeEntregasQuery query, IUsuarioAtual usuario, IOpcoesDaOrquestracao? orquestracao = null)
         : IRequestHandler<ListarEntregasQuery, Result<PaginaDto<EntregaNaListaDto>>>,
           IRequestHandler<ContarEntregasQuery, Result<ContagensDeEntregaDto>>
     {
@@ -72,22 +76,26 @@ namespace Esteira.Application.Entregas.Queries.Listar
             if (!pagina.IsSuccess)
                 return Result<PaginaDto<EntregaNaListaDto>>.Falha([.. pagina.Errors]);
 
+            var regra = EstadoNaLeitura.De(orquestracao);
             return Result<PaginaDto<EntregaNaListaDto>>.Sucesso(new PaginaDto<EntregaNaListaDto>
             {
-                Itens = pagina.Value.Itens.Select(Item).ToList(),
+                Itens = pagina.Value.Itens.Select(lida => Item(lida, regra)).ToList(),
                 Pagina = pagina.Value.Pagina,
                 TamanhoPagina = pagina.Value.TamanhoPagina,
                 Total = pagina.Value.Total
             });
         }
 
-        private static EntregaNaListaDto Item(EntregaDaLista lida)
+        private static EntregaNaListaDto Item(EntregaDaLista lida, EstadoNaLeitura regra)
         {
             var entrega = lida.Entrega;
             var projetos = lida.Projetos.ToDictionary(p => p.Id);
             // Abas da lista: a Encerrada com todos os Fluxos superados conta como cancelada. A Cancelada não tem estado calculado nem vez.
             var cancelada = entrega.Situacao == SituacaoEntrega.Cancelada;
-            var estado = EstadoDaEntrega.Calcular(entrega.Fluxos);
+            var rollbacks = lida.Rollbacks ?? [];
+            var liberacoes = lida.Liberacoes ?? [];
+            var emFila = lida.FluxosEmFila ?? [];
+            var estado = regra.DaEntrega(entrega, rollbacks, liberacoes);
             var situacao = entrega.Situacao == SituacaoEntrega.Aberta ? "aberta"
                 : cancelada || estado.Estado == EstadoEntrega.Superada ? "cancelada"
                 : "concluida";
@@ -102,15 +110,33 @@ namespace Esteira.Application.Entregas.Queries.Listar
                 vezDe is null ? null : EnumKebab.Texto(vezDe.Value),
                 entrega.Fluxos.SelectMany(f => f.Etapas).Select(e => e.AtualizadaEm)
                     .Append(entrega.LiberacaoDecididaEm ?? entrega.AbertaEm).Append(entrega.AbertaEm).Max(),
-                null,
+                regra.E7 ? Liberacao(entrega, liberacoes) : null,
                 entrega.Fluxos.SelectMany(f => f.Fatias).Select(f => f.CodigoFatia).Distinct().Order(StringComparer.Ordinal).ToList(),
-                entrega.Fluxos.OrderBy(f => f.Id).Select(f => Fluxo(f, projetos.GetValueOrDefault(f.ProjetoId))).ToList());
+                entrega.Fluxos.OrderBy(f => f.Id)
+                    .Select(f => Fluxo(f, projetos.GetValueOrDefault(f.ProjetoId), regra.DoFluxo(f, emFila.Contains(f.Id), rollbacks))).ToList());
         }
 
-        private static FluxoNaListaDto Fluxo(FluxoEntity fluxo, ProjetoDoFluxo? projeto)
+        // Resumo das Liberações das Fatias da Entrega: a falha primeiro, depois o que está sendo aplicado e o que aguarda. `liberada` só com
+        // todas as Fatias dos Fluxos vivos já com Liberação (antes da produção a Fatia não tem linha). Excluída não conta.
+        private static string Liberacao(EntregaEntity entrega, IReadOnlyList<LiberacaoDaFatiaEntity> liberacoes)
+        {
+            var estados = liberacoes.Select(l => l.Estado).Where(e => e != EstadoLiberacao.Excluida).ToHashSet();
+            if (estados.Contains(EstadoLiberacao.FalhaAoLiberar))
+                return "falha";
+            if (estados.Contains(EstadoLiberacao.Liberando))
+                return "liberando";
+            if (estados.Contains(EstadoLiberacao.Aguardando))
+                return "aguardando";
+
+            var comLiberacao = liberacoes.Select(l => l.CodigoFatia).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var todas = entrega.Fluxos.Where(f => f.Vivo).SelectMany(f => f.Fatias).All(f => comLiberacao.Contains(f.CodigoFatia));
+            return estados.Count > 0 && todas ? "liberada" : "nao-iniciada";
+        }
+
+        private static FluxoNaListaDto Fluxo(FluxoEntity fluxo, ProjetoDoFluxo? projeto, EstadoDoFluxo estado)
             => new(
                 new IdNomeDto(projeto?.PublicId ?? Guid.Empty, projeto?.Nome ?? string.Empty),
-                EnumKebab.Texto(EstadoDoFluxo.Calcular(fluxo, emFila: false).Estado),
+                EnumKebab.Texto(estado.Estado),
                 fluxo.Versao,
                 fluxo.Etapas.OrderBy(e => e.Etapa).Select(e => new EtapaNaListaDto(EnumKebab.Texto(e.Etapa), EnumKebab.Texto(e.Estado))).ToList());
     }
