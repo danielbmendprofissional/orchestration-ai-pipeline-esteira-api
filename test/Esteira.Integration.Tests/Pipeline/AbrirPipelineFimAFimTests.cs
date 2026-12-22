@@ -34,7 +34,8 @@ namespace Esteira.Integration.Tests.Pipeline
                 builder.UseSetting(chave, valor);
 
             builder.ConfigureTestServices(services =>
-                services.Configure<JwtBearerOptions>(PipelineApiDeTeste.PipelineEsquema, o => o.BackchannelHttpHandler = Emissor.Handler));
+                services.SemReconciliacaoDeFundo()
+                    .Configure<JwtBearerOptions>(PipelineApiDeTeste.PipelineEsquema, o => o.BackchannelHttpHandler = Emissor.Handler));
         }
     }
 

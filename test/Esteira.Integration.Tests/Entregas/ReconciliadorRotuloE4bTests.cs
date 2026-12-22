@@ -24,7 +24,7 @@ namespace Esteira.Integration.Tests.Entregas
     // E4b.7 (achado da E4b.4, critério 8): a prd concluída que chega pelo ReconciliadorDaProducao (a ocupação ficou presa) também pede a Ação `rotular`.
     [Trait("Fatia", "E4b")]
     [Collection("ReconciliadorDaProducao")] // a passada varre o banco inteiro: estas classes não rodam em paralelo entre si
-    public sealed class ReconciliadorRotuloE4bTests : IAsyncLifetime
+    public sealed class ReconciliadorRotuloE4bTests : IAsyncLifetime, IClassFixture<BancoProprio>
     {
         private static CancellationToken Ct => TestContext.Current.CancellationToken;
         private static readonly DateTime Antes = DateTime.UtcNow.AddHours(-2);
@@ -50,7 +50,7 @@ namespace Esteira.Integration.Tests.Entregas
         private IHost _host = default!;
         private bool _e4b = true;
 
-        public ReconciliadorRotuloE4bTests(InfraestruturaFixture infra) => _infra = infra;
+        public ReconciliadorRotuloE4bTests(BancoProprio banco) => _infra = banco.Infra;
 
         public async ValueTask InitializeAsync()
         {

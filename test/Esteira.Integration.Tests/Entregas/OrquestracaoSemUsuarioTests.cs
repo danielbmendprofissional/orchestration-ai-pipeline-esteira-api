@@ -24,7 +24,7 @@ namespace Esteira.Integration.Tests.Entregas
     // E4 review (1), PostgreSQL real: webhook e reconciliador não têm sessão (IUsuarioAtual.Id nulo). A promoção do primeiro da fila da
     // produção audita com origem Pipeline/Bot (ator fixo), nunca `tela` sem autor (que lançaria).
     [Trait("Fatia", "E4")]
-    public sealed class OrquestracaoSemUsuarioTests : IAsyncLifetime
+    public sealed class OrquestracaoSemUsuarioTests : IAsyncLifetime, IClassFixture<BancoProprio>
     {
         private static CancellationToken Ct => TestContext.Current.CancellationToken;
         private static readonly DateTime Antes = DateTime.UtcNow.AddHours(-2);
@@ -48,7 +48,7 @@ namespace Esteira.Integration.Tests.Entregas
         private readonly InfraestruturaFixture _infra;
         private IHost _host = default!;
 
-        public OrquestracaoSemUsuarioTests(InfraestruturaFixture infra) => _infra = infra;
+        public OrquestracaoSemUsuarioTests(BancoProprio banco) => _infra = banco.Infra;
 
         public async ValueTask InitializeAsync()
         {

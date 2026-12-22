@@ -26,7 +26,7 @@ namespace Esteira.Integration.Tests.Entregas
     // Reexecução acha a Ação confirmada pela pipeline nova.
     [Trait("Fatia", "E4")]
     [Collection("ReconciliadorDaProducao")] // a passada varre o banco inteiro: estas classes não rodam em paralelo entre si
-    public sealed class ReconciliacaoDaProducaoTests : IAsyncLifetime
+    public sealed class ReconciliacaoDaProducaoTests : IAsyncLifetime, IClassFixture<BancoProprio>
     {
         private static CancellationToken Ct => TestContext.Current.CancellationToken;
         private static readonly DateTime Antes = DateTime.UtcNow.AddHours(-2);
@@ -50,7 +50,7 @@ namespace Esteira.Integration.Tests.Entregas
         private readonly InfraestruturaFixture _infra;
         private IHost _host = default!;
 
-        public ReconciliacaoDaProducaoTests(InfraestruturaFixture infra) => _infra = infra;
+        public ReconciliacaoDaProducaoTests(BancoProprio banco) => _infra = banco.Infra;
 
         public async ValueTask InitializeAsync()
         {
