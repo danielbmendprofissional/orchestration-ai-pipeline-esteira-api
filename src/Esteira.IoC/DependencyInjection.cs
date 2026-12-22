@@ -111,6 +111,11 @@ namespace Esteira.IoC
             services.AddScoped<Esteira.Application.Aguardando.IFonteDeItens, Esteira.Application.Aguardando.FonteDeHotfixPronto>();
             services.AddScoped<Esteira.Application.Aguardando.IFonteDeItens, Esteira.Data.Aguardando.FonteParaCorrigir>();
             services.AddScoped<Esteira.Application.Aguardando.IFonteDeItens, Esteira.Data.Aguardando.FonteParaAcompanhar>();
+            // E3b.4: aviso por e-mail das Decisões (o serviço hospedado só age com Features:E3b e as dela).
+            services.AddScoped<Esteira.Application.Aguardando.Email.IOpcoesDoAviso, OpcoesDoAviso>();
+            services.AddScoped<Esteira.Application.Aguardando.Email.IEnvioDeAvisoRepositorio, Esteira.Data.Aguardando.EnvioDeAvisoRepositorio>();
+            services.AddScoped<Esteira.Application.Aguardando.Email.IPessoasParaAvisoQuery, Esteira.Data.Aguardando.PessoasParaAvisoQuery>();
+            services.AddScoped<Esteira.Application.Aguardando.Email.EmissorDeAvisos>();
             services.AddScoped<Esteira.Application.Analises.Queries.IAnaliseLeituraQuery, Esteira.Data.Analises.AnaliseLeituraQuery>();
             services.AddScoped<Esteira.Application.Entregas.Queries.Obter.IUrlDoGitLab, UrlDoGitLab>();
             services.AddScoped<IPapelRepositorio, PapelRepositorio>();

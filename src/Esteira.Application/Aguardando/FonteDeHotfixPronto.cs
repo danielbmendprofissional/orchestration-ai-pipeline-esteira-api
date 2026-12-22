@@ -29,7 +29,7 @@ namespace Esteira.Application.Aguardando
             // Banco em sequência: o handler da lista usa o DbContext do escopo.
             foreach (var app in contexto.Aplicacoes)
             {
-                var lista = await LerAsync(app.Id, cancellationToken);
+                var lista = await LerAsync(app.Id, new LeitorDaListaDeHotfix(contexto.Sub, contexto.EhMor), cancellationToken);
                 foreach (var h in lista.Where(h => h.EntregaId is null))
                 {
                     var pedido = gravados[(app.Id, h.Issue)].FirstOrDefault();
@@ -46,7 +46,9 @@ namespace Esteira.Application.Aguardando
             return candidatos;
         }
 
-        private async Task<IReadOnlyList<HotfixNaListaDto>> LerAsync(Guid aplicacaoId, CancellationToken ct)
+        // A leitura leva a pessoa da caixa (`Leitor`): o job de e-mail roda sem usuário na requisição. O cache é por Aplicação e a lista
+        // não depende de quem lê (as permissões do hotfix não são usadas aqui), então a regra da E3c fica uma só.
+        private async Task<IReadOnlyList<HotfixNaListaDto>> LerAsync(Guid aplicacaoId, LeitorDaListaDeHotfix leitor, CancellationToken ct)
         {
             try
             {
@@ -54,7 +56,7 @@ namespace Esteira.Application.Aguardando
                     $"aguardando:hotfixes:{aplicacaoId}",
                     async () =>
                     {
-                        var r = await mediator.Send(new ListarHotfixesQuery(aplicacaoId), ct);
+                        var r = await mediator.Send(new ListarHotfixesQuery(aplicacaoId, leitor), ct);
                         return r.IsSuccess ? r.Value : new ListaDeHotfixesDto([], [new AvisoDaListaDeHotfixDto(new IdNomeDto(aplicacaoId, string.Empty), "hotfix.indisponivel", "indisponível")]);
                     },
                     DuracaoDoCache,
