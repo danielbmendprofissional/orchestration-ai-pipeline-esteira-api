@@ -1,0 +1,34 @@
+# TESTE ISOLADO (descartável): o runner k8s-linux consegue construir e enviar imagem com BuildKit rootless?
+# Rodar numa branch de teste do esteira-api (test/buildkit-spike), junto com o Dockerfile desta pasta.
+# Fonte: https://docs.gitlab.com/ci/docker/using_buildkit/
+workflow:
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "test/buildkit-spike"'
+
+buildkit-rootless:
+  image:
+    name: moby/buildkit:rootless
+    entrypoint: [""]
+  tags:
+    - k8s-linux
+  variables:
+    BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
+  before_script:
+    - mkdir -p ~/.docker
+    - echo "{\"auths\":{\"$CI_REGISTRY\":{\"username\":\"$CI_REGISTRY_USER\",\"password\":\"$CI_REGISTRY_PASSWORD\"}}}" > ~/.docker/config.json
+  script:
+    - id
+    - |
+      buildctl-daemonless.sh build \
+        --frontend dockerfile.v0 \
+        --local context=. \
+        --local dockerfile=. \
+        --output type=image,name=$CI_REGISTRY_IMAGE/spike:$CI_COMMIT_SHORT_SHA,push=true \
+        --metadata-file metadata.json
+    # tentativa de obter o digest (a doc não descreve; o log mostra se funciona)
+    - cat metadata.json || echo "[AVISO] --metadata-file não gerou arquivo"
+  artifacts:
+    when: always
+    paths:
+      - metadata.json
+    expire_in: 1 day
