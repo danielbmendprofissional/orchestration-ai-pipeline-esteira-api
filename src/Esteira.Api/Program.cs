@@ -142,10 +142,13 @@ builder.Services.AddHostedService<ConsultaDePipelinesService>();
 // Reconciliação da produção (E4): libera a ocupação da prd que ficou para trás por Fluxo terminal (Orquestracao:IntervaloDaReconciliacaoSegundos).
 builder.Services.AddHostedService<ReconciliacaoDaProducaoService>();
 builder.Services.AddHostedService<LembreteDeLimpezaService>();
+// Aviso por e-mail das Decisões (E3b.4): só age com Features:E3b (e E3, E3c, P1); cadência em Aviso:IntervaloMinutos (padrão 5).
+builder.Services.AddHostedService<AvisoPorEmailService>();
 // Leitor de divergência dos flags de produção (E7.5): só age com Features:E7; cadência em Flags:IntervaloDeLeituraMinutos (padrão 15).
 builder.Services.AddHostedService<LeituraDeFlagsService>();
 builder.Services.AddDependencyInjection();
 builder.Services.AddGitLab(builder.Configuration);
+builder.Services.AddEmail(builder.Configuration);
 builder.Services.AddPainelDeFatias(builder.Configuration);
 
 // RabbitMQ entra pelo health check que o próprio MassTransit registra.

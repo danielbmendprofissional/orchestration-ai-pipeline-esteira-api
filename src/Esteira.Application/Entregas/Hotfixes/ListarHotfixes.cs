@@ -44,7 +44,10 @@ namespace Esteira.Application.Entregas.Hotfixes
 
     public sealed record ListaDeHotfixesDto(IReadOnlyList<HotfixNaListaDto> Itens, IReadOnlyList<AvisoDaListaDeHotfixDto> Avisos);
 
-    public sealed record ListarHotfixesQuery(Guid? AplicacaoId = null) : IRequest<Result<ListaDeHotfixesDto>>;
+    // E3b.4: o job de e-mail roda sem sessão; `Leitor` diz de quem é a leitura (nulo = o usuário da requisição, como na E3c).
+    public sealed record LeitorDaListaDeHotfix(string Sub, bool EhMor);
+
+    public sealed record ListarHotfixesQuery(Guid? AplicacaoId = null, LeitorDaListaDeHotfix? Leitor = null) : IRequest<Result<ListaDeHotfixesDto>>;
 
     public sealed class ListarHotfixesHandler(
         IPainelAplicacaoQuery aplicacoes, IPedidosDeHotfixQuery pedidos, IAcessoAplicacaoQuery acesso, IAutorizacaoAplicacao autorizacao,
@@ -60,7 +63,8 @@ namespace Esteira.Application.Entregas.Hotfixes
 
         public async Task<Result<ListaDeHotfixesDto>> Handle(ListarHotfixesQuery request, CancellationToken cancellationToken)
         {
-            var visiveis = await aplicacoes.ListarVisiveisAsync(usuario.Id, usuario.EhMor, cancellationToken);
+            var (sub, ehMor) = request.Leitor is { } leitor ? (leitor.Sub, leitor.EhMor) : (usuario.Id, usuario.EhMor);
+            var visiveis = await aplicacoes.ListarVisiveisAsync(sub, ehMor, cancellationToken);
             if (request.AplicacaoId is { } pedida)
             {
                 visiveis = visiveis.Where(a => a.Id == pedida).ToList();
@@ -75,17 +79,19 @@ namespace Esteira.Application.Entregas.Hotfixes
             foreach (var app in visiveis)
             {
                 if (await acesso.ResolverIdAsync(app.Id, cancellationToken) is { } id)
-                    comAcesso.Add((app, await autorizacao.ObterAcessoAsync(id, cancellationToken)));
+                    comAcesso.Add((app, request.Leitor is null
+                        ? await autorizacao.ObterAcessoAsync(id, cancellationToken)
+                        : new AcessoAplicacao(ehMor, await acesso.PapeisAsync(id, sub, cancellationToken))));
             }
 
-            var lidas = await Task.WhenAll(comAcesso.Select(x => LerAsync(x.App, x.Acesso, [.. gravados[x.App.Id]], cancellationToken)));
+            var lidas = await Task.WhenAll(comAcesso.Select(x => LerAsync(x.App, x.Acesso, [.. gravados[x.App.Id]], sub, ehMor, cancellationToken)));
 
             return Result<ListaDeHotfixesDto>.Sucesso(new ListaDeHotfixesDto(
                 lidas.SelectMany(l => l.Itens).ToList(),
                 lidas.Where(l => l.Aviso is not null).Select(l => l.Aviso!).ToList()));
         }
 
-        private async Task<Lida> LerAsync(AplicacaoNoPainel app, AcessoAplicacao papel, IReadOnlyList<PedidoDaLista> dela, CancellationToken ct)
+        private async Task<Lida> LerAsync(AplicacaoNoPainel app, AcessoAplicacao papel, IReadOnlyList<PedidoDaLista> dela, string sub, bool ehMor, CancellationToken ct)
         {
             Lida Fora(Erro erro) => new([], new AvisoDaListaDeHotfixDto(new IdNomeDto(app.Id, app.Nome), erro.Code, erro.Message));
 
@@ -131,7 +137,7 @@ namespace Esteira.Application.Entregas.Hotfixes
                     .ToList();
 
                 var comCi = await Task.WhenAll(visiveis.Select(x => LerCiAsync(app, x.Lido, x.Pedido, ct)));
-                var itens = comCi.Zip(visiveis, (c, x) => Montar(app, papel, c.Lido, x.Pedido)).ToList();
+                var itens = comCi.Zip(visiveis, (c, x) => Montar(app, papel, c.Lido, x.Pedido, sub, ehMor)).ToList();
                 var falha = comCi.Select(c => c.Erro).FirstOrDefault(e => e is not null);
 
                 return new Lida(itens, falha is null ? null : new AvisoDaListaDeHotfixDto(new IdNomeDto(app.Id, app.Nome), falha.Code, falha.Message));
@@ -161,7 +167,7 @@ namespace Esteira.Application.Entregas.Hotfixes
 
         private static RepositorioFatia Repositorio(Stack stack) => stack == Stack.Angular ? RepositorioFatia.Frontend : RepositorioFatia.Api;
 
-        private HotfixNaListaDto Montar(AplicacaoNoPainel app, AcessoAplicacao papel, HotfixLido h, PedidoDaLista? pedido)
+        private HotfixNaListaDto Montar(AplicacaoNoPainel app, AcessoAplicacao papel, HotfixLido h, PedidoDaLista? pedido, string sub, bool ehMor)
         {
             var mr = h.Mr ?? h.MrFechada;
             var mrDto = mr is null
@@ -187,7 +193,7 @@ namespace Esteira.Application.Entregas.Hotfixes
                 },
                 mrDto,
                 pedido?.EntregaId,
-                pedido is null ? SemAcoes : Permissoes(papel, h, pedido),
+                pedido is null ? SemAcoes : Permissoes(papel, h, pedido, sub, ehMor),
                 pedido?.DecisaoEmAndamento switch
                 {
                     TipoAcaoBot.Aprovar => "aprovar",
@@ -198,12 +204,12 @@ namespace Esteira.Application.Entregas.Hotfixes
         }
 
         // Decidir a MR: Aprovador técnico ou MOR, sem outra decisão em andamento. Quem pediu não aprova (o MOR aprova, como autoaprovação).
-        private PermissoesDoHotfixDto Permissoes(AcessoAplicacao papel, HotfixLido h, PedidoDaLista pedido)
+        private static PermissoesDoHotfixDto Permissoes(AcessoAplicacao papel, HotfixLido h, PedidoDaLista pedido, string sub, bool ehMor)
         {
             var decide = papel.Pode(OperacaoAplicacao.DecidirFatia) && pedido.DecisaoEmAndamento is null;
             var aberta = h.Estado == EstadoDoHotfix.MrAberta;
-            var pediu = pedido.PedidoPorSub == usuario.Id;
-            var aprova = decide && aberta && (!pediu || usuario.EhMor)
+            var pediu = pedido.PedidoPorSub == sub;
+            var aprova = decide && aberta && (!pediu || ehMor)
                 && string.Equals(h.Mr?.StatusPipeline, "success", StringComparison.OrdinalIgnoreCase);
 
             return new PermissoesDoHotfixDto(
