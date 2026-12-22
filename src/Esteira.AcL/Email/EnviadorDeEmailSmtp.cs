@@ -19,9 +19,10 @@ namespace Esteira.AcL.Email
         private static readonly Erro Falhou = new(
             "email.falha-no-envio", "Não foi possível enviar o e-mail agora.", TipoErro.Unavailable);
 
-        // `Smtp:Remetente` vazio (variável de ambiente em branco) cai no usuário e, sem ele, no padrão; não chega ao Parse.
-        public static string EscolherRemetente(SmtpOptions o)
-            => !string.IsNullOrWhiteSpace(o.Remetente) ? o.Remetente : !string.IsNullOrWhiteSpace(o.Usuario) ? o.Usuario : "esteira@localhost";
+        // `Smtp:Remetente` vazio (variável de ambiente em branco) cai em `Smtp:Usuario`, mas só se for um endereço (login como `apikey` não é).
+        // Sem endereço válido devolve null: o envio é recusado como "não configurado", sem gastar tentativa.
+        public static string? EscolherRemetente(SmtpOptions o)
+            => new[] { o.Remetente, o.Usuario }.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v) && MailboxAddress.TryParse(v, out _));
 
         public async Task<Result> EnviarAsync(string destinatario, EmailMontado email, CancellationToken cancellationToken = default)
         {
@@ -29,10 +30,17 @@ namespace Esteira.AcL.Email
             if (string.IsNullOrWhiteSpace(o.Host))
                 return Result.Falha(NaoConfigurado);
 
+            var remetente = EscolherRemetente(o);
+            if (remetente is null)
+            {
+                log.LogWarning("Smtp:Remetente ausente ou inválido (e Smtp:Usuario não é um endereço); o aviso não é enviado.");
+                return Result.Falha(NaoConfigurado);
+            }
+
             try
             {
                 var mensagem = new MimeMessage();
-                mensagem.From.Add(MailboxAddress.Parse(EscolherRemetente(o)));
+                mensagem.From.Add(MailboxAddress.Parse(remetente));
                 mensagem.To.Add(MailboxAddress.Parse(destinatario));
                 mensagem.Subject = email.Assunto;
                 mensagem.Body = new BodyBuilder { TextBody = email.Texto, HtmlBody = email.Html }.ToMessageBody();
