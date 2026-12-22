@@ -398,7 +398,8 @@ namespace Esteira.Application.Entregas.Pipeline
                 return SemEntrega;
             if (!fluxo.Vivo)
                 return fluxo.Cancelado ? FluxoCancelado : FluxoSuperado;
-            if (entrega.Situacao != SituacaoEntrega.Aberta)
+            // E3c: o hotfix encerra junto com a produção, antes de o rótulo rodar.
+            if (entrega.Situacao != SituacaoEntrega.Aberta && !(entrega.Tipo == TipoEntrega.Hotfix && entrega.Situacao == SituacaoEntrega.Encerrada))
                 return SemEntrega;
             if (fluxo.Sha != entrada.Sha)
                 return ShaDiferente;

@@ -26,7 +26,7 @@ namespace Esteira.Application.Entregas.Notas
         public static Erro RecusaDeEscrita(FluxoEntity fluxo) => fluxo.Superado ? NotasErros.FluxoSuperado : Orquestracao.OrquestracaoErros.FluxoCancelado;
 
         public static string Estado(FluxoEntity fluxo)
-            => !HmlComecou(fluxo) ? "indisponivel" : fluxo.NotasGeradasEm is null ? "pendente" : "pronta";
+            => fluxo.TipoMudanca == TipoMudanca.Patch || !HmlComecou(fluxo) ? "indisponivel" : fluxo.NotasGeradasEm is null ? "pendente" : "pronta";
     }
 
     public sealed record NotaDto(string CodigoFatia, string Titulo, string Texto, string Origem, string? EditadaPor, DateTime? EditadaEm, int Versao);

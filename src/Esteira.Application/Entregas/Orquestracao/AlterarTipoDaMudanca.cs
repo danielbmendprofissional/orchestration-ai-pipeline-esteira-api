@@ -48,7 +48,7 @@ namespace Esteira.Application.Entregas.Orquestracao
             // Só os nomes do enum; número ("1") não vale.
             var texto = request.Tipo?.Trim();
             if (string.IsNullOrEmpty(texto) || char.IsDigit(texto[0]) || !Enum.TryParse<TipoMudanca>(texto, ignoreCase: true, out var tipo)
-                || !Enum.IsDefined(tipo) || !Enum.GetNames<TipoMudanca>().Contains(texto, StringComparer.OrdinalIgnoreCase))
+                || !Enum.IsDefined(tipo) || tipo == TipoMudanca.Patch || !Enum.GetNames<TipoMudanca>().Contains(texto, StringComparer.OrdinalIgnoreCase))
                 return Result.Falha(TipoInvalido);
 
             if (!RegrasDaVersao.EntregaAberta(entrega))

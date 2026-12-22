@@ -1,0 +1,67 @@
+using Esteira.Domain.Aplicacoes;
+using Esteira.Domain.Common.Base;
+using Esteira.Domain.Common.Resultados;
+using Esteira.Domain.Common.Validations;
+
+namespace Esteira.Domain.Entregas
+{
+    // Persistido como texto (agente / humano).
+    public enum ExecutorDoHotfix { Agente, Humano }
+
+    // E3c (ADR-0027): o pedido de hotfix feito pela Esteira. A issue é única por Aplicação (índice no banco).
+    public sealed class PedidoDeHotfixEntity : AggregateRoot
+    {
+        public const int MotivoMaximo = 200;
+
+        private PedidoDeHotfixEntity() { }
+
+        public long AplicacaoId { get; private set; }
+        public long ProjetoId { get; private set; }
+        public long IssueNumero { get; private set; }
+        public string Motivo { get; private set; } = default!;
+        public ExecutorDoHotfix Executor { get; private set; }
+        public long PedidoPorPessoaId { get; private set; }
+        public DateTime PedidoEm { get; private set; }
+
+        public static Result<PedidoDeHotfixEntity> Criar(
+            AplicacaoEntity aplicacao, ProjetoEntity projeto, long issueNumero, string? motivo, ExecutorDoHotfix executor, PessoaEntity pessoa, DateTime em)
+        {
+            Guard.AgainstNull(aplicacao, nameof(aplicacao));
+            Guard.AgainstNull(projeto, nameof(projeto));
+            Guard.AgainstNull(pessoa, nameof(pessoa));
+            Guard.AgainstInvalidEnum<ExecutorDoHotfix>(executor, nameof(executor));
+            if (issueNumero <= 0)
+                throw new ArgumentOutOfRangeException(nameof(issueNumero), "O número da issue precisa ser positivo.");
+
+            var texto = (motivo ?? string.Empty).Trim();
+            // Uma linha só: caractere de controle e os separadores de linha do Unicode ficam de fora (o motivo vira título de issue).
+            if (texto.Length is 0 or > MotivoMaximo || texto.Any(c => char.IsControl(c) || c is '\u2028' or '\u2029'))
+                return new Erro("hotfix.motivo-invalido", "O motivo do hotfix deve ter de 1 a 200 caracteres, em uma linha.", TipoErro.Validation);
+
+            if (projeto.AplicacaoId != aplicacao.Id || !projeto.Ativo)
+                return new Erro("hotfix.projeto-invalido", "O Projeto não pertence à Aplicação ou está inativo.", TipoErro.Validation);
+
+            return Result<PedidoDeHotfixEntity>.Sucesso(new PedidoDeHotfixEntity
+            {
+                AplicacaoId = aplicacao.Id,
+                ProjetoId = projeto.Id,
+                IssueNumero = issueNumero,
+                Motivo = texto,
+                Executor = executor,
+                PedidoPorPessoaId = pessoa.Id,
+                PedidoEm = em
+            });
+        }
+    }
+
+    // Escrita e consulta do pedido (EsteiraContext). O SaveChanges é do IUnitOfWork.
+    public interface IPedidoDeHotfixRepositorio
+    {
+        Task AdicionarAsync(PedidoDeHotfixEntity pedido, CancellationToken cancellationToken = default);
+
+        Task<PedidoDeHotfixEntity?> ObterAsync(long aplicacaoId, long issueNumero, CancellationToken cancellationToken = default);
+
+        // PublicId da Entrega que ocupa o pedido (não cancelada e não superada); nulo = o pedido aceita nova abertura.
+        Task<Guid?> ObterEntregaDoPedidoAsync(long pedidoId, CancellationToken cancellationToken = default);
+    }
+}

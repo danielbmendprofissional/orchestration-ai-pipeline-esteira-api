@@ -13,6 +13,7 @@ namespace Esteira.Domain.Entregas
     // Raiz do agregado: contém os Fluxos (um por Projeto) e as Fatias de cada Fluxo (ADR-0009, ADR-0022).
     public sealed class EntregaEntity : AggregateRoot
     {
+        private const int NomeMaximo = 80;
         private readonly List<FluxoEntity> _fluxos = [];
 
         private EntregaEntity() { }
@@ -27,13 +28,27 @@ namespace Esteira.Domain.Entregas
         // E7: preenchidos uma vez (a Liberação é decidida uma vez por Entrega publicada).
         public DateTime? LiberacaoDecididaEm { get; private set; }
         public string? LiberacaoDecididaPorSub { get; private set; }
+        // E3c: a Entrega de hotfix tem um Fluxo sem Fatias, aponta para o pedido e não tem Liberação.
+        public TipoEntrega Tipo { get; private set; }
+        public long? PedidoDeHotfixId { get; private set; }
+        // E3c: gravada quando a Entrega encerra por Superada; é o que o índice único de Entrega viva por pedido enxerga.
+        public DateTime? SuperadaEm { get; private set; }
+        // E3c: não cancelada e não superada. A concluída continua ocupando o pedido.
+        public bool OcupaPedidoDeHotfix => PedidoDeHotfixId is not null && Situacao != SituacaoEntrega.Cancelada && SuperadaEm is null;
+
 
         // Calculado das Etapas dos Fluxos, nunca gravado (E1b).
-        public EstadoDaEntrega Estado => EstadoDaEntrega.Calcular(_fluxos);
+        public EstadoDaEntrega Estado => EstadoSemLiberacao();
+
+        // Estado sem Features:E7. O hotfix não espera Liberação em nenhum caso.
+        public EstadoDaEntrega EstadoSemLiberacao(IReadOnlyCollection<long>? fluxosEmRollback = null)
+            => Tipo == TipoEntrega.Hotfix ? EstadoComLiberacao([], fluxosEmRollback) : EstadoDaEntrega.Calcular(_fluxos, fluxosEmRollback);
 
         // E7: estado com a Liberação (só com Features:E7). `selecionadas` são os estados das Fatias escolhidas na decisão.
+        // E3c: no hotfix a decisão conta como tomada e sem Fatias: produção concluída é Concluida.
         public EstadoDaEntrega EstadoComLiberacao(IReadOnlyCollection<EstadoLiberacao> selecionadas, IReadOnlyCollection<long>? fluxosEmRollback = null)
-            => EstadoDaEntrega.Calcular(_fluxos, new LiberacaoDaEntrega(LiberacaoDecididaEm, selecionadas), fluxosEmRollback);
+            => EstadoDaEntrega.Calcular(_fluxos,
+                new LiberacaoDaEntrega(Tipo == TipoEntrega.Hotfix ? AbertaEm : LiberacaoDecididaEm, selecionadas), fluxosEmRollback);
 
         // E7: confere sem gravar se a decisão da Liberação cabe agora: Entrega publicada (todos os Fluxos vivos com a prd concluida) e ainda não decidida.
         public Result PodeDecidirLiberacao()
@@ -106,7 +121,45 @@ namespace Esteira.Domain.Entregas
                 return false;
 
             Situacao = SituacaoEntrega.Encerrada;
+            SuperadaEm = _fluxos.Max(f => f.SuperadoEm);
             return true;
+        }
+
+        // E3c (ADR-0027): um Projeto (o do pedido), sem Fatias, versão PATCH. Nome = motivo cortado em 80.
+        public static Result<EntregaEntity> AbrirHotfix(
+            AplicacaoEntity aplicacao, PessoaEntity pessoa, ProjetoEntity projeto, bool qaHabilitado, PedidoDeHotfixEntity pedido, DateTime abertaEm)
+        {
+            Guard.AgainstNull(aplicacao, nameof(aplicacao));
+            Guard.AgainstNull(pessoa, nameof(pessoa));
+            Guard.AgainstNull(projeto, nameof(projeto));
+            Guard.AgainstNull(pedido, nameof(pedido));
+
+            if (pedido.AplicacaoId != aplicacao.Id || pedido.ProjetoId != projeto.Id)
+                return new Erro("hotfix.projeto-invalido", "O Projeto não é o do pedido de hotfix.", TipoErro.Validation);
+            if (!projeto.Ativo)
+                return new Erro("entrega.projeto-invalido", "O Projeto não pertence à Aplicação ou está inativo.", TipoErro.Validation);
+            if (!qaHabilitado)
+                return new Erro("ambiente.desabilitado", "O Ambiente qa não está habilitado no Projeto.", TipoErro.Validation);
+
+            var fluxo = FluxoEntity.Criar(projeto.Id, TipoMudanca.Patch, [], abertaEm);
+            if (!fluxo.IsSuccess)
+                return Result<EntregaEntity>.Falha([.. fluxo.Errors]);
+
+            // Não corta um par substituto no meio.
+            var corte = pedido.Motivo.Length <= NomeMaximo ? pedido.Motivo.Length
+                : char.IsHighSurrogate(pedido.Motivo[NomeMaximo - 1]) ? NomeMaximo - 1 : NomeMaximo;
+            var entrega = new EntregaEntity
+            {
+                AplicacaoId = aplicacao.Id,
+                Situacao = SituacaoEntrega.Aberta,
+                Tipo = TipoEntrega.Hotfix,
+                PedidoDeHotfixId = pedido.Id,
+                AbertaPorPessoaId = pessoa.Id,
+                AbertaEm = abertaEm,
+                Nome = pedido.Motivo[..corte]
+            };
+            entrega._fluxos.Add(fluxo.Value);
+            return Result<EntregaEntity>.Sucesso(entrega);
         }
 
         public static Result<EntregaEntity> Abrir(AplicacaoEntity aplicacao, PessoaEntity pessoa, IReadOnlyList<FluxoDaEntrega> fluxos, DateTime abertaEm, string? nome = null)
@@ -140,6 +193,9 @@ namespace Esteira.Domain.Entregas
 
                 if (!projetosVistos.Add(item.Projeto.PublicId))
                     return new Erro("entrega.fluxo-duplicado", "A Entrega só pode ter um Fluxo por Projeto.", TipoErro.Validation);
+
+                if (item.TipoMudanca == TipoMudanca.Patch)
+                    return new Erro("fluxo.tipo-invalido", "O tipo da mudança deve ser minor ou major.", TipoErro.Validation);
 
                 var fluxo = FluxoEntity.Criar(item.Projeto.Id, item.TipoMudanca, item.Fatias, abertaEm);
                 if (!fluxo.IsSuccess)

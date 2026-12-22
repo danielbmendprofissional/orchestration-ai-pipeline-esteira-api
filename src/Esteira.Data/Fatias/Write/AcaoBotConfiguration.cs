@@ -22,6 +22,9 @@ namespace Esteira.Data.Fatias.Write
             b.Property(x => x.Comentario).HasMaxLength(AcaoBotEntity.ComentarioMaximo);
             // E6: SHA alvo da Ação `reverter`.
             b.Property(x => x.ShaAlvo).HasMaxLength(40);
+            // E3c: a Ação de MR do hotfix leva o pedido no lugar da Fatia.
+            b.ToTable(t => t.HasCheckConstraint("CK_AcaoBot_FatiaOuPedido", "\"PedidoDeHotfixId\" IS NULL OR \"FatiaCodigo\" IS NULL"));
+            b.HasOne<PedidoDeHotfixEntity>().WithMany().HasForeignKey(x => x.PedidoDeHotfixId).OnDelete(DeleteBehavior.Restrict);
             b.HasIndex(x => x.ChaveIdempotencia).IsUnique();
             b.HasIndex(x => new { x.AplicacaoId, x.FatiaCodigo });
             b.HasOne<AplicacaoEntity>().WithMany().HasForeignKey(x => x.AplicacaoId).OnDelete(DeleteBehavior.Cascade);
