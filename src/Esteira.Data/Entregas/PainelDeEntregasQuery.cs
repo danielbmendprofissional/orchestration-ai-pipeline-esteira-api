@@ -188,8 +188,8 @@ namespace Esteira.Data.Entregas
         {
             var (s1, s2, s3, s4, s5, s6, s7) = (semanas[1], semanas[2], semanas[3], semanas[4], semanas[5], semanas[6], semanas[7]);
             var validos = marcos.Where(DefinicoesDoPainel.Vale).Select(m => m.FluxoId);
-            var linhas = await DefinicoesDoPainel.Vigentes(contexto.Set<DecisaoDoGateEntity>())
-                .Where(d => validos.Contains(d.FluxoId) && d.DecididaEm >= inicio && d.DecididaEm < fim
+            var linhas = await DefinicoesDoPainel.Vigentes(contexto.Set<DecisaoDoGateEntity>(),
+                d => validos.Contains(d.FluxoId) && d.DecididaEm >= inicio && d.DecididaEm < fim
                     && (d.Decisao == DecisaoGate.Liberado || d.Decisao == DecisaoGate.Bloqueado))
                 .GroupBy(d => new
                 {
