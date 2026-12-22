@@ -15,6 +15,7 @@ using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Common.Base;
 using Esteira.Domain.Common.Resultados;
 using Esteira.Domain.Entregas;
+using Esteira.Domain.Fatias;
 using NSubstitute;
 
 namespace Esteira.Application.Tests.Entregas
@@ -286,6 +287,45 @@ namespace Esteira.Application.Tests.Entregas
             lista.Itens.Select(i => i.Issue).Should().Equal(51L);
             var aviso = lista.Avisos.Should().ContainSingle().Subject;
             (aviso.Aplicacao, aviso.Codigo).Should().Be((new IdNomeDto(Outra.Id, "Outra"), "gitlab.indisponivel"));
+        }
+
+        // E3c.4: como no GitLab real, a listagem não traz o pipeline; só a leitura da MR individual.
+        [Theory, DisplayName("8: o CI do pedido com MR aberta vem da leitura individual; falha vira null com aviso")]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task CiDaMrIndividual(bool leu)
+        {
+            Pedido(51);
+            Issues("demo", 10, Issue(51));
+            Mrs("demo", 1, Mr(9, 51, ci: null));
+            _gitlab.ObterMergeRequestAsync("demo", 1, 9, Arg.Any<CancellationToken>()).Returns(leu
+                ? Result<MergeRequestDaAcaoGitLabDto>.Sucesso(new(9, "opened", "hotfix/x", "abc", "success"))
+                : Result<MergeRequestDaAcaoGitLabDto>.Falha(new Erro("gitlab.indisponivel", "Fora.", TipoErro.Failure)));
+
+            var lista = await ListarAsync();
+
+            var item = lista.Itens.Should().ContainSingle().Subject;
+            (item.Mr!.StatusPipeline, item.Permissoes.PodeAprovar, item.Permissoes.PodeReprovar)
+                .Should().Be((leu ? "success" : null, leu, true));
+            lista.Avisos.Select(a => a.Codigo).Should().Equal(leu ? [] : ["gitlab.indisponivel"]);
+        }
+
+        [Theory, DisplayName("14: decisão em andamento aparece no item e bloqueia aprovar, reprovar e reabrir")]
+        [InlineData(TipoAcaoBot.Aprovar, "opened")]
+        [InlineData(TipoAcaoBot.Reprovar, "opened")]
+        [InlineData(TipoAcaoBot.Reabrir, "closed")]
+        public async Task DecisaoEmAndamento(TipoAcaoBot tipo, string estado)
+        {
+            Pedido(51, porSub: "sub-eu");
+            Mor();
+            _gravados[0] = _gravados[0] with { DecisaoEmAndamento = tipo };
+            Issues("demo", 10, Issue(51));
+            Mrs("demo", 1, Mr(9, 51, estado));
+
+            var item = (await ListarAsync()).Itens.Single();
+
+            item.DecisaoEmAndamento.Should().Be(tipo.ToString().ToLowerInvariant());
+            item.Permissoes.Should().Be(new PermissoesDoHotfixDto(false, false, false, false, false));
         }
 
         private static T Id<T>(T entidade, long id) where T : EntityBase

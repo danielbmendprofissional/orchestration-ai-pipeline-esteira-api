@@ -8,6 +8,7 @@ using Esteira.Application.Interfaces.Usuario;
 using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Common.Resultados;
 using Esteira.Domain.Entregas;
+using Esteira.Domain.Fatias;
 using MediatR;
 
 namespace Esteira.Application.Entregas.Hotfixes
@@ -16,7 +17,7 @@ namespace Esteira.Application.Entregas.Hotfixes
     public sealed record PedidoDaLista(
         Guid AplicacaoId, long IssueNumero, string Motivo, ExecutorDoHotfix Executor, string PedidoPorSub, string PedidoPorNome, DateTime PedidoEm,
         Guid ProjetoPublicId, string ProjetoNome, string ProjetoCaminho, long ProjetoGitLabId, Stack Stack,
-        Guid? EntregaId = null, bool EntregaConcluida = false);
+        Guid? EntregaId = null, bool EntregaConcluida = false, TipoAcaoBot? DecisaoEmAndamento = null);
 
     public interface IPedidosDeHotfixQuery
     {
@@ -37,7 +38,7 @@ namespace Esteira.Application.Entregas.Hotfixes
         IdNomeDto Aplicacao, long Issue, string Motivo, string? LinkIssue,
         IdNomeDto? Projeto, string? Executor, NomeDto? PedidoPor,
         DateTime? PedidoEm, string Estado, MrDaListaDeHotfixDto? Mr,
-        Guid? EntregaId, PermissoesDoHotfixDto Permissoes);
+        Guid? EntregaId, PermissoesDoHotfixDto Permissoes, string? DecisaoEmAndamento = null);
 
     public sealed record AvisoDaListaDeHotfixDto(IdNomeDto Aplicacao, string Codigo, string Mensagem);
 
@@ -123,18 +124,38 @@ namespace Esteira.Application.Entregas.Hotfixes
                     .Derivar(issues.Value.Where(i => i.Iid == p.IssueNumero), mrs[p.ProjetoGitLabId].Select(m => (Repositorio(p.Stack), m)))
                     .Select(h => (Lido: h, Pedido: (PedidoDaLista?)p)));
 
-                var itens = aMao.Concat(pedidosLidos)
+                var visiveis = aMao.Concat(pedidosLidos)
                     .Where(x => !(fechadas.Contains(x.Lido.Iid) && x.Lido.Estado != EstadoDoHotfix.ProntoParaEntrega))
                     .Where(x => x.Pedido?.EntregaConcluida != true)
                     .OrderByDescending(x => x.Lido.Iid)
-                    .Select(x => Montar(app, papel, x.Lido, x.Pedido))
                     .ToList();
 
-                return new Lida(itens, null);
+                var comCi = await Task.WhenAll(visiveis.Select(x => LerCiAsync(app, x.Lido, x.Pedido, ct)));
+                var itens = comCi.Zip(visiveis, (c, x) => Montar(app, papel, c.Lido, x.Pedido)).ToList();
+                var falha = comCi.Select(c => c.Erro).FirstOrDefault(e => e is not null);
+
+                return new Lida(itens, falha is null ? null : new AvisoDaListaDeHotfixDto(new IdNomeDto(app.Id, app.Nome), falha.Code, falha.Message));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 return Fora(Indisponivel);
+            }
+        }
+
+        // A listagem de MRs do GitLab não devolve o pipeline: o CI do pedido com MR aberta vem da leitura da MR. Falha não tira o item.
+        private async Task<(HotfixLido Lido, Erro? Erro)> LerCiAsync(AplicacaoNoPainel app, HotfixLido h, PedidoDaLista? pedido, CancellationToken ct)
+        {
+            if (pedido is null || h is not { Estado: EstadoDoHotfix.MrAberta, Mr: { StatusPipeline: null } mr })
+                return (h, null);
+
+            try
+            {
+                var lida = await gitlab.ObterMergeRequestAsync(app.GrupoCaminho, pedido.ProjetoGitLabId, mr.Iid, ct);
+                return lida.IsSuccess ? (h with { Mr = mr with { StatusPipeline = lida.Value.StatusPipeline } }, null) : (h, lida.Errors[0]);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return (h, Indisponivel);
             }
         }
 
@@ -166,13 +187,20 @@ namespace Esteira.Application.Entregas.Hotfixes
                 },
                 mrDto,
                 pedido?.EntregaId,
-                pedido is null ? SemAcoes : Permissoes(papel, h, pedido));
+                pedido is null ? SemAcoes : Permissoes(papel, h, pedido),
+                pedido?.DecisaoEmAndamento switch
+                {
+                    TipoAcaoBot.Aprovar => "aprovar",
+                    TipoAcaoBot.Reprovar => "reprovar",
+                    TipoAcaoBot.Reabrir => "reabrir",
+                    _ => null,
+                });
         }
 
-        // Decidir a MR: Aprovador técnico ou MOR. Quem pediu não aprova (o MOR aprova, como autoaprovação).
+        // Decidir a MR: Aprovador técnico ou MOR, sem outra decisão em andamento. Quem pediu não aprova (o MOR aprova, como autoaprovação).
         private PermissoesDoHotfixDto Permissoes(AcessoAplicacao papel, HotfixLido h, PedidoDaLista pedido)
         {
-            var decide = papel.Pode(OperacaoAplicacao.DecidirFatia);
+            var decide = papel.Pode(OperacaoAplicacao.DecidirFatia) && pedido.DecisaoEmAndamento is null;
             var aberta = h.Estado == EstadoDoHotfix.MrAberta;
             var pediu = pedido.PedidoPorSub == usuario.Id;
             var aprova = decide && aberta && (!pediu || usuario.EhMor)

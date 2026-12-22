@@ -70,7 +70,7 @@ namespace Esteira.Application.Fatias.Decisoes
         {
             // Republica a mensagem dos dependentes ainda pedidos ANTES de salvar: o outbox do MassTransit grava no
             // mesmo SaveChanges do RegistrarProgressoDaAcao, então a retomada da Ação do front é atômica com a confirmação.
-            // Ação do Fluxo (E4) não tem Fatia nem dependentes.
+            // Ação do Fluxo (E4) e de hotfix (E3c) não têm Fatia nem dependentes.
             IReadOnlyList<AcaoBotEntity> daFatia = acao.FatiaCodigo is null
                 ? []
                 : await acoes.ListarDaFatiaAsync(acao.AplicacaoId, acao.FatiaCodigo, ct);
@@ -86,8 +86,8 @@ namespace Esteira.Application.Fatias.Decisoes
                 return ResultadoDaExecucao.Falhou(confirmada.Errors[0].Code);
             }
 
-            // Critério 8: depois de aprovar/reprovar confirmada, destrói o preview da Fatia — sempre best-effort.
-            if (acao.Tipo is TipoAcaoBot.Aprovar or TipoAcaoBot.Reprovar)
+            // Critério 8: depois de aprovar/reprovar confirmada, destrói o preview da Fatia — sempre best-effort. O hotfix (E3c) não tem Fatia nem preview.
+            if (acao.Tipo is TipoAcaoBot.Aprovar or TipoAcaoBot.Reprovar && acao.FatiaCodigo is not null)
                 await DestruirPreviewsAsync(acao, ct);
 
             return ResultadoDaExecucao.Concluida;

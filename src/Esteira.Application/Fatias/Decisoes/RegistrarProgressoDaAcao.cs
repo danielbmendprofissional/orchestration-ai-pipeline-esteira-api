@@ -81,7 +81,7 @@ namespace Esteira.Application.Fatias.Decisoes
 
         // `pipeline #<n>`: o nome vem da pipeline que a Ação acompanha; o executor e a consulta periódica agem como `bot`.
         private static DadosDoRegistro Dados(AcaoBotEntity a, OrigemAuditoria origem) => new(
-            a.AplicacaoId, CategoriaAuditoria.Fatias, origem,
+            a.AplicacaoId, a.PedidoDeHotfixId is null ? CategoriaAuditoria.Fatias : CategoriaAuditoria.Entrega, origem,
             origem == OrigemAuditoria.Pipeline && a.PipelineId is { } n ? $"pipeline #{n}" : null,
             ObjetoCodigo: a.FatiaCodigo);
 

@@ -12,6 +12,8 @@ namespace Esteira.Domain.Entregas
     public sealed class PedidoDeHotfixEntity : AggregateRoot
     {
         public const int MotivoMaximo = 200;
+        public const int MotivoDaAprovacaoMinimo = 10;
+        public const int MotivoDaAprovacaoMaximo = 2000;
 
         private PedidoDeHotfixEntity() { }
 
@@ -22,6 +24,23 @@ namespace Esteira.Domain.Entregas
         public ExecutorDoHotfix Executor { get; private set; }
         public long PedidoPorPessoaId { get; private set; }
         public DateTime PedidoEm { get; private set; }
+
+        // E3c.4: quem pediu não aprova a MR; o MOR que pediu aprova como autoaprovação (devolve true), com motivo obrigatório.
+        // Ordem: quem pediu (403), depois o motivo. Mesmo tamanho do motivo das aprovações do Fluxo.
+        public Result<bool> ValidarAprovacao(PessoaEntity pessoa, bool ehMor, string? motivo)
+        {
+            Guard.AgainstNull(pessoa, nameof(pessoa));
+            var propria = pessoa.Id == PedidoPorPessoaId;
+            if (propria && !ehMor)
+                return new Erro("hotfix.quem-pediu-nao-aprova", "Quem pediu o hotfix não aprova a MR dele.", TipoErro.Forbidden);
+
+            var vazio = string.IsNullOrWhiteSpace(motivo);
+            if (vazio ? propria || motivo is not null : motivo!.Length is < MotivoDaAprovacaoMinimo or > MotivoDaAprovacaoMaximo)
+                return new Erro("hotfix.motivo-da-aprovacao-invalido",
+                    "O motivo deve ter de 10 a 2000 caracteres (obrigatório na autoaprovação).", TipoErro.Validation);
+
+            return Result<bool>.Sucesso(propria);
+        }
 
         // O que se confere antes de existir issue (E3c.2): motivo e Projeto. Devolve o motivo aparado.
         public static Result<string> ValidarPedido(AplicacaoEntity aplicacao, ProjetoEntity projeto, string? motivo)
