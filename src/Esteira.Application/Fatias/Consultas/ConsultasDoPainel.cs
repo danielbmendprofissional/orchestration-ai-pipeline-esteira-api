@@ -169,7 +169,7 @@ namespace Esteira.Application.Fatias.Consultas
                || f.Titulo.Contains(busca.Trim(), StringComparison.OrdinalIgnoreCase);
 
         private static FatiaDoPainelDto Linha(
-            AplicacaoNoPainel app, FatiaLida f, RevisaoDaFatia? rev, EstadoDaFatia estado, LiberacaoDaFatiaDto? liberacao, PermissoesDaLiberacaoDto? permissoes, Guid? entregaId, ExclusaoDaFatiaDto? exclusao) => new(
+            AplicacaoNoPainel app, FatiaLida f, RevisaoDaFatia? rev, EstadoDaFatia estado, LiberacaoDoPainelDto? liberacao, PermissoesDaLiberacaoDto? permissoes, Guid? entregaId, ExclusaoDaFatiaDto? exclusao) => new(
             app.Id, app.Nome, app.Sigla, f.Codigo, PainelErros.Cortar(f.Titulo), PainelErros.Texto(estado),
             f.Estado.Progresso, f.Estado.EmCorrecao, f.FormatoAnterior, f.Risco, PainelErros.Cortar(f.Status), f.StatusReconhecido,
             f.Repositorios.Select(PainelErros.Texto).ToList(), f.SpecDisponivel, rev?.Acoes, rev?.Review, rev?.Decisao,

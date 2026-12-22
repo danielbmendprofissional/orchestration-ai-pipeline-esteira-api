@@ -24,7 +24,7 @@ namespace Esteira.Api.Controllers
             Guid? AplicacaoId, Guid? EntregaId, Guid? FluxoId, AchadoRequest? Achado, string? Tipo, string[]? Ambientes,
             string? ValidaAte, string? Motivo, Guid? RenovaId);
 
-        public sealed record MotivoRequest(string? Motivo);
+        public sealed record MotivoDaExcecaoRequest(string? Motivo);
 
         [HttpPost]
         [ProducesResponseType<ExcecaoDetalheDto>(StatusCodes.Status201Created)]
@@ -98,7 +98,7 @@ namespace Esteira.Api.Controllers
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status422UnprocessableEntity)]
-        public async Task<Result<ExcecaoDetalheDto>> Aprovar(Guid id, [FromBody] MotivoRequest? corpo, CancellationToken cancellationToken)
+        public async Task<Result<ExcecaoDetalheDto>> Aprovar(Guid id, [FromBody] MotivoDaExcecaoRequest? corpo, CancellationToken cancellationToken)
             => await mediator.Send(new AprovarExcecaoCommand(id, corpo?.Motivo), cancellationToken);
 
         [HttpPost("{id:guid}/reprovar")]
@@ -108,7 +108,7 @@ namespace Esteira.Api.Controllers
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status422UnprocessableEntity)]
-        public async Task<Result<ExcecaoDetalheDto>> Reprovar(Guid id, [FromBody] MotivoRequest? corpo, CancellationToken cancellationToken)
+        public async Task<Result<ExcecaoDetalheDto>> Reprovar(Guid id, [FromBody] MotivoDaExcecaoRequest? corpo, CancellationToken cancellationToken)
             => await mediator.Send(new ReprovarExcecaoCommand(id, corpo?.Motivo), cancellationToken);
 
         [HttpPost("{id:guid}/revogar")]
@@ -118,7 +118,7 @@ namespace Esteira.Api.Controllers
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status422UnprocessableEntity)]
-        public async Task<Result<ExcecaoDetalheDto>> Revogar(Guid id, [FromBody] MotivoRequest? corpo, CancellationToken cancellationToken)
+        public async Task<Result<ExcecaoDetalheDto>> Revogar(Guid id, [FromBody] MotivoDaExcecaoRequest? corpo, CancellationToken cancellationToken)
             => await mediator.Send(new RevogarExcecaoCommand(id, corpo?.Motivo), cancellationToken);
 
         [HttpPost("{id:guid}/cancelar")]

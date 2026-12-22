@@ -117,7 +117,7 @@ Configuração: só as chaves do contrato (`../docs/agents/infra-local.md`: `Con
 
 ## Da E1c (2026-12-21)
 
-- [ ] **Testes de integração intermitentes:** `LeitorDeDivergenciaDeFlagE7Tests.AbreResolveEFicaIncompleta` e `AbrirReviewIntegracaoTests.Sequencial_nao_duplica` falharam na suite completa e passaram isolados.
+- [ ] **Testes de integração intermitentes:** `LeitorDeDivergenciaDeFlagE7Tests.AbreResolveEFicaIncompleta` e `AbrirReviewIntegracaoTests.Sequencial_nao_duplica` falharam na suite completa e passaram isolados. Na X7 (2026-12-22) também caíram, só na suite completa: `LiberacaoPipelineHttpE7Tests.FalhaReexecutaELibera`, `PrazoLimpezaHttpE8bTests.Corrida_DoisPut` e `WebhookRegistroHttpTests.Partida`. `AbrirReviewIntegracaoTests.Concorrente_cria_uma_so` falha também isolado, e os testes de `AbrirReviewIntegracaoTests` falham numa cópia limpa de `319b541`.
 
 ## Da E3c (2026-12-21)
 
