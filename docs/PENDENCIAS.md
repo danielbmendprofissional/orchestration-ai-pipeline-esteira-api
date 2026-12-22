@@ -117,8 +117,8 @@ Configuração: só as chaves do contrato (`../docs/agents/infra-local.md`: `Con
 
 ## Da E1c (2026-12-21)
 
-- [ ] **Testes de integração intermitentes:** `LeitorDeDivergenciaDeFlagE7Tests.AbreResolveEFicaIncompleta` e `AbrirReviewIntegracaoTests.Sequencial_nao_duplica` falharam na suite completa e passaram isolados.
+- [x] **Testes de integração intermitentes:** `LeitorDeDivergenciaDeFlagE7Tests.AbreResolveEFicaIncompleta` e `AbrirReviewIntegracaoTests.Sequencial_nao_duplica` falharam na suite completa e passaram isolados. — feito na X6.
 
 ## Da E3c (2026-12-21)
 
-- [ ] **CI da MR na listagem (Painel):** `GET /projects/:id/merge_requests` do GitLab não devolve `head_pipeline` (só o GET de uma MR). `GitLabHttp.ListarMergeRequestsAsync` lê o campo da listagem, então o Aprovar da Fatia (`AprovarFatiaCommand`, `RevisaoDaFatia`) enxerga "CI não verde" contra o GitLab real. Conferir e corrigir lendo cada MR aberta.
+- [x] **CI da MR na listagem (Painel):** `GET /projects/:id/merge_requests` do GitLab não devolve `head_pipeline` (só o GET de uma MR). `GitLabHttp.ListarMergeRequestsAsync` lê o campo da listagem, então o Aprovar da Fatia (`AprovarFatiaCommand`, `RevisaoDaFatia`) enxerga "CI não verde" contra o GitLab real. Conferir e corrigir lendo cada MR aberta. — feito na X6.
