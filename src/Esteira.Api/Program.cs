@@ -146,6 +146,7 @@ builder.Services.AddHostedService<LembreteDeLimpezaService>();
 builder.Services.AddHostedService<LeituraDeFlagsService>();
 builder.Services.AddDependencyInjection();
 builder.Services.AddGitLab(builder.Configuration);
+builder.Services.AddEmail(builder.Configuration);
 builder.Services.AddPainelDeFatias(builder.Configuration);
 
 // RabbitMQ entra pelo health check que o próprio MassTransit registra.
