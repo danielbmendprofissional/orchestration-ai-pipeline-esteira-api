@@ -5,12 +5,22 @@ build-imagem:
     name: moby/buildkit:rootless
     entrypoint: [""]
   variables:
-    KUBERNETES_NAMESPACE_OVERWRITE: gitlab-build
     KUBERNETES_HOST_USERS: "true"
-    BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
     DOCKER_CONFIG: /tmp/.docker
   script:
     - mkdir -p "$DOCKER_CONFIG"
     - AUTH=$(printf '%s:%s' "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" | base64 | tr -d '\n')
     - printf '{"auths":{"%s":{"auth":"%s"}}}' "$CI_REGISTRY" "$AUTH" > "$DOCKER_CONFIG/config.json"
-    - buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=teste-build --local dockerfile=teste-build --output type=image,name=$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA,push=true
+    - |
+      buildctl-daemonless.sh build \
+        --frontend dockerfile.v0 \
+        --local context=teste-build --local dockerfile=teste-build \
+        --output type=image,name=$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA,push=true \
+        --metadata-file metadata.json
+    - |
+      sed -n 's/.*"containerimage.digest": "\(sha256:[a-f0-9]*\)".*/\1/p' metadata.json > digest.txt
+    - test -s digest.txt
+    - cat digest.txt
+  artifacts:
+    paths: [digest.txt]
+    expire_in: 1 day
