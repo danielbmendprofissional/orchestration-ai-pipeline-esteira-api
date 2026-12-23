@@ -19,7 +19,11 @@ build-imagem:
         --metadata-file metadata.json
     - |
       sed -n 's/.*"containerimage.digest": "\(sha256:[a-f0-9]*\)".*/\1/p' metadata.json > digest.txt
-
+    - test -s digest.txt
+    - cat digest.txt
+  artifacts:
+    paths: [digest.txt]
+    expire_in: 1 day
 
 deploy-gitops:
   stage: deploy
@@ -32,13 +36,15 @@ deploy-gitops:
     DEPLOY_BRANCH: teste/deploy
     OVERLAY: apps/esteira/api/overlays/qa
   script:
+    - DIGEST=$(cat "$CI_PROJECT_DIR/digest.txt")
+    - test -n "$DIGEST"
     - git clone "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/orchestration-ai/ai-pipeline/deploy.git" deploy
     - cd deploy
     - git config user.name "ci"
     - git config user.email "ci@example.com"
     - git checkout -B "$DEPLOY_BRANCH"
     - cd "$OVERLAY"
-    - kustomize edit set image "api=${CI_REGISTRY_IMAGE}@$(cat "$CI_PROJECT_DIR/digest.txt")"
+    - kustomize edit set image "api=${CI_REGISTRY_IMAGE}@${DIGEST}"
     - cd "$CI_PROJECT_DIR/deploy"
     - git diff
     - git add -A
@@ -49,9 +55,4 @@ deploy-gitops:
         if git push origin "HEAD:$DEPLOY_BRANCH"; then ok=1; break; fi
         git pull --rebase origin "$DEPLOY_BRANCH"
       done
-      test -n "$ok"      
-    - test -s digest.txt
-    - cat digest.txt
-  artifacts:
-    paths: [digest.txt]
-    expire_in: 1 day
+      test -n "$ok"
