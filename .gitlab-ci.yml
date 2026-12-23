@@ -1,0 +1,20 @@
+teste-job-token:
+  stage: test
+  tags: [k8s-linux]
+  when: manual
+  image: alpine/git:latest
+  script:
+    - git clone "https://gitlab-ci-token:${CI_JOB_TOKEN}@gitlab.com/orchestration-ai/ai-pipeline/deploy.git" deploy
+    - cd deploy
+    - git config user.name "ci"
+    - git config user.email "ci@example.com"
+    - git checkout -b teste/job-token
+    - echo "teste $CI_JOB_ID" > teste-job-token.txt
+    - git add teste-job-token.txt
+    - git commit -m "teste job token"
+    - git push origin teste/job-token
+    - echo "--- agora o push na main, que deve falhar ---"
+    - git checkout main
+    - git merge teste/job-token
+    - |
+      if git push origin main; then echo "ATENCAO - main aceitou push"; else echo "OK - main recusou"; fi
