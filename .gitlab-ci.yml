@@ -33,7 +33,7 @@ deploy-gitops:
     entrypoint: [""]
   needs: [build-imagem]
   variables:
-    DEPLOY_BRANCH: teste/deploy
+    DEPLOY_BRANCH: teste/deploy-$CI_PIPELINE_ID
     OVERLAY: apps/esteira/api/overlays/qa
   script:
     - DIGEST=$(cat "$CI_PROJECT_DIR/digest.txt")
@@ -56,7 +56,6 @@ deploy-gitops:
         git pull --rebase origin "$DEPLOY_BRANCH"
       done
       test -n "$ok"
-
 
 argocd-wait:
   stage: deploy
