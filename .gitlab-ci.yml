@@ -1,0 +1,16 @@
+build-imagem:
+  stage: test
+  tags: [k8s-linux]
+  image:
+    name: moby/buildkit:rootless
+    entrypoint: [""]
+  variables:
+    KUBERNETES_NAMESPACE_OVERWRITE: gitlab-build
+    KUBERNETES_HOST_USERS: "true"
+    BUILDKITD_FLAGS: --oci-worker-no-process-sandbox
+    DOCKER_CONFIG: /tmp/.docker
+  script:
+    - mkdir -p "$DOCKER_CONFIG"
+    - AUTH=$(printf '%s:%s' "$CI_REGISTRY_USER" "$CI_REGISTRY_PASSWORD" | base64 | tr -d '\n')
+    - printf '{"auths":{"%s":{"auth":"%s"}}}' "$CI_REGISTRY" "$AUTH" > "$DOCKER_CONFIG/config.json"
+    - buildctl-daemonless.sh build --frontend dockerfile.v0 --local context=. --local dockerfile=. --output type=image,name=$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA,push=true
