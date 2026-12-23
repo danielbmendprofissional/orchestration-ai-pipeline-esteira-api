@@ -55,6 +55,7 @@ deploy-gitops:
         if git push origin "HEAD:$DEPLOY_BRANCH"; then ok=1; break; fi
         git pull --rebase origin "$DEPLOY_BRANCH"
       done
+      test -n "$ok"
 
 
 argocd-wait:
@@ -71,5 +72,4 @@ argocd-wait:
     - curl -sk -o /tmp/argocd "https://${ARGOCD_SERVER}/download/argocd-linux-amd64"
     - chmod +x /tmp/argocd
     - /tmp/argocd app get "$ARGOCD_APP" --refresh --server "$ARGOCD_SERVER" --insecure
-    - /tmp/argocd app wait "$ARGOCD_APP" --sync --health --timeout 60 --server "$ARGOCD_SERVER" --insecure      
-      test -n "$ok"
+    - /tmp/argocd app wait "$ARGOCD_APP" --sync --health --timeout 60 --server "$ARGOCD_SERVER" --insecure
