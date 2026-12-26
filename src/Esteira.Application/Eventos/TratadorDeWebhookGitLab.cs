@@ -430,7 +430,9 @@ namespace Esteira.Application.Eventos
                             try
                             {
                                 var contextoDaOrquestracao = new Esteira.Application.Entregas.Orquestracao.ContextoDaOrquestracao(projeto.AplicacaoId, pessoa, OrigemAuditoria.Pipeline);
-                                var liberada = await orquestrador.AoLiberarAsync(contextoDaOrquestracao, projeto.ProjetoId, AmbienteDeploy.Producao, ct);
+                                // X8: entre a conferência acima e a releitura do AoLiberarAsync o ocupante pode ter mudado.
+                                var soDesteFluxo = ocupacoes is null ? contextoDaOrquestracao : contextoDaOrquestracao with { SomenteDoFluxo = etapa.FluxoId };
+                                var liberada = await orquestrador.AoLiberarAsync(soDesteFluxo, projeto.ProjetoId, AmbienteDeploy.Producao, ct);
                                 // E4b.4: a Ação `rotular` entra na mesma gravação (e some junto se a transação desfaz). Falha ao pedi-la é efeito
                                 // pós-produção: nunca custa a liberação da produção nem o status da Etapa (só log).
                                 if (liberada.IsSuccess)

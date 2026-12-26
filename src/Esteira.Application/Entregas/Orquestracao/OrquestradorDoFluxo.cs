@@ -133,10 +133,7 @@ namespace Esteira.Application.Entregas.Orquestracao
                 Auditar(contexto, fluxo, AmbienteDeploy.Hml, "saiu da fila");
             }
 
-            var ocupante = await ocupacoes.ObterAsync(fluxo.ProjetoId, AmbienteDeploy.Hml, cancellationToken);
-            return ocupante?.FluxoId == fluxo.Id
-                ? await AoLiberarAsync(contexto, fluxo.ProjetoId, AmbienteDeploy.Hml, cancellationToken)
-                : Result.Sucesso();
+            return await SoltarSeAindaOcuparAsync(contexto, fluxo, AmbienteDeploy.Hml, cancellationToken);
         }
 
         public async Task<Result> AoPularQaEmExecucaoAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default)
@@ -202,13 +199,9 @@ namespace Esteira.Application.Entregas.Orquestracao
                         Auditar(contexto, fluxo, ambiente, "saiu da fila");
                     }
 
-                    var ocupante = await ocupacoes.ObterAsync(fluxo.ProjetoId, ambiente, cancellationToken);
-                    if (ocupante?.FluxoId == fluxo.Id)
-                    {
-                        var liberada = await AoLiberarAsync(contexto, fluxo.ProjetoId, ambiente, cancellationToken);
-                        if (!liberada.IsSuccess)
-                            return liberada;
-                    }
+                    var liberada = await SoltarSeAindaOcuparAsync(contexto, fluxo, ambiente, cancellationToken);
+                    if (!liberada.IsSuccess)
+                        return liberada;
                 }
 
                 entrega.EncerrarSeSuperada();
@@ -243,17 +236,25 @@ namespace Esteira.Application.Entregas.Orquestracao
                     Auditar(contexto, fluxo, ambiente, "saiu da fila");
                 }
 
-                var ocupante = await ocupacoes.ObterAsync(fluxo.ProjetoId, ambiente, cancellationToken);
-                if (ocupante?.FluxoId == fluxo.Id)
-                {
-                    var liberada = await AoLiberarAsync(contexto, fluxo.ProjetoId, ambiente, cancellationToken);
-                    if (!liberada.IsSuccess)
-                        return liberada;
-                }
+                var liberada = await SoltarSeAindaOcuparAsync(contexto, fluxo, ambiente, cancellationToken);
+                if (!liberada.IsSuccess)
+                    return liberada;
             }
 
             return Result.Sucesso();
         }
+        // X8: solta só se o Fluxo ainda ocupa. O AoLiberarAsync relê o ocupante, e uma liberação concorrente entre as duas
+        // leituras já pôs outro no lugar: aí não há o que soltar e a operação de quem chamou segue.
+        private async Task<Result> SoltarSeAindaOcuparAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, AmbienteDeploy ambiente, CancellationToken cancellationToken)
+        {
+            var ocupante = await ocupacoes.ObterAsync(fluxo.ProjetoId, ambiente, cancellationToken);
+            if (ocupante?.FluxoId != fluxo.Id)
+                return Result.Sucesso();
+
+            var liberada = await AoLiberarAsync(contexto with { SomenteDoFluxo = fluxo.Id }, fluxo.ProjetoId, ambiente, cancellationToken);
+            return !liberada.IsSuccess && liberada.Errors[0].Code == OcupacaoAmbienteEntity.Ocupado().Code ? Result.Sucesso() : liberada;
+        }
+
         public async Task<Result> SubstituirAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default)
         {
             if (await InertoAsync(fluxo, cancellationToken))

@@ -117,6 +117,7 @@ namespace Esteira.Application.Tests.Eventos
             return d;
         }
 
+        [Trait("Fatia", "X8")]
         [Fact, DisplayName("10: Etapa prd que fica concluida chama AoLiberarAsync(producao) com o Projeto e quem abriu a Entrega, antes do commit")]
         public async Task PrdConcluida_Libera()
         {
@@ -125,7 +126,8 @@ namespace Esteira.Application.Tests.Eventos
             (await Tratador().TratarAsync("Pipeline Hook", Corpo("success"), Ct)).IsSuccess.Should().BeTrue();
 
             _fluxo.Etapa(EtapaDoFluxo.Prd).Estado.Should().Be(EstadoEtapa.Concluido);
-            await _orquestrador.Received(1).AoLiberarAsync(new ContextoDaOrquestracao(7, 3, Esteira.Domain.Aplicacoes.OrigemAuditoria.Pipeline), ProjetoId, AmbienteDeploy.Producao, Arg.Any<CancellationToken>());
+            // X8: o webhook diz qual Fluxo espera soltar.
+            await _orquestrador.Received(1).AoLiberarAsync(new ContextoDaOrquestracao(7, 3, Esteira.Domain.Aplicacoes.OrigemAuditoria.Pipeline) { SomenteDoFluxo = _fluxo.Etapa(EtapaDoFluxo.Prd).FluxoId }, ProjetoId, AmbienteDeploy.Producao, Arg.Any<CancellationToken>());
             _ordem.Should().Equal("liberar", "commit");
         }
         private void OcupanteDaProducao(long? fluxoId)
@@ -188,6 +190,7 @@ namespace Esteira.Application.Tests.Eventos
                     typeof(EtapaFluxoEntity).GetProperty(nameof(EtapaFluxoEntity.UltimoEventoEm))!.SetValue(etapa, T0.AddMinutes(1));
                 });
 
+        [Trait("Fatia", "X8")]
         [Theory, DisplayName("E4 review r2: corrida/falha na liberação da prd faz rollback, recarrega a Etapa e ainda grava o concluido (sem commit de transação)")]
         [InlineData("falha")]
         [InlineData("concorrencia")]
