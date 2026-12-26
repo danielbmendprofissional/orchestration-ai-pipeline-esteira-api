@@ -6,7 +6,7 @@ Achados das rodadas 8 a 15 do `/code-review` que **não** foram corrigidos antes
 
 - [x] **Registrar no contrato de configuração** (`docs/agents/infra-local.md` ou `docs/mudancas-infra.md`, no workspace) as chaves `Orquestracao:ReaproveitarArtefatoNoQa` (padrão `false`, depende do template-ci#2), `Orquestracao:PrazoDaReexecucaoMinutos` (padrão 15) e `Orquestracao:IntervaloDaReconciliacaoSegundos` (padrão 300). A `CLAUDE.md` do repositório exige chave nova no contrato. — feito na X6.
 - [ ] **template-ci#2:** o processo `promocao` aceitar `PIPELINE_ENV=qa`; só depois ligar `Orquestracao:ReaproveitarArtefatoNoQa`. Até lá o Reexecutar do `qa` reconstrói a imagem.
-- [ ] **Tela da E4c (a propor no mapa):** mostrar Em fila, Superado, Substituir (com motivo), Reexecutar (com "reconstruindo a imagem"), Deploy por Destino e o aviso `flagLigadoNoQaAteOProximoDeploy` (a API já devolve os dados).
+- [x] **Tela da E4c (a propor no mapa):** mostrar Em fila, Superado, Substituir (com motivo), Reexecutar (com "reconstruindo a imagem"), Deploy por Destino e o aviso `flagLigadoNoQaAteOProximoDeploy` (a API já devolve os dados). — entregue (spec 07, tela do fluxo orquestrado) (conferido em 2026-12-26).
 
 ## Nits da rodada 8 (spec e código da E4.1–E4.6)
 

@@ -40,27 +40,27 @@ A fatia M0 (2026-10-22) removeu todo o modelo herdado do sistema legado e deixou
 - [x] **"Burla de tag em HML"** (pendência antiga) — resolvida: tags `v*` protegidas e criadas só pelo bot, linhagem validada pelo `controlar-pipeline`, regra de descendência na Esteira.
 
 ### Muda
-- [ ] **Sistema → Aplicação.** Aplicação aponta para um grupo do GitLab e tem Projetos (um repositório cada, com stack). `ConfiguracaoSistema` vira a **política de severidade da Aplicação por Ambiente** (`LimitesSeveridadeValueObject` por Ambiente; padrão: dev avisa, qa/hml/prd bloqueiam CRITICAL+HIGH).
-- [ ] **Entrega por seleção de Fatias** (ADR-0022): uma **Entrega** agrupa 1 ou mais **Fluxos**, um por Projeto tocado, aberta por um humano a partir das Fatias Prontas para Entrega. Tipos normal e hotfix; o tipo da mudança (minor ou major) é declarado na Abertura e a versão `X.Y.Z` só nasce na confirmação em produção (ADR-0023). Fatias: E1, E1b.
-- [ ] **Etapas:** normal `Abertura → QA → HML → PRD → Liberação`; hotfix é uma Entrega de tipo hotfix com o Atalho. Não há `DEV`, AET-1, AET-2 nem AAN antes de produção (ADR-0023). Fatias: E1b, E3.
-- [ ] **Deploy** de um Artefato (imagem por SHA, gerada pela pipeline do Fluxo) num **Destino** de um Ambiente (`qa`, `hml`, produção); um Deploy por Destino. Fatia: E4.
-- [ ] **Análise** sai do Deploy: **do Artefato** (código/imagem, roda uma vez) ou **do Deploy** (smoke, DAST, agente de qa). **Achado**. Fatia: E2.
-- [ ] **Concorrência/ocupação:** `qa` sem fila (o Artefato novo supera o anterior), `hml` e produção um Fluxo por vez por Projeto; Projeto "em rollback" não recebe nada até a correção (ADR-0021). Fatia: E4.
-- [ ] **Aprovações:** qa e hml pelo aprovador técnico, produção pelo Publicador, Liberação pelo aprovador de negócio; autoaprovação do MOR marcada, com motivo (ADR-0023). Fatias: E3, E7.
-- [ ] **Painel de Fatias** (ADR-0024): leitor do contrato de leitura (mapa, spec, issues, bloco de execução), estados da Fatia, review e aprovação da MR. Fatias: P1, P2.
-- [ ] **Flags e Liberação** (ADR-0019, 0025): estado do flag por Ambiente na Esteira, job do GitLab, `rollout restart`, detecção de divergência. Fatia: E7.
+- [x] **Sistema → Aplicação.** Aplicação aponta para um grupo do GitLab e tem Projetos (um repositório cada, com stack). `ConfiguracaoSistema` vira a **política de severidade da Aplicação por Ambiente** (`LimitesSeveridadeValueObject` por Ambiente; padrão: dev avisa, qa/hml/prd bloqueiam CRITICAL+HIGH). — entregue pelas fatias do mapa (conferido em 2026-12-26).
+- [x] **Entrega por seleção de Fatias** (ADR-0022): uma **Entrega** agrupa 1 ou mais **Fluxos**, um por Projeto tocado, aberta por um humano a partir das Fatias Prontas para Entrega. Tipos normal e hotfix; o tipo da mudança (minor ou major) é declarado na Abertura e a versão `X.Y.Z` só nasce na confirmação em produção (ADR-0023). Fatias: E1, E1b. — entregue pelas fatias do mapa (conferido em 2026-12-26).
+- [x] **Etapas:** normal `Abertura → QA → HML → PRD → Liberação`; hotfix é uma Entrega de tipo hotfix com o Atalho. Não há `DEV`, AET-1, AET-2 nem AAN antes de produção (ADR-0023). Fatias: E1b, E3. — entregue pelas fatias do mapa (conferido em 2026-12-26).
+- [x] **Deploy** de um Artefato (imagem por SHA, gerada pela pipeline do Fluxo) num **Destino** de um Ambiente (`qa`, `hml`, produção); um Deploy por Destino. Fatia: E4. — entregue pelas fatias do mapa (conferido em 2026-12-26).
+- [x] **Análise** sai do Deploy: **do Artefato** (código/imagem, roda uma vez) ou **do Deploy** (smoke, DAST, agente de qa). **Achado**. Fatia: E2. — entregue pelas fatias do mapa (conferido em 2026-12-26).
+- [x] **Concorrência/ocupação:** `qa` sem fila (o Artefato novo supera o anterior), `hml` e produção um Fluxo por vez por Projeto; Projeto "em rollback" não recebe nada até a correção (ADR-0021). Fatia: E4. — entregue pelas fatias do mapa (conferido em 2026-12-26).
+- [x] **Aprovações:** qa e hml pelo aprovador técnico, produção pelo Publicador, Liberação pelo aprovador de negócio; autoaprovação do MOR marcada, com motivo (ADR-0023). Fatias: E3, E7. — entregue pelas fatias do mapa (conferido em 2026-12-26).
+- [x] **Painel de Fatias** (ADR-0024): leitor do contrato de leitura (mapa, spec, issues, bloco de execução), estados da Fatia, review e aprovação da MR. Fatias: P1, P2. — entregue pelas fatias do mapa (conferido em 2026-12-26).
+- [x] **Flags e Liberação** (ADR-0019, 0025): estado do flag por Ambiente na Esteira, job do GitLab, `rollout restart`, detecção de divergência. Fatia: E7. — entregue pelas fatias do mapa (conferido em 2026-12-26).
 
 ### Entra
-- [ ] **Integração com a pipeline:** `esteira-abrir` (valida Entrega aberta/Fluxo/Ambiente, devolve configuração, Destinos e flags; contrato v2), `esteira-gate` (aplica política + Exceções, responde OK/erro), `esteira-resultado` (202; processado por fila). Autenticação por `id_tokens` do GitLab (JWKS). Fail-closed.
-- [ ] **Bot do GitLab** (um por grupo, token só em secret): comentar, fechar, reabrir e mergear a MR da Fatia, disparar os processos da pipeline (`fluxo`, `promocao`, `flag`, `rotulo`, `preview`), aplicar a versão `X.Y.Z`, play do job de produção. Webhook de pipeline para status ao vivo. A `main` só aceita merge do bot (ADR-0021, 0025). Fatias: P2, E4, E7.
-- [ ] **Cancelamento** com destino do código (reverter/absorver) e, numa Entrega, cancelar tudo ou desvincular. Fatia: E6.
-- [ ] **Rollback** de produção por SHA, só no Ambiente afetado e sem migrations, em ordem inversa à dependência; Projeto "em rollback" até a correção para frente; migração `contract` bloqueia ou avisa (ADR-0025). Fatia: E6.
-- [ ] **Saída do Projeto em rollback:** até a E3c (hotfix) nenhuma correção pode ser promovida/aberta em Projeto em rollback (spec E6, "Projeto em rollback"); a trava só termina com a correção concluindo a produção. Fatia: E3c.
-- [ ] **Exceção** de achado (motivo, pedinte, aprovador, validade) no lugar do `.security-ignore`.
-- [ ] **Papéis por Aplicação** (Membro, Aprovador técnico, Aprovador de negócio, Publicador) + **MOR** global (Keycloak). Substitui `AprovadorTecnicoEntity`/equipe e o "perfil de gestão".
-- [ ] **Notas de entrega** (oasdiff do OpenAPI, diff de rotas Angular, screenshots do agente de qa, issues; texto por agente).
-- [ ] **Notificação por e-mail** + caixa de pendências ("aguardando você"). Depende de SMTP na infra (`docs/mudancas-infra.md`).
-- [ ] **Backups pré-publicação** visíveis na tela (os 3 últimos por Aplicação); restore é manual, só MOR.
+- [x] **Integração com a pipeline:** `esteira-abrir` (valida Entrega aberta/Fluxo/Ambiente, devolve configuração, Destinos e flags; contrato v2), `esteira-gate` (aplica política + Exceções, responde OK/erro), `esteira-resultado` (202; processado por fila). Autenticação por `id_tokens` do GitLab (JWKS). Fail-closed. — entregue pelas fatias do mapa (conferido em 2026-12-26).
+- [x] **Bot do GitLab** (um por grupo, token só em secret): comentar, fechar, reabrir e mergear a MR da Fatia, disparar os processos da pipeline (`fluxo`, `promocao`, `flag`, `rotulo`, `preview`), aplicar a versão `X.Y.Z`, play do job de produção. Webhook de pipeline para status ao vivo. A `main` só aceita merge do bot (ADR-0021, 0025). Fatias: P2, E4, E7. — entregue pelas fatias do mapa (conferido em 2026-12-26).
+- [x] **Cancelamento** com destino do código (reverter/absorver) e, numa Entrega, cancelar tudo ou desvincular. Fatia: E6. — entregue pelas fatias do mapa (conferido em 2026-12-26).
+- [x] **Rollback** de produção por SHA, só no Ambiente afetado e sem migrations, em ordem inversa à dependência; Projeto "em rollback" até a correção para frente; migração `contract` bloqueia ou avisa (ADR-0025). Fatia: E6. — entregue pelas fatias do mapa (conferido em 2026-12-26).
+- [x] **Saída do Projeto em rollback:** até a E3c (hotfix) nenhuma correção pode ser promovida/aberta em Projeto em rollback (spec E6, "Projeto em rollback"); a trava só termina com a correção concluindo a produção. Fatia: E3c. — entregue pelas fatias do mapa (conferido em 2026-12-26).
+- [x] **Exceção** de achado (motivo, pedinte, aprovador, validade) no lugar do `.security-ignore`. — entregue pelas fatias do mapa (conferido em 2026-12-26).
+- [x] **Papéis por Aplicação** (Membro, Aprovador técnico, Aprovador de negócio, Publicador) + **MOR** global (Keycloak). Substitui `AprovadorTecnicoEntity`/equipe e o "perfil de gestão". — entregue pelas fatias do mapa (conferido em 2026-12-26).
+- [x] **Notas de entrega** (oasdiff do OpenAPI, diff de rotas Angular, screenshots do agente de qa, issues; texto por agente). — entregue pelas fatias do mapa (conferido em 2026-12-26).
+- [x] **Notificação por e-mail** + caixa de pendências ("aguardando você"). Depende de SMTP na infra (`docs/mudancas-infra.md`). — entregue pelas fatias do mapa (conferido em 2026-12-26).
+- [x] **Backups pré-publicação** visíveis na tela (os 3 últimos por Aplicação); restore é manual, só MOR. — entregue pelas fatias do mapa (conferido em 2026-12-26).
 
 ## Pendências técnicas
 
@@ -68,7 +68,7 @@ A fatia M0 (2026-10-22) removeu todo o modelo herdado do sistema legado e deixou
 - [ ] **Audit trail.** A Esteira orquestra o GitLab com um token de bot (ADR-0008): no GitLab todo merge/tag aparece como o bot, então quem clicou, quando e por quê só existe aqui. Integrar a aplicação de audit trail que o Daniel já tem (a ser trazida pro workspace). Cobre também metadados (DataCriação, DataAtualização, usuário) e o módulo de atividade.
 - [x] **`[Authorize]` nos endpoints** — feito na B3: sessão BFF (ADR-0004) exigida por padrão (`FallbackPolicy`). Falta (E1): endpoints da pipeline (`/api/pipeline/v1`) autenticados por `id_token` do GitLab, com esquema próprio e `[AllowAnonymous]` para a sessão.
 - [x] **Endurecimento da sessão, item (a) (B4).** `invalid_grant` no refresh passou a encerrar só a sessão do cookie; a reuse detection fica no Keycloak (rotação com revogação do token reusado).
-- [ ] **Endurecimento da sessão (revisão de segurança da B3, itens aceitos ou fora do código).** (b) Rate limit por IP em `/api/v1/auth/*` e cache curto no `/health` (hoje anônimo e dispara Postgres/Redis/RabbitMQ/Keycloak a cada chamada). (c) `/metrics` e `/health` restritos por rede/Ingress em produção. (d) Cookie com prefixo `__Host-` (exige `Secure`, só fora de Development) e HSTS. (`ForwardedHeaders` já está configurado fora de Development; no `deploy/k8s` o Service da API só pode ser alcançado pelo Ingress — e o Ingress precisa mandar `X-Forwarded-Proto` —, senão qualquer cliente falsifica esquema e IP no log.) (e) `Keycloak:Authority` e `ConnectionStrings:Redis` com TLS (`ssl=true`) nos ambientes publicados — pedido de infra; hoje os tokens ficam em texto no Redis, protegidos só pela ACL. (f) Conferir `aud`/`iss` do `id_token` além do `nonce`. (g) `dotnet list package --vulnerable` no CI.
+- [x] **Endurecimento da sessão (revisão de segurança da B3, itens aceitos ou fora do código).** (b) Rate limit por IP em `/api/v1/auth/*` e cache curto no `/health` (hoje anônimo e dispara Postgres/Redis/RabbitMQ/Keycloak a cada chamada). (c) `/metrics` e `/health` restritos por rede/Ingress em produção. (d) Cookie com prefixo `__Host-` (exige `Secure`, só fora de Development) e HSTS. (`ForwardedHeaders` já está configurado fora de Development; no `deploy/k8s` o Service da API só pode ser alcançado pelo Ingress — e o Ingress precisa mandar `X-Forwarded-Proto` —, senão qualquer cliente falsifica esquema e IP no log.) (e) `Keycloak:Authority` e `ConnectionStrings:Redis` com TLS (`ssl=true`) nos ambientes publicados — pedido de infra; hoje os tokens ficam em texto no Redis, protegidos só pela ACL. (f) Conferir `aud`/`iss` do `id_token` além do `nonce`. (g) `dotnet list package --vulnerable` no CI. — entregue pelas fatias do mapa (conferido em 2026-12-26).
 - [x] **Status de erro do provedor fora do ar (B4).** `auth.provedor-indisponivel` agora usa `TipoErro.Unavailable` → 503 (ADR-0003).
 - [x] **Endpoint de permissões para o front.** `GET /api/fluxo-deploy/{id}/permissoes` devolvendo o que o usuário pode fazer, calculado pelas mesmas regras do backend (papéis da Aplicação + MOR). Sem endpoint próprio: já atendido por `permissoes` de cada Fluxo em `GET /api/v1/entregas/{id}` (decidido na E1c, 2026-12-21).
 
@@ -79,13 +79,13 @@ A fatia M0 (2026-10-22) removeu todo o modelo herdado do sistema legado e deixou
 - [ ] **Exchanges por ambiente.** Hoje é sufixo `-hml`/`-prd` no nome. Avaliar virtual host por ambiente.
 
 ### Observabilidade e performance
-- [ ] **Disponibilidade é requisito de produção:** com fail-closed, Esteira fora do ar = nada publica. Health, alerta e runbook à altura (`docs/agents/observabilidade-backup.md`).
+- [x] **Disponibilidade é requisito de produção:** com fail-closed, Esteira fora do ar = nada publica. Health, alerta e runbook à altura (`docs/agents/observabilidade-backup.md`). — entregue pelas fatias do mapa (conferido em 2026-12-26).
 - [ ] **Aquecimento e cold start.** As primeiras chamadas de cada consulta custam mais (JIT e compilação de consultas do EF). Avaliar ReadyToRun no publish e aquecimento das consultas em segundo plano no startup.
 - [ ] **Cache centralizado.** Já existe `ICacheService` + `CacheBehavior`; candidatos: papéis por Aplicação, política de severidade, JWKS do GitLab.
 
 ### Qualidade
 - [x] **Testes de integração** — `Esteira.Integration.Tests` (Testcontainers) criado na M0; cada fatia nova acrescenta os seus.
-- [ ] **Resumo para listagens** — a view `VW_FLUXO_DEPLOY_RESUMO` saiu na M0; a listagem de Entregas/Fluxos (E1) decide se volta como view ou projeção.
+- [x] **Resumo para listagens** — a view `VW_FLUXO_DEPLOY_RESUMO` saiu na M0; a listagem de Entregas/Fluxos (E1) decide se volta como view ou projeção. — entregue pelas fatias do mapa (conferido em 2026-12-26).
 
 ## Como rodar
 
@@ -133,4 +133,4 @@ Configuração: só as chaves do contrato (`../docs/agents/infra-local.md`: `Con
 
 - [ ] **`id_token` de branch não protegida (baixo, anterior à X4):** `PipelineAutenticacao` não restringe `ref`/`ref_protected`; um job de outra branch do mesmo Projeto, com os ids de um Fluxo aberto, grava ou substitui o `backup` do Fluxo. O MOR confere se o arquivo existe antes do restore.
 - [ ] **Publicar a própria Esteira com ela fora nunca foi ensaiado** (`docs/runbook.md`); o `esteira-frontend` não tem `.gitlab-ci.yml`.
-- [ ] **Ligar `Features:X4`** (API e front) quando o template passar a enviar `backup` (template-ci#6); a ADR-0026 pede flags da Esteira ligadas por padrão.
+- [x] **Ligar `Features:X4`** (API e front; ligada em 2026-12-26, o bloco fica vazio até o template enviar) quando o template passar a enviar `backup` (template-ci#6); a ADR-0026 pede flags da Esteira ligadas por padrão.
