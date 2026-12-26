@@ -112,13 +112,14 @@ Configuração: só as chaves do contrato (`../docs/agents/infra-local.md`: `Con
 - [ ] **T1: webhook no lugar da consulta.** A confirmação do `abrir-review` consulta a pipeline periodicamente (`Review__IntervaloConsultaSegundos`, `Review__PrazoMinutos`); a T1 troca a consulta pelo webhook do GitLab sem mudar a Ação, e dá tempo real à tela (hoje o front recarrega a lista uma vez depois do 202).
 - [x] **Rota e botão de reabrir a MR.** A porta de escrita e o executor já reabrem (com teste), mas nenhuma rota nem botão a pede: quem reabre a MR continua sendo o `/implement-task`. Fatia futura, se o humano quiser reabrir pela Esteira.
 - [x] **Merge preso ao `sha` da cabeça (achado de segurança, médio).** O `aprovar` confere a pipeline verde no GET, mas o `PUT /merge` não manda `sha`: um commit empurrado na branch entre os dois entraria na `main` sem CI verde, como o bot. Corrigir passando `sha = mr.ShaCabeca` (o DTO já tem) e tratando o 409 como `gitlab.merge-recusado`; muda a assinatura de `IGitLab.MergearMergeRequestAsync` (a spec congelou a porta com `IGitLabLeituraEEscritaDaAcaoTests`) e os 4 fakes de integração.
-- [ ] **Citação do humano ainda notifica (baixo).** `@usuario`, `@grupo`, `@all`, `#n` e `!n` continuam ativos dentro da citação postada pelo bot; mitigar com caractere de largura zero depois de `@` ou aceitar e documentar.
+- [x] **Citação do humano ainda notifica (baixo).** `@usuario`, `@grupo`, `@all`, `#n` e `!n` continuam ativos dentro da citação postada pelo bot; mitigar com caractere de largura zero depois de `@` ou aceitar e documentar. — feito na X5 (`CitacaoDoHumano.SemMencoes`).
 - [x] **Desvincular Fluxo já publicado:** a LiberacaoDaFatia e o RollbackDoProjeto aberto do Fluxo desvinculado passam para a Entrega nova (E6). Fica só o histórico de rollback já encerrado, que segue na Entrega original.
 
 ## Da E1c (2026-12-21)
 
 - [x] **Testes de integração intermitentes:** `LeitorDeDivergenciaDeFlagE7Tests.AbreResolveEFicaIncompleta` e `AbrirReviewIntegracaoTests.Sequencial_nao_duplica` falharam na suite completa e passaram isolados. — feito na X6.
-- [ ] **Intermitentes vistos na X7 (2026-12-22), só na suite completa:** `LiberacaoPipelineHttpE7Tests.FalhaReexecutaELibera`, `PrazoLimpezaHttpE8bTests.Corrida_DoisPut` e `WebhookRegistroHttpTests.Partida`. A X6 não os tratou diretamente.
+- [x] **Intermitentes vistos na X7 (2026-12-22), só na suite completa:** `LiberacaoPipelineHttpE7Tests.FalhaReexecutaELibera`, `PrazoLimpezaHttpE8bTests.Corrida_DoisPut` e `WebhookRegistroHttpTests.Partida`. A X6 não os tratou diretamente. — tratado em parte na X8 (os dois que não reproduziram seguem na linha abaixo): causa principal é o `wslrelay.exe` em 127.0.0.1 (containers de teste agora publicam só no loopback) e o 500 de `/aguardando` era leitura dividida. `FalhaReexecutaELibera` e `Corrida_DoisPut` não reproduziram; suíte completa verde 3 vezes seguidas (4598/4598).
+- [ ] **Intermitentes sem reprodução (X8, 2026-12-26):** `FalhaReexecutaELibera` e `Corrida_DoisPut`. Tentado: suíte completa em Release antes e depois das correções (3 verdes seguidas depois); os logs antigos do primeiro mostram Ação `Pedida` após 20 s ou `sem-trigger-token`, e do segundo não há log. Se voltarem, guardar o log da execução.
 
 ## Da E3c (2026-12-21)
 
@@ -126,4 +127,10 @@ Configuração: só as chaves do contrato (`../docs/agents/infra-local.md`: `Con
 
 ## Da X6 (2026-12-22)
 
-- [ ] **Mesma janela de liberação da reconciliação em outros caminhos (E4):** `TratadorDeWebhookGitLab` (liberação da produção na prd concluída) e `OrquestradorDoFluxo` (`AoSairDoHmlAsync`, `AoSuperarAsync`, `AoCancelarAsync`) conferem o ocupante e `AoLiberarAsync` relê: uma liberação concorrente entre as duas leituras solta o Fluxo recém-promovido. Correção provável: preencher `ContextoDaOrquestracao.SomenteDoFluxo`. Achado por leitura, sem reprodução.
+- [x] **Mesma janela de liberação da reconciliação em outros caminhos (E4):** `TratadorDeWebhookGitLab` (liberação da produção na prd concluída) e `OrquestradorDoFluxo` (`AoSairDoHmlAsync`, `AoSuperarAsync`, `AoCancelarAsync`) conferem o ocupante e `AoLiberarAsync` relê: uma liberação concorrente entre as duas leituras solta o Fluxo recém-promovido. Correção provável: preencher `ContextoDaOrquestracao.SomenteDoFluxo`. Achado por leitura, sem reprodução. — feito na X8.
+
+## Das fatias O1 e X4 (2026-12-26)
+
+- [ ] **`id_token` de branch não protegida (baixo, anterior à X4):** `PipelineAutenticacao` não restringe `ref`/`ref_protected`; um job de outra branch do mesmo Projeto, com os ids de um Fluxo aberto, grava ou substitui o `backup` do Fluxo. O MOR confere se o arquivo existe antes do restore.
+- [ ] **Publicar a própria Esteira com ela fora nunca foi ensaiado** (`docs/runbook.md`); o `esteira-frontend` não tem `.gitlab-ci.yml`.
+- [ ] **Ligar `Features:X4`** (API e front) quando o template passar a enviar `backup` (template-ci#6); a ADR-0026 pede flags da Esteira ligadas por padrão.

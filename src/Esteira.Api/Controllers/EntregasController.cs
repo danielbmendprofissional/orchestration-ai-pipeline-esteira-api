@@ -1,6 +1,7 @@
 using Esteira.Api.Erros;
 using Esteira.Api.Features;
 using Esteira.Application.Entregas.Aprovacoes;
+using Esteira.Application.Entregas.Backups;
 using Esteira.Application.Entregas.Cancelamento;
 using Esteira.Application.Entregas.Liberacao;
 using Esteira.Application.Entregas.Notas;
@@ -25,6 +26,16 @@ namespace Esteira.Api.Controllers
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
         public async Task<Result<EntregaDto>> Obter(Guid id, CancellationToken cancellationToken)
             => await mediator.Send(new ObterEntregaQuery(id), cancellationToken);
+
+        // X4.2: os 3 backups pré-publicação mais recentes da Aplicação da Entrega. Qualquer papel na Aplicação ou MOR lê; sem papel e
+        // inexistente respondem o mesmo 404. Features:X4 desligada: 404.
+        [HttpGet("{entregaId:guid}/backups")]
+        [FeatureFlag("X4")]
+        [ProducesResponseType<IReadOnlyList<BackupDaEntregaDto>>(StatusCodes.Status200OK)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        public async Task<Result<IReadOnlyList<BackupDaEntregaDto>>> ListarBackups(Guid entregaId, CancellationToken cancellationToken)
+            => await mediator.Send(new ListarBackupsQuery(entregaId), cancellationToken);
 
         // Campo anulável de propósito: a ausência cai em `aprovacao.corpo-invalido` (422), não em 400 de binding.
         public sealed record MotivoRequest(string? Motivo);

@@ -3,6 +3,7 @@ using Esteira.Api.Erros;
 using Esteira.Api.Middleware;
 using Esteira.Api.Paginacao;
 using Esteira.Api.Pipeline;
+using Esteira.Api.Seguranca;
 using Esteira.Application.Interfaces.Usuario;
 using Esteira.Data.Common.Persistence;
 using Esteira.IoC;
@@ -12,6 +13,7 @@ using Esteira.Messaging.Consumers;
 using MassTransit;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -87,7 +89,7 @@ builder.Services.AddOpenApi(PipelineV2Controller.DocumentoOpenApi, o =>
 {
     o.ShouldInclude = descricao => descricao.GroupName == PipelineV2Controller.DocumentoOpenApi;
     // O controller lê o corpo à mão (limite de tamanho, JSON ilegível = 422), então o ApiExplorer não o vê: publica o do resultado
-    // (inclui o campo opcional `notas`, E5.4) para o template-ci e o front gerarem os tipos.
+    // (inclui os campos opcionais `notas`, E5.4, e `backup`, X4.1) para o template-ci e o front gerarem os tipos.
     o.AddOperationTransformer(async (operacao, contexto, ct) =>
     {
         if (contexto.Description.RelativePath != "api/pipeline/v2/resultado")
@@ -122,6 +124,9 @@ builder.Services.AddAuthorization(options =>
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IUsuarioAtual, UsuarioAtual>();
 
+// Limite de requisições em /api/v1/auth/* (X5): Seguranca:LimiteDeAuthPorMinuto (padrão 30).
+builder.Services.AddLimiteDeAuth(builder.Configuration);
+
 builder.Services.AddSessaoRedis(builder.Configuration);
 // Tempo real (T1.2): pub/sub no Redis + fan-out em memória para o SSE em /api/v1/eventos. Limites do stream: EventosOptions.
 builder.Services.AddEventosDeTempoReal(builder.Configuration);
@@ -147,6 +152,9 @@ builder.Services.AddHostedService<AvisoPorEmailService>();
 // Leitor de divergência dos flags de produção (E7.5): só age com Features:E7; cadência em Flags:IntervaloDeLeituraMinutos (padrão 15).
 builder.Services.AddHostedService<LeituraDeFlagsService>();
 builder.Services.AddDependencyInjection();
+// Métricas do trabalho parado (O1), no registry que o /metrics publica.
+builder.Services.AddSingleton(Metrics.DefaultRegistry);
+builder.Services.AddHostedService<ColetaDeMetricasService>();
 builder.Services.AddGitLab(builder.Configuration);
 builder.Services.AddEmail(builder.Configuration);
 builder.Services.AddPainelDeFatias(builder.Configuration);
@@ -155,6 +163,8 @@ builder.Services.AddPainelDeFatias(builder.Configuration);
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<EsteiraContext>("postgres")
     .AddUrlGroup(new Uri($"{keycloakAuthority.TrimEnd('/')}/.well-known/openid-configuration"), "keycloak");
+// O resultado do /health vale por Seguranca:CacheDoHealthSegundos (padrão 10), com uma execução por vez (X5).
+builder.Services.AddCacheDoHealth(builder.Configuration);
 
 // O Ingress é o único que alcança o Service da API no cluster, então os X-Forwarded-* dele são confiáveis; por padrão o
 // ASP.NET só aceitaria proxy em loopback e ignoraria o cabeçalho. Só esquema e IP: o host público vem de Autenticacao:UrlPublica.
@@ -185,6 +195,8 @@ if (!app.Environment.IsDevelopment())
 app.UseMiddleware<TempoRequisicaoMiddleware>();
 app.UseSerilogRequestLogging();
 app.UseHttpMetrics();
+// /health e /metrics só para Seguranca:RedesPermitidas (X5). Antes do redirect: de fora é 404, não 307.
+app.UseRedesPermitidas();
 
 if (app.Environment.IsDevelopment())
 {
@@ -193,6 +205,10 @@ if (app.Environment.IsDevelopment())
     app.MapScalarApiReference().AllowAnonymous();
 }
 
+// HSTS só fora de Development e só nas respostas HTTPS (o esquema é o do X-Forwarded-Proto).
+if (!app.Environment.IsDevelopment())
+    app.UseHsts();
+
 // Em Development a API fica atrás do proxy do ng serve (mesma origem do BFF, ADR-0004): redirecionar para HTTPS
 // jogaria o login para outra origem (perfil "https" do launchSettings, porta 7239). Fora dele vale o redirect.
 if (!app.Environment.IsDevelopment())
@@ -200,11 +216,17 @@ if (!app.Environment.IsDevelopment())
 
 app.UseExceptionHandler();
 
+// Depois do UseForwardedHeaders (partição pelo IP do cliente) e antes da autenticação: recusa sem consultar sessão.
+app.UseRateLimiter();
+
 app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
-app.MapHealthChecks("/health").AllowAnonymous();
-app.MapMetrics().AllowAnonymous();
+// Vivo (O1): nenhuma verificação, só diz que o processo atende. Pronto: as mesmas do /health, com o mesmo cache (X5).
+app.MapHealthChecks("/health").AllowAnonymous().WithMetadata(new SoRedesPermitidas());
+app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous().WithMetadata(new SoRedesPermitidas());
+app.MapHealthChecks("/health/ready").AllowAnonymous().WithMetadata(new SoRedesPermitidas());
+app.MapMetrics(opcoes => opcoes.Registry = app.Services.GetRequiredService<CollectorRegistry>()).AllowAnonymous().WithMetadata(new SoRedesPermitidas());
 
 await app.RunAsync();

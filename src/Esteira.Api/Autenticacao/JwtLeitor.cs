@@ -31,6 +31,20 @@ namespace Esteira.Api.Autenticacao
                 ? valor.GetString()
                 : null;
 
+        // `aud` do JWT: uma string ou uma lista delas.
+        public static IEnumerable<string> Publicos(JsonElement? payload)
+        {
+            if (payload is not { ValueKind: JsonValueKind.Object } p || !p.TryGetProperty("aud", out var aud))
+                return [];
+
+            return aud.ValueKind switch
+            {
+                JsonValueKind.String => [aud.GetString()!],
+                JsonValueKind.Array => aud.EnumerateArray().Where(a => a.ValueKind == JsonValueKind.String).Select(a => a.GetString()!).ToArray(),
+                _ => []
+            };
+        }
+
         // Roles do realm: realm_access.roles.
         public static IEnumerable<string> Perfis(JsonElement? payload)
         {

@@ -25,7 +25,7 @@ namespace Esteira.Data.Aguardando
             var entregas = await contexto.Set<EntregaEntity>()
                 .Include(e => e.Fluxos).ThenInclude(f => f.Fatias)
                 .Include(e => e.Fluxos).ThenInclude(f => f.Etapas)
-                .AsSplitQuery()
+                .AsSingleQuery() // X8: um retrato só; dividida, uma gravação no meio deixa Fluxo sem Etapas
                 .Where(e => ids.Contains(e.AplicacaoId) && e.Situacao == SituacaoEntrega.Aberta && e.Tipo == TipoEntrega.Normal
                     && e.LiberacaoDecididaEm == null
                     && e.Fluxos.Any(f => f.Etapas.Any(x => x.Etapa == EtapaDoFluxo.Prd && x.Estado == EstadoEtapa.Concluido)))

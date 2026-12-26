@@ -2,7 +2,7 @@ using Esteira.Domain.Common.Resultados;
 
 namespace Esteira.Api.Autenticacao
 {
-    public sealed record EndpointsOidc(Uri Autorizacao, Uri Token, Uri? EndSession);
+    public sealed record EndpointsOidc(Uri Autorizacao, Uri Token, Uri? EndSession, string Emissor);
 
     public sealed record TokensOidc(string AccessToken, string RefreshToken, string IdToken, int ExpiresIn, int RefreshExpiresIn);
 

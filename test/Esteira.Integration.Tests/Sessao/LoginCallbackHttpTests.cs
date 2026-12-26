@@ -49,7 +49,7 @@ namespace Esteira.Integration.Tests.Sessao
             resposta.StatusCode.Should().Be(HttpStatusCode.Redirect);
             var destino = resposta.Headers.Location!;
             var parametros = QueryHelpers.ParseQuery(destino.Query).ToDictionary(p => p.Key, p => p.Value.ToString());
-            var cookie = resposta.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith("esteira_login="));
+            var cookie = resposta.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith("esteira_login=") || c.StartsWith("__Secure-esteira_login="));
             return new Login(parametros["state"], parametros["nonce"], parametros["code_challenge"], parametros, destino, cookie);
         }
 
@@ -130,7 +130,7 @@ namespace Esteira.Integration.Tests.Sessao
 
             var resposta = await CallbackAsync($"?code=c&state={login.State}", login, cliente);
 
-            resposta.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith("esteira_session=")).ToLowerInvariant().Should().Contain("secure");
+            resposta.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith("__Host-esteira_session=")).ToLowerInvariant().Should().Contain("secure");
         }
 
         [Fact]

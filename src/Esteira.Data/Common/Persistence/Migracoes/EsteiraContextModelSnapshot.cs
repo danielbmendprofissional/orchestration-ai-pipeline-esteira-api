@@ -683,6 +683,44 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                     b.ToTable("RegistroAuditoria", "esteira");
                 });
 
+            modelBuilder.Entity("Esteira.Domain.Entregas.BackupPrePublicacaoEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("FeitoEm")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long>("FluxoId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Local")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("Nome")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("PublicId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FluxoId")
+                        .IsUnique();
+
+                    b.HasIndex("PublicId")
+                        .IsUnique();
+
+                    b.ToTable("BackupPrePublicacao", "esteira");
+                });
+
             modelBuilder.Entity("Esteira.Domain.Entregas.CancelamentoDeFatiaEntity", b =>
                 {
                     b.Property<long>("Id")
@@ -2217,6 +2255,15 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                         .WithMany()
                         .HasForeignKey("AplicacaoId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Esteira.Domain.Entregas.BackupPrePublicacaoEntity", b =>
+                {
+                    b.HasOne("Esteira.Domain.Entregas.FluxoEntity", null)
+                        .WithMany()
+                        .HasForeignKey("FluxoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Esteira.Domain.Entregas.CancelamentoDeFatiaEntity", b =>

@@ -29,6 +29,8 @@ namespace Esteira.Integration.Tests.Http
             builder.UseSetting("Keycloak:ClientId", "esteira-api");
             builder.UseSetting("Keycloak:ClientSecret", "segredo-de-teste");
             builder.UseSetting("Autenticacao:RequerHttps", "false");
+            // O TestServer não tem IP remoto: a classe inteira cai na mesma partição do limite de /auth (X5).
+            builder.UseSetting("Seguranca:LimiteDeAuthPorMinuto", "100000");
 
             foreach (var (chave, valor) in infra.Configuracao(AmbienteMensageria))
                 builder.UseSetting(chave, valor);

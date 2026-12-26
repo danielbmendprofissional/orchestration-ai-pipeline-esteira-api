@@ -24,7 +24,7 @@ namespace Esteira.Data.Aguardando
             var ids = apps.Keys.ToList();
             var entregas = await contexto.Set<EntregaEntity>()
                 .Include(e => e.Fluxos).ThenInclude(f => f.Etapas)
-                .AsSplitQuery()
+                .AsSingleQuery() // X8: um retrato só; dividida, uma gravação no meio deixa Fluxo sem Etapas
                 .Where(e => ids.Contains(e.AplicacaoId) && e.Situacao == SituacaoEntrega.Aberta && e.AbertaPorPessoaId == pessoaId
                     && e.Fluxos.Any(f => f.Etapas.Any(x => x.Estado == EstadoEtapa.Bloqueada || x.Estado == EstadoEtapa.Reprovada)))
                 .ToListAsync(cancellationToken);

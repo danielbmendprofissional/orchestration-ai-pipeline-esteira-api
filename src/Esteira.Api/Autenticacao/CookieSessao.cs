@@ -2,11 +2,17 @@ namespace Esteira.Api.Autenticacao
 {
     public static class CookieSessao
     {
-        public const string Nome = "esteira_session";
+        private const string Sessao = "esteira_session";
 
         // Cookie curto que amarra um login em andamento ao navegador que o iniciou (guarda o `state`).
-        public const string NomeLogin = "esteira_login";
+        private const string Login = "esteira_login";
         public const string CaminhoDoLogin = "/api/v1/auth";
+
+        // Com HTTPS os nomes levam prefixo (X5): `__Host-` prende a sessão a este host (Secure, Path=/, sem Domain); o do
+        // login tem Path próprio, que o `__Host-` não permite, e usa `__Secure-`. Quem grava, lê e apaga pede o nome aqui.
+        public static string NomeDaSessao(bool requerHttps) => requerHttps ? $"__Host-{Sessao}" : Sessao;
+
+        public static string NomeDoLogin(bool requerHttps) => requerHttps ? $"__Secure-{Login}" : Login;
 
         public static CookieOptions Opcoes(bool requerHttps) => new()
         {

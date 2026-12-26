@@ -45,8 +45,21 @@ namespace Esteira.Application.Tests.Entregas
             // Simula o vencedor da corrida que já soltou a linha: a reserva responde ambiente.ocupado e o Ambiente já está livre.
             public int OcupadoSemOcupante { get; set; }
 
+            // Simula a liberação concorrente: depois da próxima leitura o Ambiente passa para este Fluxo.
+            public long? TrocaDepoisDaProximaLeitura { get; set; }
+
             public Task<OcupacaoAmbienteEntity?> ObterAsync(long projetoId, AmbienteDeploy ambiente, CancellationToken cancellationToken = default)
-                => Task.FromResult(Linhas.FirstOrDefault(o => o.ProjetoId == projetoId && o.Ambiente == ambiente));
+            {
+                var lida = Linhas.FirstOrDefault(o => o.ProjetoId == projetoId && o.Ambiente == ambiente);
+                if (lida is not null && TrocaDepoisDaProximaLeitura is { } novo)
+                {
+                    TrocaDepoisDaProximaLeitura = null;
+                    Linhas.Remove(lida);
+                    Linhas.Add(OcupacaoAmbienteEntity.Reservar(null, projetoId, ambiente, novo, T0).Value!);
+                }
+
+                return Task.FromResult(lida);
+            }
 
             public async Task<Result> ReservarAsync(long projetoId, AmbienteDeploy ambiente, long fluxoId, DateTime quando, CancellationToken cancellationToken = default)
             {
@@ -156,6 +169,57 @@ namespace Esteira.Application.Tests.Entregas
             var ocupacao = await _ocupacoes.ObterAsync(ProjetoId, ambiente, Ct);
             var entrada = FilaAmbienteEntity.Entrar(ocupacao, [], ProjetoId, ambiente, fluxo.Id, entrouEm).Value!;
             await _fila.AdicionarAsync(entrada, Ct);
+        }
+
+        [Trait("Fatia", "X8")]
+        [Fact, DisplayName("X8 1/2: o hml que mudou de ocupante entre a conferência e a liberação não é solto, e sair do hml termina com sucesso")]
+        public async Task SairDoHmlNaoSoltaOPromovido()
+        {
+            var fluxo = NovoFluxo();
+            var promovido = NovoFluxo();
+            await Ocupar(fluxo, AmbienteDeploy.Hml);
+            Aprovada(fluxo, EtapaDoFluxo.Qa);
+            var hml = fluxo.Etapa(EtapaDoFluxo.Hml);
+            hml.IniciarExecucao(1, T0.AddMinutes(1));
+            hml.AplicarStatusDaPipeline("success", T0.AddMinutes(2));
+            hml.Reprovar(Id(PessoaEntity.Criar("sub-z", "Z", "z@x.com", T0), 99), "não passou na homologação", T0.AddMinutes(3)).IsSuccess.Should().BeTrue();
+            _ocupacoes.TrocaDepoisDaProximaLeitura = promovido.Id;
+
+            var r = await Orquestrador().AoSairDoHmlAsync(Contexto, fluxo, Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            _ocupacoes.Linhas.Should().ContainSingle().Which.FluxoId.Should().Be(promovido.Id);
+        }
+
+        [Trait("Fatia", "X8")]
+        [Fact, DisplayName("X8 1/2: cancelar um Fluxo não solta o Fluxo que passou a ocupar o hml")]
+        public async Task CancelarNaoSoltaOPromovido()
+        {
+            var fluxo = NovoFluxo();
+            var promovido = NovoFluxo();
+            await Ocupar(fluxo, AmbienteDeploy.Hml);
+            _ocupacoes.TrocaDepoisDaProximaLeitura = promovido.Id;
+
+            var r = await Orquestrador().AoCancelarAsync(Contexto, fluxo, Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            _ocupacoes.Linhas.Should().ContainSingle().Which.FluxoId.Should().Be(promovido.Id);
+        }
+
+        [Trait("Fatia", "X8")]
+        [Fact, DisplayName("X8 2: ambiente.ocupado vindo da promoção do próximo da fila não é engolido")]
+        public async Task CancelarPropagaFalhaDaPromocao()
+        {
+            var fluxo = NovoFluxo();
+            var proximo = NovoFluxo();
+            await Ocupar(fluxo, AmbienteDeploy.Hml);
+            await Enfileirar(proximo, AmbienteDeploy.Hml, T0);
+            _ocupacoes.OcupadoSemOcupante = 1;
+
+            var r = await Orquestrador().AoCancelarAsync(Contexto, fluxo, Ct);
+
+            r.IsSuccess.Should().BeFalse();
+            r.Errors[0].Code.Should().Be(OcupacaoAmbienteEntity.Ocupado().Code);
         }
 
         private AcaoBotEntity UmaAcao() => _pedidas.Should().ContainSingle().Subject;

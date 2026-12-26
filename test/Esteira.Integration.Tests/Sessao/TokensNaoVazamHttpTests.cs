@@ -57,7 +57,7 @@ namespace Esteira.Integration.Tests.Sessao
             var login = await _cliente.GetAsync("/api/v1/auth/login?returnUrl=/entregas", TestContext.Current.CancellationToken);
             respostas.Add(await TextoDaRespostaAsync(login));
             var query = QueryHelpers.ParseQuery(login.Headers.Location!.Query);
-            tokensDoLogin = tokensDoLogin with { IdToken = ProvedorOidcFalso.Jwt(new { sub, nonce = query["nonce"].ToString() }) };
+            tokensDoLogin = tokensDoLogin with { IdToken = ProvedorOidcFalso.IdToken(sub, query["nonce"].ToString()) };
             _provedor.ResponderTroca = _ => Result<TokensOidc>.Sucesso(tokensDoLogin);
 
             var callback = await CallbackAsync($"c-{marcador}", query["state"].ToString(), login);
@@ -83,7 +83,7 @@ namespace Esteira.Integration.Tests.Sessao
             // Logout: o id_token_hint no Location é o único lugar onde um token pode aparecer.
             var novoLogin = await _cliente.GetAsync("/api/v1/auth/login", TestContext.Current.CancellationToken);
             var q2 = QueryHelpers.ParseQuery(novoLogin.Headers.Location!.Query);
-            var tokensDoSegundoLogin = tokensDoLogin with { IdToken = ProvedorOidcFalso.Jwt(new { sub, nonce = q2["nonce"].ToString() }), RefreshToken = $"RT-login2-{marcador}" };
+            var tokensDoSegundoLogin = tokensDoLogin with { IdToken = ProvedorOidcFalso.IdToken(sub, q2["nonce"].ToString()),RefreshToken = $"RT-login2-{marcador}" };
             _provedor.ResponderTroca = _ => Result<TokensOidc>.Sucesso(tokensDoSegundoLogin);
             var cb2 = await CallbackAsync("c2", q2["state"].ToString(), novoLogin);
             cookie = cb2.Headers.GetValues("Set-Cookie").Single(c => c.StartsWith("esteira_session=")).Split(';')[0];

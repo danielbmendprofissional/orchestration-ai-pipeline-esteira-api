@@ -67,18 +67,27 @@ namespace Esteira.Api.Pipeline
                     .ToList());
         }
 
-        // E5.4: o corpo do `esteira-resultado` é o do gate mais o campo opcional `notas` (insumos do CI para as Notas de entrega).
+        // O corpo do `esteira-resultado` é o do gate mais os campos opcionais `notas` (E5.4: insumos do CI para as Notas de entrega)
+        // e `backup` (X4.1: o pg_dump feito antes da migration de produção).
         public sealed class CorpoDoResultado : CorpoDoGate
         {
             [JsonProperty("notas"), System.Text.Json.Serialization.JsonPropertyName("notas")] public NotasDoResultado? Notas { get; set; }
+            [JsonProperty("backup"), System.Text.Json.Serialization.JsonPropertyName("backup")] public BackupDoResultado? Backup { get; set; }
 
             internal override GateCorpo ParaEntrada() => base.ParaEntrada() with
             {
                 Notas = Notas is null ? null : new GateNotasCorpo(
                     Notas.Endpoints?.Select(e => e is null ? null! : new GateEndpointCorpo(e.Metodo, e.Caminho, e.Mudanca, e.Resumo)).ToList(),
                     Notas.Rotas?.Select(r => r is null ? null! : new GateRotaCorpo(r.Caminho, r.Mudanca)).ToList(),
-                    Notas.Screenshots?.Select(s => s is null ? null! : new GateScreenshotCorpo(s.Rota, s.Url)).ToList())
+                    Notas.Screenshots?.Select(s => s is null ? null! : new GateScreenshotCorpo(s.Rota, s.Url)).ToList()),
+                Backup = Backup is null ? null : new GateBackupCorpo(Backup.Nome, Backup.Local)
             };
+        }
+
+        public sealed class BackupDoResultado
+        {
+            [JsonProperty("nome"), System.Text.Json.Serialization.JsonPropertyName("nome")] public string? Nome { get; set; }
+            [JsonProperty("local"), System.Text.Json.Serialization.JsonPropertyName("local")] public string? Local { get; set; }
         }
 
         public sealed class NotasDoResultado

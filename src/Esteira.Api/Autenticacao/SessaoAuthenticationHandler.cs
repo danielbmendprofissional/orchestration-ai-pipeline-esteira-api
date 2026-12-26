@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Esteira.Api.Erros;
+using Esteira.Api.Seguranca;
 using Esteira.Application.Interfaces.Sessao;
 using Esteira.Application.Sessao;
 using Esteira.Domain.Common.Resultados;
@@ -10,7 +11,7 @@ using Microsoft.Extensions.Options;
 
 namespace Esteira.Api.Autenticacao
 {
-    // Esquema de autenticação do BFF (ADR-0004): o cookie opaco `esteira_session` aponta para a sessão no Redis,
+    // Esquema de autenticação do BFF (ADR-0004): o cookie opaco `esteira_session` (`__Host-` com HTTPS) aponta para a sessão no Redis,
     // de onde saem os claims. Access token vencido não é renovado aqui (sem refresh síncrono): vira 401
     // `auth.access-token-expired` e o front chama POST /auth/refresh.
     public sealed class SessaoAuthenticationHandler(
@@ -29,7 +30,11 @@ namespace Esteira.Api.Autenticacao
 
         protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
         {
-            if (!Request.Cookies.TryGetValue(CookieSessao.Nome, out var id) || !IdentificadorSeguro.Valido(id))
+            // Health e métricas (O1) não têm sessão: um cookie do navegador não pode fazê-los depender do Redis.
+            if (Context.GetEndpoint()?.Metadata.GetMetadata<SoRedesPermitidas>() is not null)
+                return AuthenticateResult.NoResult();
+
+            if (!Request.Cookies.TryGetValue(CookieSessao.NomeDaSessao(settings.Value.RequerHttps), out var id) || !IdentificadorSeguro.Valido(id))
                 return AuthenticateResult.NoResult();
 
             var sessao = await sessoes.ObterAsync(id);

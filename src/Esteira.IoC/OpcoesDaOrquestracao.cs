@@ -8,6 +8,7 @@ namespace Esteira.IoC
     //   Features:E4b                             `true` liga o número X.Y.Z na reserva da produção (ausente = desligado; exige Features:E4)
     //   Features:E7                              `true` liga a Liberação e o estado do flag de produção no banco (ausente = desligado; exige Features:E4)
     //   Features:E6                              `true` liga o Cancelamento e o Rollback (ausente = desligado; exige Features:E4)
+    //   Features:X4                              `true` liga os backups pré-publicação (ausente = desligado)
     //   Flags:IntervaloDeLeituraMinutos          padrão 15: cadência do leitor de divergência dos flags de produção (E7)
     //   Orquestracao:PrazoDaReexecucaoMinutos    padrão 15: depois disso sem esteira-abrir a Reexecução deixa de travar a Etapa
     //   Orquestracao:IntervaloDaReconciliacaoSegundos  padrão 300: varredura que libera a produção ocupada por Fluxo terminal
@@ -23,6 +24,8 @@ namespace Esteira.IoC
         public bool ReaproveitarArtefatoNoQa => bool.TryParse(configuracao["Orquestracao:ReaproveitarArtefatoNoQa"], out var ligado) && ligado;
 
         public bool E4bLigada => E4Ligada && bool.TryParse(configuracao["Features:E4b"], out var ligado) && ligado;
+
+        public bool X4Ligada => bool.TryParse(configuracao["Features:X4"], out var ligado) && ligado;
 
         public bool E5Ligada => E4Ligada && bool.TryParse(configuracao["Features:E5"], out var ligado) && ligado;
 

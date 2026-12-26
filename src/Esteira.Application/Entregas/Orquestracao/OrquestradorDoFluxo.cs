@@ -43,23 +43,25 @@ namespace Esteira.Application.Entregas.Orquestracao
 
         public async Task<Result> AoLiberarAsync(ContextoDaOrquestracao contexto, long projetoId, AmbienteDeploy ambiente, CancellationToken cancellationToken = default)
         {
-            if (!Ativo || ambiente == AmbienteDeploy.Qa || await DaPropriaEsteiraAsync(projetoId, cancellationToken))
+            if (ambiente == AmbienteDeploy.Qa || await ForaDoEsquemaAsync(projetoId, cancellationToken))
                 return Result.Sucesso();
 
+            var solta = await SoltarAsync(contexto, projetoId, ambiente, cancellationToken);
+            // A condição é só da liberação pedida: não segue para a promoção (que pode soltar o hml do promovido).
+            return solta.IsSuccess ? await PromoverProximoAsync(contexto with { SomenteDoFluxo = null }, projetoId, ambiente, cancellationToken) : solta;
+        }
+
+        private async Task<bool> ForaDoEsquemaAsync(long projetoId, CancellationToken ct)
+            => !Ativo || await DaPropriaEsteiraAsync(projetoId, ct);
+
+        private async Task<Result> SoltarAsync(ContextoDaOrquestracao contexto, long projetoId, AmbienteDeploy ambiente, CancellationToken cancellationToken)
+        {
             var ocupante = await ocupacoes.ObterAsync(projetoId, ambiente, cancellationToken);
             // A condição vale sobre esta leitura, a que decide quem é solto: quem comitar depois dela esbarra no token de concorrência da linha.
             if (contexto.SomenteDoFluxo is { } esperado && ocupante?.FluxoId != esperado)
                 return Result.Falha(OcupacaoAmbienteEntity.Ocupado());
 
-            if (ocupante is not null)
-            {
-                var liberada = await ocupacoes.LiberarAsync(projetoId, ambiente, ocupante.FluxoId, cancellationToken);
-                if (!liberada.IsSuccess)
-                    return liberada;
-            }
-
-            // A condição é só da liberação pedida: não segue para a promoção (que pode soltar o hml do promovido).
-            return await PromoverProximoAsync(contexto with { SomenteDoFluxo = null }, projetoId, ambiente, cancellationToken);
+            return ocupante is null ? Result.Sucesso() : await ocupacoes.LiberarAsync(projetoId, ambiente, ocupante.FluxoId, cancellationToken);
         }
 
         // E4b.4: a prd concluiu; Fluxo com número e ainda sem rótulo pede a Ação `rotular` (tentativa = TentativasDeRotulo), idempotente pela chave.
@@ -133,10 +135,7 @@ namespace Esteira.Application.Entregas.Orquestracao
                 Auditar(contexto, fluxo, AmbienteDeploy.Hml, "saiu da fila");
             }
 
-            var ocupante = await ocupacoes.ObterAsync(fluxo.ProjetoId, AmbienteDeploy.Hml, cancellationToken);
-            return ocupante?.FluxoId == fluxo.Id
-                ? await AoLiberarAsync(contexto, fluxo.ProjetoId, AmbienteDeploy.Hml, cancellationToken)
-                : Result.Sucesso();
+            return await SoltarSeAindaOcuparAsync(contexto, fluxo, AmbienteDeploy.Hml, cancellationToken);
         }
 
         public async Task<Result> AoPularQaEmExecucaoAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default)
@@ -202,13 +201,9 @@ namespace Esteira.Application.Entregas.Orquestracao
                         Auditar(contexto, fluxo, ambiente, "saiu da fila");
                     }
 
-                    var ocupante = await ocupacoes.ObterAsync(fluxo.ProjetoId, ambiente, cancellationToken);
-                    if (ocupante?.FluxoId == fluxo.Id)
-                    {
-                        var liberada = await AoLiberarAsync(contexto, fluxo.ProjetoId, ambiente, cancellationToken);
-                        if (!liberada.IsSuccess)
-                            return liberada;
-                    }
+                    var liberada = await SoltarSeAindaOcuparAsync(contexto, fluxo, ambiente, cancellationToken);
+                    if (!liberada.IsSuccess)
+                        return liberada;
                 }
 
                 entrega.EncerrarSeSuperada();
@@ -243,17 +238,30 @@ namespace Esteira.Application.Entregas.Orquestracao
                     Auditar(contexto, fluxo, ambiente, "saiu da fila");
                 }
 
-                var ocupante = await ocupacoes.ObterAsync(fluxo.ProjetoId, ambiente, cancellationToken);
-                if (ocupante?.FluxoId == fluxo.Id)
-                {
-                    var liberada = await AoLiberarAsync(contexto, fluxo.ProjetoId, ambiente, cancellationToken);
-                    if (!liberada.IsSuccess)
-                        return liberada;
-                }
+                var liberada = await SoltarSeAindaOcuparAsync(contexto, fluxo, ambiente, cancellationToken);
+                if (!liberada.IsSuccess)
+                    return liberada;
             }
 
             return Result.Sucesso();
         }
+
+        // X8: solta só se o Fluxo ainda ocupa. A soltura relê o ocupante, e uma liberação concorrente entre as duas leituras
+        // já pôs outro no lugar: aí não há o que soltar e a operação de quem chamou segue. Falha da promoção do próximo
+        // (mesmo `ambiente.ocupado`) sobe, para quem chamou desfazer a transação.
+        private async Task<Result> SoltarSeAindaOcuparAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, AmbienteDeploy ambiente, CancellationToken cancellationToken)
+        {
+            var ocupante = await ocupacoes.ObterAsync(fluxo.ProjetoId, ambiente, cancellationToken);
+            if (ocupante?.FluxoId != fluxo.Id || await ForaDoEsquemaAsync(fluxo.ProjetoId, cancellationToken))
+                return Result.Sucesso();
+
+            var solta = await SoltarAsync(contexto with { SomenteDoFluxo = fluxo.Id }, fluxo.ProjetoId, ambiente, cancellationToken);
+            if (!solta.IsSuccess)
+                return solta.Errors[0].Code == OcupacaoAmbienteEntity.Ocupado().Code ? Result.Sucesso() : solta;
+
+            return await PromoverProximoAsync(contexto, fluxo.ProjetoId, ambiente, cancellationToken);
+        }
+
         public async Task<Result> SubstituirAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default)
         {
             if (await InertoAsync(fluxo, cancellationToken))

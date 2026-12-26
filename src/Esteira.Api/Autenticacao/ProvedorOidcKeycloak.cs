@@ -25,7 +25,9 @@ namespace Esteira.Api.Autenticacao
                 return new EndpointsOidc(
                     new Uri(raiz.GetProperty("authorization_endpoint").GetString()!),
                     new Uri(raiz.GetProperty("token_endpoint").GetString()!),
-                    raiz.TryGetProperty("end_session_endpoint", out var fim) ? new Uri(fim.GetString()!) : null);
+                    raiz.TryGetProperty("end_session_endpoint", out var fim) ? new Uri(fim.GetString()!) : null,
+                    // Sem `issuer` no discovery nenhum id_token confere: o login é recusado.
+                    raiz.TryGetProperty("issuer", out var emissor) ? emissor.GetString() ?? string.Empty : string.Empty);
             });
 
             return endpoints!;

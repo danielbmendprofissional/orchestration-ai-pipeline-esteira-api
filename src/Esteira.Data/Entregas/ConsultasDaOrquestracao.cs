@@ -11,7 +11,7 @@ namespace Esteira.Data.Entregas
             => await contexto.Set<EntregaEntity>()
                 .Include(e => e.Fluxos).ThenInclude(f => f.Etapas)
                 .Include(e => e.Fluxos).ThenInclude(f => f.Fatias)
-                .AsSplitQuery()
+                .AsSingleQuery() // X8: um retrato só; dividida, uma gravação no meio deixa Fluxo sem Etapas
                 .Where(e => e.Situacao == SituacaoEntrega.Aberta
                     && e.Fluxos.Any(f => f.ProjetoId == projetoId && f.Id < ateFluxoId && f.SuperadoEm == null && f.CanceladoEm == null))
                 .OrderBy(e => e.Id)

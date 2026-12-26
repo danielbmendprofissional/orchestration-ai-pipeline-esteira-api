@@ -186,6 +186,19 @@ namespace Esteira.Data.Entregas.Write
         }
     }
 
+    // X4 (spec 19-backups-pre-publicacao.md, "Dados"): um backup por Fluxo.
+    internal sealed class BackupPrePublicacaoConfiguration : IEntityTypeConfiguration<BackupPrePublicacaoEntity>
+    {
+        public void Configure(EntityTypeBuilder<BackupPrePublicacaoEntity> b)
+        {
+            b.ConfigurarBase("BackupPrePublicacao");
+            b.Property(x => x.Nome).IsRequired().HasMaxLength(BackupPrePublicacaoEntity.MaxNome);
+            b.Property(x => x.Local).IsRequired().HasMaxLength(BackupPrePublicacaoEntity.MaxLocal);
+            b.HasIndex(x => x.FluxoId).IsUnique();
+            b.HasOne<FluxoEntity>().WithMany().HasForeignKey(x => x.FluxoId).OnDelete(DeleteBehavior.Cascade);
+        }
+    }
+
     internal sealed class InsumoDasNotasConfiguration : IEntityTypeConfiguration<InsumoDasNotasEntity>
     {
         private static readonly System.Text.Json.JsonSerializerOptions Json = new(System.Text.Json.JsonSerializerDefaults.Web);

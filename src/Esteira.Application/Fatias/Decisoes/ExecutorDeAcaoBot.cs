@@ -743,9 +743,9 @@ namespace Esteira.Application.Fatias.Decisoes
             return acao.Tipo switch
             {
                 TipoAcaoBot.Reprovar => marcador + "\n" + CitacaoDoHumano.Citar(nome, acao.Comentario ?? string.Empty),
-                TipoAcaoBot.Reabrir => marcador + "\n> Reaberta por " + SemQuebras(nome) + ".",
+                TipoAcaoBot.Reabrir => marcador + "\n> Reaberta por " + CitacaoDoHumano.SemMencoes(SemQuebras(nome)) + ".",
                 TipoAcaoBot.ComentarAtalho => marcador + "\n" + CitacaoDoHumano.CitarTexto(acao.Comentario ?? string.Empty),
-                _ => marcador + "\n> Aprovado por " + SemQuebras(nome) + "."
+                _ => marcador + "\n> Aprovado por " + CitacaoDoHumano.SemMencoes(SemQuebras(nome)) + "."
             };
         }
 

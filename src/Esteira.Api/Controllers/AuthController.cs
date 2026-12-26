@@ -1,38 +1,45 @@
 using Esteira.Api.Autenticacao;
 using Esteira.Api.Erros;
+using Esteira.Api.Seguranca;
 using Esteira.Application.Sessao;
 using Esteira.Domain.Common.Resultados;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 
 namespace Esteira.Api.Controllers
 {
     [ApiController]
     [AllowAnonymous]
+    [EnableRateLimiting(LimiteDeAuth.Politica)]
     [Route("api/v1/auth")]
     public class AuthController(FluxoLogin fluxo, FluxoSessao fluxoSessao, IOptions<AutenticacaoSettings> settings) : ControllerBase
     {
-        private string? SessaoId => Request.Cookies[CookieSessao.Nome];
+        private string NomeDaSessao => CookieSessao.NomeDaSessao(settings.Value.RequerHttps);
+
+        private string NomeDoLogin => CookieSessao.NomeDoLogin(settings.Value.RequerHttps);
+
+        private string? SessaoId => Request.Cookies[NomeDaSessao];
 
         [HttpGet("login")]
         public async Task<IActionResult> Login([FromQuery] string? returnUrl)
         {
             var login = await fluxo.IniciarAsync(returnUrl);
-            Response.Cookies.Append(CookieSessao.NomeLogin, login.State, CookieSessao.OpcoesDoLogin(settings.Value.RequerHttps));
+            Response.Cookies.Append(NomeDoLogin, login.State, CookieSessao.OpcoesDoLogin(settings.Value.RequerHttps));
             return Redirect(login.Url.ToString());
         }
 
         [HttpGet("callback")]
         public async Task<IActionResult> Callback([FromQuery] string? code, [FromQuery] string? state, [FromQuery] string? error)
         {
-            var concluido = await fluxo.ConcluirAsync(code, state, error, Request.Cookies[CookieSessao.NomeLogin]);
-            ExpirarCookie(CookieSessao.NomeLogin, CookieSessao.OpcoesDoLogin(settings.Value.RequerHttps));
+            var concluido = await fluxo.ConcluirAsync(code, state, error, Request.Cookies[NomeDoLogin]);
+            ExpirarCookie(NomeDoLogin, CookieSessao.OpcoesDoLogin(settings.Value.RequerHttps));
 
             if (concluido is null)
                 return LocalRedirect(ReturnUrlSeguro.Raiz);
 
-            Response.Cookies.Append(CookieSessao.Nome, concluido.SessaoId, CookieSessao.Opcoes(settings.Value.RequerHttps));
+            Response.Cookies.Append(NomeDaSessao, concluido.SessaoId, CookieSessao.Opcoes(settings.Value.RequerHttps));
             return LocalRedirect(concluido.ReturnUrl);
         }
 
@@ -47,7 +54,7 @@ namespace Esteira.Api.Controllers
             var resultado = await fluxoSessao.RenovarAsync(SessaoId);
 
             if (!resultado.IsSuccess && resultado.Errors[0].Type == TipoErro.Unauthorized)
-                ExpirarCookie(CookieSessao.Nome, CookieSessao.Opcoes(settings.Value.RequerHttps));
+                ExpirarCookie(NomeDaSessao, CookieSessao.Opcoes(settings.Value.RequerHttps));
 
             return resultado;
         }
@@ -56,7 +63,7 @@ namespace Esteira.Api.Controllers
         public async Task<IActionResult> Logout()
         {
             var destino = await fluxoSessao.EncerrarAsync(SessaoId);
-            ExpirarCookie(CookieSessao.Nome, CookieSessao.Opcoes(settings.Value.RequerHttps));
+            ExpirarCookie(NomeDaSessao, CookieSessao.Opcoes(settings.Value.RequerHttps));
 
             // O redirect leva o id_token_hint na URL: não pode ficar em cache nem ir adiante por Referer.
             Response.Headers.CacheControl = "no-store";
