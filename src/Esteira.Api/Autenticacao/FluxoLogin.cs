@@ -107,9 +107,25 @@ namespace Esteira.Api.Autenticacao
 
             var tokens = troca.Value;
 
-            if (JwtLeitor.Texto(JwtLeitor.LerPayload(tokens.IdToken), "nonce") != contexto.Nonce)
+            var idToken = JwtLeitor.LerPayload(tokens.IdToken);
+
+            if (JwtLeitor.Texto(idToken, "nonce") != contexto.Nonce)
             {
                 log.LogWarning("Nonce do id_token diferente do emitido no login");
+                return null;
+            }
+
+            var emissor = (await provedor.ObterEndpointsAsync()).Emissor;
+
+            if (string.IsNullOrEmpty(emissor) || JwtLeitor.Texto(idToken, "iss") != emissor)
+            {
+                log.LogWarning("id_token de outro emissor");
+                return null;
+            }
+
+            if (!JwtLeitor.Publicos(idToken).Contains(configuracao["Keycloak:ClientId"], StringComparer.Ordinal))
+            {
+                log.LogWarning("id_token emitido para outro público");
                 return null;
             }
 

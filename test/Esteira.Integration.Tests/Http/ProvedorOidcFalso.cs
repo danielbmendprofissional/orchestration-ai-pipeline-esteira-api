@@ -8,10 +8,12 @@ namespace Esteira.Integration.Tests.Http
     // Keycloak de mentira para os testes de sessão: nenhuma chamada de rede, respostas programadas pelo teste.
     public sealed class ProvedorOidcFalso : IProvedorOidc
     {
+        public const string Emissor = "https://keycloak.fake/realms/esteira";
+
         public static readonly EndpointsOidc Endpoints = new(
             new Uri("https://keycloak.fake/realms/esteira/protocol/openid-connect/auth"),
             new Uri("https://keycloak.fake/realms/esteira/protocol/openid-connect/token"),
-            new Uri("https://keycloak.fake/realms/esteira/protocol/openid-connect/logout"));
+            new Uri("https://keycloak.fake/realms/esteira/protocol/openid-connect/logout"), Emissor);
 
         private readonly List<(string Code, string Verifier, string RedirectUri)> _trocas = [];
 
@@ -68,8 +70,12 @@ namespace Esteira.Integration.Tests.Http
             => new(
                 Jwt(new { sub, preferred_username = "dev", name = "Dev Teste", email = "dev@esteira.local", realm_access = new { roles = perfis ?? ["mor"] } }),
                 "refresh-token-secreto",
-                Jwt(new { sub, nonce }),
+                IdToken(sub, nonce),
                 expiresIn,
                 refreshExpiresIn);
+
+        // id_token como o Keycloak o emite: o callback confere `iss`, `aud` e `nonce`.
+        public static string IdToken(string sub, string nonce, string iss = Emissor, object? aud = null)
+            => Jwt(new { sub, nonce, iss, aud = aud ?? "esteira-api" });
     }
 }

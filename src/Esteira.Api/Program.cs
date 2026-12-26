@@ -3,6 +3,7 @@ using Esteira.Api.Erros;
 using Esteira.Api.Middleware;
 using Esteira.Api.Paginacao;
 using Esteira.Api.Pipeline;
+using Esteira.Api.Seguranca;
 using Esteira.Application.Interfaces.Usuario;
 using Esteira.Data.Common.Persistence;
 using Esteira.IoC;
@@ -122,6 +123,9 @@ builder.Services.AddAuthorization(options =>
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<IUsuarioAtual, UsuarioAtual>();
 
+// Limite de requisições em /api/v1/auth/* (X5): Seguranca:LimiteDeAuthPorMinuto (padrão 30).
+builder.Services.AddLimiteDeAuth(builder.Configuration);
+
 builder.Services.AddSessaoRedis(builder.Configuration);
 // Tempo real (T1.2): pub/sub no Redis + fan-out em memória para o SSE em /api/v1/eventos. Limites do stream: EventosOptions.
 builder.Services.AddEventosDeTempoReal(builder.Configuration);
@@ -193,12 +197,19 @@ if (app.Environment.IsDevelopment())
     app.MapScalarApiReference().AllowAnonymous();
 }
 
+// HSTS só fora de Development e só nas respostas HTTPS (o esquema é o do X-Forwarded-Proto).
+if (!app.Environment.IsDevelopment())
+    app.UseHsts();
+
 // Em Development a API fica atrás do proxy do ng serve (mesma origem do BFF, ADR-0004): redirecionar para HTTPS
 // jogaria o login para outra origem (perfil "https" do launchSettings, porta 7239). Fora dele vale o redirect.
 if (!app.Environment.IsDevelopment())
     app.UseHttpsRedirection();
 
 app.UseExceptionHandler();
+
+// Depois do UseForwardedHeaders (partição pelo IP do cliente) e antes da autenticação: recusa sem consultar sessão.
+app.UseRateLimiter();
 
 app.UseAuthentication();
 app.UseAuthorization();
