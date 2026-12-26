@@ -3,6 +3,8 @@ using Esteira.Application.Fatias;
 using Esteira.Application.Interfaces.Integracoes;
 using Esteira.Domain.Common.Resultados;
 
+using Esteira.Application.Fatias.Decisoes;
+
 namespace Esteira.Application.Entregas.Liberacao
 {
     // `Link` é o caminho da issue no GitLab, a partir da raiz da instância (`/<workspace>/-/issues/<n>`); nulo se o caminho do workspace não é conhecido.
@@ -90,7 +92,7 @@ namespace Esteira.Application.Entregas.Liberacao
             d.AppendLine();
             d.AppendLine("**Motivo:**");
             d.AppendLine();
-            d.AppendLine(string.Join('\n', motivo.ReplaceLineEndings("\n").Split('\n').Select(l => "> " + l)));
+            d.AppendLine(string.Join('\n', CitacaoDoHumano.SemMencoes(motivo).ReplaceLineEndings("\n").Split('\n').Select(l => "> " + l)));
             if (destino.Links.Count > 0)
             {
                 d.AppendLine();

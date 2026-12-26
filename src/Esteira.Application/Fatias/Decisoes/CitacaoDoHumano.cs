@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Esteira.Application.Fatias.Decisoes
 {
@@ -7,6 +8,9 @@ namespace Esteira.Application.Fatias.Decisoes
     // executada como o bot. O nome do humano também é neutralizado (sem quebra de linha e dentro da citação).
     public static class CitacaoDoHumano
     {
+        // Só o que o GitLab lê como menção ou referência: "@nome", "#12" e "!3". O "# " de um título continua como está.
+        private static readonly Regex Referencia = new(@"@(?=\w)|[#!](?=\d)", RegexOptions.CultureInvariant);
+
         public static string Citar(string nomeDoHumano, string texto)
         {
             // Neutraliza o nome: uma quebra de linha no nome não pode abrir uma linha solta, fora da citação.
@@ -28,11 +32,9 @@ namespace Esteira.Application.Fatias.Decisoes
             => string.Join('\n', SemQuebrasDeTexto(texto).Select(linha => "> " + linha));
 
         // X5: um espaço de largura zero depois de @, # e ! impede o GitLab de notificar ou referenciar.
-        private static string SemMencoes(string valor)
-            => valor
-                .Replace("@", "@\u200B")
-                .Replace("#", "#\u200B")
-                .Replace("!", "!\u200B");
+        // O "&" sai primeiro: o GitLab decodifica entidades antes de procurar referências (&commat; viraria @).
+        public static string SemMencoes(string valor)
+            => Referencia.Replace(valor.Replace("&", "&amp;"), "$0\u200B");
 
         private static string SemQuebras(string? valor)
             => (valor ?? string.Empty)
