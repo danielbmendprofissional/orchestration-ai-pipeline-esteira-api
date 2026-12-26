@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Esteira.Api.Erros;
+using Esteira.Api.Seguranca;
 using Esteira.Application.Interfaces.Sessao;
 using Esteira.Application.Sessao;
 using Esteira.Domain.Common.Resultados;
@@ -29,6 +30,10 @@ namespace Esteira.Api.Autenticacao
 
         protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
         {
+            // Health e métricas (O1) não têm sessão: um cookie do navegador não pode fazê-los depender do Redis.
+            if (Context.GetEndpoint()?.Metadata.GetMetadata<SoRedesPermitidas>() is not null)
+                return AuthenticateResult.NoResult();
+
             if (!Request.Cookies.TryGetValue(CookieSessao.NomeDaSessao(settings.Value.RequerHttps), out var id) || !IdentificadorSeguro.Valido(id))
                 return AuthenticateResult.NoResult();
 

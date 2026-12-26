@@ -13,6 +13,7 @@ using Esteira.Messaging.Consumers;
 using MassTransit;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -219,7 +220,10 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+// Vivo (O1): nenhuma verificação, só diz que o processo atende. Pronto: as mesmas do /health, com o mesmo cache (X5).
 app.MapHealthChecks("/health").AllowAnonymous().WithMetadata(new SoRedesPermitidas());
+app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous().WithMetadata(new SoRedesPermitidas());
+app.MapHealthChecks("/health/ready").AllowAnonymous().WithMetadata(new SoRedesPermitidas());
 app.MapMetrics().AllowAnonymous().WithMetadata(new SoRedesPermitidas());
 
 await app.RunAsync();
