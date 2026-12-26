@@ -12,6 +12,7 @@ namespace Esteira.Integration.Tests.Http
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
+            builder.DesligarFlags();
             builder.UseEnvironment(ambiente);
             builder.UseSetting("Keycloak:Authority", "https://keycloak.fake/realms/esteira");
             builder.UseSetting("Keycloak:ClientId", "esteira-api");

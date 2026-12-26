@@ -22,6 +22,7 @@ namespace Esteira.Integration.Tests.Http
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
+            builder.DesligarFlags();
             builder.UseEnvironment("Development");
 
             // Chaves do contrato da infra (docs/agents/infra-local.md), com Keycloak fake.
