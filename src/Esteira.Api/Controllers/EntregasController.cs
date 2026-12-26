@@ -1,6 +1,7 @@
 using Esteira.Api.Erros;
 using Esteira.Api.Features;
 using Esteira.Application.Entregas.Aprovacoes;
+using Esteira.Application.Entregas.Backups;
 using Esteira.Application.Entregas.Cancelamento;
 using Esteira.Application.Entregas.Liberacao;
 using Esteira.Application.Entregas.Notas;
@@ -27,6 +28,16 @@ namespace Esteira.Api.Controllers
             => await mediator.Send(new ObterEntregaQuery(id), cancellationToken);
 
         // Campo anulável de propósito: a ausência cai em `aprovacao.corpo-invalido` (422), não em 400 de binding.
+        // X4.2: os 3 backups pré-publicação mais recentes da Aplicação da Entrega. Qualquer papel na Aplicação ou MOR lê; sem papel e
+        // inexistente respondem o mesmo 404. Features:X4 desligada: 404.
+        [HttpGet("{entregaId:guid}/backups")]
+        [FeatureFlag("X4")]
+        [ProducesResponseType<IReadOnlyList<BackupDaEntregaDto>>(StatusCodes.Status200OK)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        public async Task<Result<IReadOnlyList<BackupDaEntregaDto>>> ListarBackups(Guid entregaId, CancellationToken cancellationToken)
+            => await mediator.Send(new ListarBackupsQuery(entregaId), cancellationToken);
+
         public sealed record MotivoRequest(string? Motivo);
 
         // E3 (Features:E3 liga só estas rotas). qa|hml na rota; o resto não casa (404). Corpo opcional em aprovar/confirmar.
