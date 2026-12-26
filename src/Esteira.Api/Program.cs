@@ -152,6 +152,9 @@ builder.Services.AddHostedService<AvisoPorEmailService>();
 // Leitor de divergência dos flags de produção (E7.5): só age com Features:E7; cadência em Flags:IntervaloDeLeituraMinutos (padrão 15).
 builder.Services.AddHostedService<LeituraDeFlagsService>();
 builder.Services.AddDependencyInjection();
+// Métricas do trabalho parado (O1), no registry que o /metrics publica.
+builder.Services.AddSingleton(Metrics.DefaultRegistry);
+builder.Services.AddHostedService<ColetaDeMetricasService>();
 builder.Services.AddGitLab(builder.Configuration);
 builder.Services.AddEmail(builder.Configuration);
 builder.Services.AddPainelDeFatias(builder.Configuration);
@@ -224,6 +227,6 @@ app.MapControllers();
 app.MapHealthChecks("/health").AllowAnonymous().WithMetadata(new SoRedesPermitidas());
 app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous().WithMetadata(new SoRedesPermitidas());
 app.MapHealthChecks("/health/ready").AllowAnonymous().WithMetadata(new SoRedesPermitidas());
-app.MapMetrics().AllowAnonymous().WithMetadata(new SoRedesPermitidas());
+app.MapMetrics(opcoes => opcoes.Registry = app.Services.GetRequiredService<CollectorRegistry>()).AllowAnonymous().WithMetadata(new SoRedesPermitidas());
 
 await app.RunAsync();

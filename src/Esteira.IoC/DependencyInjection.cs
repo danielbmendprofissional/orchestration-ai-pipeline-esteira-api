@@ -1,4 +1,6 @@
-﻿using FluentValidation;
+﻿using Esteira.Application.Interfaces.Observabilidade;
+using Esteira.Data.Observabilidade;
+using FluentValidation;
 using Esteira.Application.Behavios;
 using Esteira.Application.Common.Events;
 using Esteira.Application.Aplicacoes;
@@ -121,6 +123,7 @@ namespace Esteira.IoC
             services.AddScoped<Esteira.Application.Entregas.Queries.Obter.IUrlDoGitLab, UrlDoGitLab>();
             services.AddScoped<IPapelRepositorio, PapelRepositorio>();
             services.AddScoped<IAcaoBotRepositorio, AcaoBotRepositorio>();
+            services.AddScoped<IPendenciasQuery, PendenciasQuery>();
             services.AddScoped<Esteira.Domain.Eventos.IWebhookProjetoRepositorio, Esteira.Data.Eventos.WebhookProjetoRepositorio>();
             services.AddScoped<PreparadorDeDecisao>();
             services.AddScoped<IAcoesDaFatiaQuery, AcoesDaFatiaQuery>();
