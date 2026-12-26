@@ -128,3 +128,9 @@ Configuração: só as chaves do contrato (`../docs/agents/infra-local.md`: `Con
 ## Da X6 (2026-12-22)
 
 - [x] **Mesma janela de liberação da reconciliação em outros caminhos (E4):** `TratadorDeWebhookGitLab` (liberação da produção na prd concluída) e `OrquestradorDoFluxo` (`AoSairDoHmlAsync`, `AoSuperarAsync`, `AoCancelarAsync`) conferem o ocupante e `AoLiberarAsync` relê: uma liberação concorrente entre as duas leituras solta o Fluxo recém-promovido. Correção provável: preencher `ContextoDaOrquestracao.SomenteDoFluxo`. Achado por leitura, sem reprodução. — feito na X8.
+
+## Das fatias O1 e X4 (2026-12-26)
+
+- [ ] **`id_token` de branch não protegida (baixo, anterior à X4):** `PipelineAutenticacao` não restringe `ref`/`ref_protected`; um job de outra branch do mesmo Projeto, com os ids de um Fluxo aberto, grava ou substitui o `backup` do Fluxo. O MOR confere se o arquivo existe antes do restore.
+- [ ] **Publicar a própria Esteira com ela fora nunca foi ensaiado** (`docs/runbook.md`); o `esteira-frontend` não tem `.gitlab-ci.yml`.
+- [ ] **Ligar `Features:X4`** (API e front) quando o template passar a enviar `backup` (template-ci#6); a ADR-0026 pede flags da Esteira ligadas por padrão.
