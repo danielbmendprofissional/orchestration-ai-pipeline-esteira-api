@@ -14,6 +14,12 @@ variables:
   DOTNET_SOLUTION: Esteira.slnx
   DOTNET_APPS: "api=src/Esteira.Api/Esteira.Api.csproj"
   DOTNET_TESTS: "test/Esteira.Domain.Tests/Esteira.Domain.Tests.csproj test/Esteira.Application.Tests/Esteira.Application.Tests.csproj"
+  # Onde estão as migrations (é isto que liga a imagem "migrator").
+  EF_PROJECT: src/Esteira.Data/Esteira.Data.csproj
+  # O projeto que o "dotnet ef" usa para compilar.
+  EF_STARTUP_PROJECT: src/Esteira.Api/Esteira.Api.csproj
+  # Qual banco: a API tem dois contextos (escrita e leitura), e só este tem migrations.
+  EF_CONTEXT: EsteiraContext
   HEALTH_PATH: /health
   # Repositório da própria Esteira: fora do esquema de Entrega, sem esteira-abrir.
   ESTEIRA_FALLBACK: "true"
