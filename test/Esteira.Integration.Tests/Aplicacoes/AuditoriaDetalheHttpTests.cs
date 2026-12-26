@@ -98,8 +98,8 @@ namespace Esteira.Integration.Tests.Aplicacoes
             var sub = SubUnico("membro");
             var app = await AplicacaoAsync(sub);
             var id = await RegistroAsync(app.Id, AcaoAuditoria.Alterou,
-                """{"nome":"A","replicas":1,"password":"velha-senha"}""",
-                """{"nome":"A","replicas":2,"password":"nova-senha"}""", "porque sim");
+                """{"nome":"A","replicas":1,"password":"velha-senha"}""", // betterleaks:allow
+                """{"nome":"A","replicas":2,"password":"nova-senha"}""", "porque sim"); // betterleaks:allow
             var sessao = await SessaoAsync(sub);
 
             var r = await EnviarAsync(HttpMethod.Get, $"/api/v1/auditoria/{id}", sessao);

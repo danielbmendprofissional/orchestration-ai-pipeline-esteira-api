@@ -37,16 +37,16 @@ namespace Esteira.Domain.Tests.Aplicacoes
 
         public static TheoryData<string> ValoresSecretos => new()
         {
-            "postgres://usuario:senha123@host:5432/db",
+            "postgres://usuario:senha123@host:5432/db", // betterleaks:allow
             "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.assinatura_x-y",
-            "glpat-abcdefghij0123456789",
+            "glpat-abcdefghij0123456789", // betterleaks:allow
             "ghp_abcdefghij0123456789",
             "gho_abcdefghij0123456789",
             "ghs_abcdefghij0123456789",
             "AKIAIOSFODNN7EXAMPLE",
             "xoxb-1234-abcd",
             "xoxp-1234-abcd",
-            "-----BEGIN RSA PRIVATE KEY-----\nMIIE...\n-----END RSA PRIVATE KEY-----",
+            "-----BEGIN RSA PRIVATE KEY-----\nMIIE...\n-----END RSA PRIVATE KEY-----", // betterleaks:allow
             "-----BEGIN PRIVATE KEY-----"
         };
 

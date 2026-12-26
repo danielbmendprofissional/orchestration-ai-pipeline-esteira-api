@@ -13,7 +13,7 @@ namespace Esteira.Application.Tests.Aplicacoes
     [Trait("Fatia", "X6")]
     public class GitLabHttpLeituraPainelTests
     {
-        private const string Token = "glpat-SEGREDO-123";
+        private const string Token = "glpat-SEGREDO-123"; // betterleaks:allow
         private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
         private sealed class HandlerFalso(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler

@@ -44,8 +44,8 @@ namespace Esteira.Application.Tests.Aplicacoes
         [Theory, DisplayName("Critérios 1 e 2: Criar Destino com chave nova ou valor com cara de segredo é recusado sem gravar nem auditar")]
         [InlineData("DB_PWD", "valor-neutro")]
         [InlineData("TLS_CERT", "valor-neutro")]
-        [InlineData("URL", "postgres://usuario:senha@host/db")]
-        [InlineData("OUTRO", "glpat-abcdefghij0123456789")]
+        [InlineData("URL", "postgres://usuario:senha@host/db")] // betterleaks:allow
+        [InlineData("OUTRO", "glpat-abcdefghij0123456789")] // betterleaks:allow
         public async Task CriarComSegredo(string chave, string valor)
         {
             var r = await Criar(Cfg(chave, valor));
