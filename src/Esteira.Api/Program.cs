@@ -159,6 +159,8 @@ builder.Services.AddPainelDeFatias(builder.Configuration);
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<EsteiraContext>("postgres")
     .AddUrlGroup(new Uri($"{keycloakAuthority.TrimEnd('/')}/.well-known/openid-configuration"), "keycloak");
+// O resultado do /health vale por Seguranca:CacheDoHealthSegundos (padrão 10), com uma execução por vez (X5).
+builder.Services.AddCacheDoHealth(builder.Configuration);
 
 // O Ingress é o único que alcança o Service da API no cluster, então os X-Forwarded-* dele são confiáveis; por padrão o
 // ASP.NET só aceitaria proxy em loopback e ignoraria o cabeçalho. Só esquema e IP: o host público vem de Autenticacao:UrlPublica.
@@ -189,6 +191,8 @@ if (!app.Environment.IsDevelopment())
 app.UseMiddleware<TempoRequisicaoMiddleware>();
 app.UseSerilogRequestLogging();
 app.UseHttpMetrics();
+// /health e /metrics só para Seguranca:RedesPermitidas (X5). Antes do redirect: de fora é 404, não 307.
+app.UseRedesPermitidas();
 
 if (app.Environment.IsDevelopment())
 {
@@ -215,7 +219,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
-app.MapHealthChecks("/health").AllowAnonymous();
-app.MapMetrics().AllowAnonymous();
+app.MapHealthChecks("/health").AllowAnonymous().WithMetadata(new SoRedesPermitidas());
+app.MapMetrics().AllowAnonymous().WithMetadata(new SoRedesPermitidas());
 
 await app.RunAsync();
