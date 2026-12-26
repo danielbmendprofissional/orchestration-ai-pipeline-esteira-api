@@ -129,6 +129,22 @@ namespace Esteira.Application.Tests.Analises
             _publicados.Should().BeEmpty();
         }
 
+        [Trait("Fatia", "X4")]
+        [Fact, DisplayName("X4 9: backup gravado em production publica entrega.atualizada, mesmo sem bloquear")]
+        public async Task BackupGravado_PublicaEvento()
+        {
+            var orquestracao = Substitute.For<IOpcoesDaOrquestracao>();
+            orquestracao.X4Ligada.Returns(true);
+            var handler = new RegistrarResultadoHandler(_porCaminho, _entregas, _projetos, _aplicacoes, _analises, _excecoes, _uow, new Relogio(),
+                _acesso, _eventos, _opcoes, orquestracao: orquestracao, backups: Substitute.For<IBackupPrePublicacaoRepositorio>());
+            var corpo = Corpo("promocao", "production", Analise(veredito: "aprovado")) with { Backup = new GateBackupCorpo("app.dump", "volume/app.dump") };
+
+            var r = await handler.ExecutarAsync(Caminho, corpo, Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            _publicados.Should().ContainSingle();
+        }
+
         [Fact, DisplayName("8: dentro da Politica responde liberado e nao mexe na Etapa")]
         public async Task Liberado()
         {

@@ -152,7 +152,8 @@ namespace Esteira.Application.Analises.Resultado
             log?.LogInformation("esteira-resultado: decisão {Decisao} (crítica {Critica}, alta {Alta}, média {Media}, baixa {Baixa}) no Fluxo {FluxoId}",
                 avaliacao.Decisao, avaliacao.Contagem.Critica, avaliacao.Contagem.Alta, avaliacao.Contagem.Media, avaliacao.Contagem.Baixa, fluxo.PublicId);
 
-            if (bloqueou)
+            // X4: a tela relê os backups pelo `entrega.atualizada`; production nunca bloqueia, então o backup gravado publica por si.
+            if (bloqueou || (gravarBackup && backups is not null))
                 await PublicarAsync(entrega, fluxo, etapa, cancellationToken);
 
             return Result<GateResposta>.Sucesso(new GateResposta(EnumKebab.Texto(avaliacao.Decisao), avaliacao.Contagem));

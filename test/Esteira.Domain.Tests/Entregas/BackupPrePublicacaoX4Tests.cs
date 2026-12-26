@@ -53,5 +53,9 @@ namespace Esteira.Domain.Tests.Entregas
 
             (b.Nome, b.Local, b.FeitoEm).Should().Be(("dois.dump", "/dois", Em.AddHours(1)));
         }
+
+        [Fact, DisplayName("X4 3: surrogate solto no local é recusado")]
+        public void SurrogateSolto_Recusa()
+            => BackupPrePublicacaoEntity.Criar(1, "app.dump", "volume/" + (char)0xD800, DateTime.UtcNow).IsSuccess.Should().BeFalse();
     }
 }

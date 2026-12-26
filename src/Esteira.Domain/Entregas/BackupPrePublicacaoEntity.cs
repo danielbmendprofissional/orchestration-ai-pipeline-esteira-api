@@ -32,7 +32,9 @@ namespace Esteira.Domain.Entregas
         public Result Substituir(string? nome, string? local, DateTime feitoEm)
         {
             if (nome is null || nome.Length > MaxNome || !NomeValido().IsMatch(nome)
-                || string.IsNullOrWhiteSpace(local) || local.Length > MaxLocal || local.Any(char.IsControl))
+                || string.IsNullOrWhiteSpace(local) || local.Length > MaxLocal || local.Any(char.IsControl)
+                // Surrogate solto vira U+FFFD aqui; o banco recusaria a gravação com 500.
+                || string.Concat(local.EnumerateRunes()) != local)
                 return Result.Falha(new Erro("pipeline.corpo-invalido", "Campo `backup` inválido.", TipoErro.Validation));
 
             Nome = nome;
