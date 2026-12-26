@@ -36,7 +36,8 @@ namespace Esteira.Application.Analises.Resultado
         IOpcoesDaEntrega? opcoes = null,
         ILogger<RegistrarResultadoHandler>? log = null,
         IInsumoDasNotasRepositorio? insumos = null,
-        IOpcoesDaOrquestracao? orquestracao = null) : IResultadoDaPipeline
+        IOpcoesDaOrquestracao? orquestracao = null,
+        IBackupPrePublicacaoRepositorio? backups = null) : IResultadoDaPipeline
     {
         private const int Tentativas = 3;
 
@@ -64,6 +65,10 @@ namespace Esteira.Application.Analises.Resultado
             // E5.4: `notas` só vale em qa/hml; com `Features:E5` desligada o campo é aceito e descartado (sem validar, como na E4b).
             var gravarNotas = corpo.Notas is not null && orquestracao?.E5Ligada == true;
             if (gravarNotas && (corpo.Env is not ("qa" or "hml") || ConstruirInsumo(0, corpo.Notas!, default) is null))
+                return CorpoInvalido;
+            // X4.1: `backup` só vale em production; com `Features:X4` desligada o campo é aceito e descartado.
+            var gravarBackup = corpo.Backup is not null && orquestracao?.X4Ligada == true;
+            if (gravarBackup && (corpo.Env != "production" || ConstruirBackup(0, corpo.Backup!, default) is null))
                 return CorpoInvalido;
 
             var projetoId = await projetosPorCaminho.ObterIdAtivoAsync(projetoDoToken, cancellationToken);
@@ -116,6 +121,8 @@ namespace Esteira.Application.Analises.Resultado
                 await analises.RegistrarDecisaoAsync(fluxo.Id, ambiente, MomentoDoGate.Resultado, avaliacao, pipelineId, em, cancellationToken);
                 if (gravarNotas && insumos is not null)
                     await GravarInsumoAsync(fluxo.Id, corpo.Notas!, em, cancellationToken);
+                if (gravarBackup && backups is not null)
+                    await GravarBackupAsync(fluxo.Id, corpo.Backup!, em, cancellationToken);
                 bloqueou = bloquear && etapa.Bloquear(avaliacao.Motivo!, em).IsSuccess;
                 try
                 {
@@ -124,15 +131,17 @@ namespace Esteira.Application.Analises.Resultado
                 }
                 catch (ViolacaoDeUnicidadeException)
                 {
-                    // Reenvio simultâneo do mesmo job (ou outro resultado criou o insumo antes): regrava do zero (substituição, última vence).
+                    // Reenvio simultâneo do mesmo job (ou outro resultado criou o insumo ou o backup antes): regrava do zero (substituição, última vence).
                     analises.DescartarPendentes();
                     insumos?.DescartarPendentes();
+                    backups?.DescartarPendentes();
                 }
                 catch (ConcorrenciaOtimistaException)
                 {
                     // O webhook (ou o esteira-abrir) gravou a Etapa antes: relê o vencedor e reaplica o bloqueio.
                     analises.DescartarPendentes();
                     insumos?.DescartarPendentes();
+                    backups?.DescartarPendentes();
                     await entregas.RecarregarAsync(etapa, cancellationToken);
                 }
             }
@@ -246,6 +255,23 @@ namespace Esteira.Application.Analises.Resultado
             }
             var (endpoints, rotas, screenshots) = Listas(notas);
             atual.Substituir(endpoints, rotas, screenshots, em);
+        }
+
+        // Nulo = inválido (validação na Domain).
+        private static BackupPrePublicacaoEntity? ConstruirBackup(long fluxoId, GateBackupCorpo b, DateTime em)
+        {
+            var r = BackupPrePublicacaoEntity.Criar(fluxoId, b.Nome, b.Local, em);
+            return r.IsSuccess ? r.Value : null;
+        }
+
+        // Substitui o backup do Fluxo (última gravação vence); sem backup, cria. O corpo já foi validado antes de qualquer escrita.
+        private async Task GravarBackupAsync(long fluxoId, GateBackupCorpo backup, DateTime em, CancellationToken ct)
+        {
+            var atual = await backups!.ObterAsync(fluxoId, ct);
+            if (atual is null)
+                await backups.AdicionarAsync(ConstruirBackup(fluxoId, backup, em)!, ct);
+            else
+                atual.Substituir(backup.Nome, backup.Local, em);
         }
 
         // Depois do commit. Falha do tempo real nunca derruba o resultado (o front recarrega ao reconectar).

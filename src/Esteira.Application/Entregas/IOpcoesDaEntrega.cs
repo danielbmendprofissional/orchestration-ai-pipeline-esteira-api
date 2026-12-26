@@ -44,6 +44,9 @@ namespace Esteira.Application.Entregas
         // `Features:E5` (só `true` liga; ausente = desligado): Notas de entrega. Só vale com `Features:E4` ligada.
         bool E5Ligada => false;
 
+        // `Features:X4` (só `true` liga; ausente = desligado): backups pré-publicação (o `backup` do esteira-resultado e a leitura).
+        bool X4Ligada => false;
+
         // `Features:E7` (só `true` liga; ausente = desligado): Liberação e flags de produção. Só vale com `Features:E4` ligada.
         bool E7Ligada => false;
 

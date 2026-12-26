@@ -89,7 +89,7 @@ builder.Services.AddOpenApi(PipelineV2Controller.DocumentoOpenApi, o =>
 {
     o.ShouldInclude = descricao => descricao.GroupName == PipelineV2Controller.DocumentoOpenApi;
     // O controller lê o corpo à mão (limite de tamanho, JSON ilegível = 422), então o ApiExplorer não o vê: publica o do resultado
-    // (inclui o campo opcional `notas`, E5.4) para o template-ci e o front gerarem os tipos.
+    // (inclui os campos opcionais `notas`, E5.4, e `backup`, X4.1) para o template-ci e o front gerarem os tipos.
     o.AddOperationTransformer(async (operacao, contexto, ct) =>
     {
         if (contexto.Description.RelativePath != "api/pipeline/v2/resultado")
