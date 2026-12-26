@@ -206,6 +206,22 @@ namespace Esteira.Application.Tests.Entregas
             _ocupacoes.Linhas.Should().ContainSingle().Which.FluxoId.Should().Be(promovido.Id);
         }
 
+        [Trait("Fatia", "X8")]
+        [Fact, DisplayName("X8 2: ambiente.ocupado vindo da promoção do próximo da fila não é engolido")]
+        public async Task CancelarPropagaFalhaDaPromocao()
+        {
+            var fluxo = NovoFluxo();
+            var proximo = NovoFluxo();
+            await Ocupar(fluxo, AmbienteDeploy.Hml);
+            await Enfileirar(proximo, AmbienteDeploy.Hml, T0);
+            _ocupacoes.OcupadoSemOcupante = 1;
+
+            var r = await Orquestrador().AoCancelarAsync(Contexto, fluxo, Ct);
+
+            r.IsSuccess.Should().BeFalse();
+            r.Errors[0].Code.Should().Be(OcupacaoAmbienteEntity.Ocupado().Code);
+        }
+
         private AcaoBotEntity UmaAcao() => _pedidas.Should().ContainSingle().Subject;
 
         [Fact, DisplayName("5: qa aprovado com o hml livre reserva o hml para o Fluxo e grava a Ação promover (hml) com a chave de idempotência e a mensagem do outbox")]

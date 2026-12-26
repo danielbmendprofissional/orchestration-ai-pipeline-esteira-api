@@ -118,7 +118,8 @@ Configuração: só as chaves do contrato (`../docs/agents/infra-local.md`: `Con
 ## Da E1c (2026-12-21)
 
 - [x] **Testes de integração intermitentes:** `LeitorDeDivergenciaDeFlagE7Tests.AbreResolveEFicaIncompleta` e `AbrirReviewIntegracaoTests.Sequencial_nao_duplica` falharam na suite completa e passaram isolados. — feito na X6.
-- [x] **Intermitentes vistos na X7 (2026-12-22), só na suite completa:** `LiberacaoPipelineHttpE7Tests.FalhaReexecutaELibera`, `PrazoLimpezaHttpE8bTests.Corrida_DoisPut` e `WebhookRegistroHttpTests.Partida`. A X6 não os tratou diretamente. — tratado na X8: causa principal é o `wslrelay.exe` em 127.0.0.1 (containers de teste agora publicam só no loopback) e o 500 de `/aguardando` era leitura dividida. `FalhaReexecutaELibera` e `Corrida_DoisPut` não reproduziram; suíte completa verde 3 vezes seguidas (4598/4598).
+- [x] **Intermitentes vistos na X7 (2026-12-22), só na suite completa:** `LiberacaoPipelineHttpE7Tests.FalhaReexecutaELibera`, `PrazoLimpezaHttpE8bTests.Corrida_DoisPut` e `WebhookRegistroHttpTests.Partida`. A X6 não os tratou diretamente. — tratado em parte na X8 (os dois que não reproduziram seguem na linha abaixo): causa principal é o `wslrelay.exe` em 127.0.0.1 (containers de teste agora publicam só no loopback) e o 500 de `/aguardando` era leitura dividida. `FalhaReexecutaELibera` e `Corrida_DoisPut` não reproduziram; suíte completa verde 3 vezes seguidas (4598/4598).
+- [ ] **Intermitentes sem reprodução (X8, 2026-12-26):** `FalhaReexecutaELibera` e `Corrida_DoisPut`. Tentado: suíte completa em Release antes e depois das correções (3 verdes seguidas depois); os logs antigos do primeiro mostram Ação `Pedida` após 20 s ou `sem-trigger-token`, e do segundo não há log. Se voltarem, guardar o log da execução.
 
 ## Da E3c (2026-12-21)
 
