@@ -1,3 +1,4 @@
+using Docker.DotNet.Models;
 using Esteira.Application.Common.Events;
 using Esteira.Data.Common.Persistence;
 using Esteira.Domain.Common.Events;
@@ -21,9 +22,20 @@ namespace Esteira.Integration.Tests.Infraestrutura
         public const string SenhaRedis = "senha-de-teste";
         public const string PrefixoRedis = "esteira:";
 
-        private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").Build();
-        private readonly RabbitMqContainer _rabbitMq = new RabbitMqBuilder("rabbitmq:4-alpine").Build();
-        private readonly RedisContainer _redis = new RedisBuilder("redis:7-alpine").Build();
+        private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").WithCreateParameterModifier(SoNoLoopback).Build();
+        private readonly RabbitMqContainer _rabbitMq = new RabbitMqBuilder("rabbitmq:4-alpine").WithCreateParameterModifier(SoNoLoopback).Build();
+        private readonly RedisContainer _redis = new RedisBuilder("redis:7-alpine").WithCreateParameterModifier(SoNoLoopback).Build();
+
+        // X8: no Windows com Docker Desktop (WSL2), porta publicada em 0.0.0.0 ganha também um ouvinte do wslrelay.exe em 127.0.0.1, que é quem
+        // atende os testes e trava sob carga: aceita a conexão e não responde (timeouts de Npgsql e Redis em testes diferentes a cada execução).
+        // Publicada só no loopback, quem atende é o próprio Docker. Fora do Windows (CI, com o Docker possivelmente remoto) nada muda.
+        private static void SoNoLoopback(CreateContainerParameters parametros)
+        {
+            if (!OperatingSystem.IsWindows())
+                return;
+            foreach (var porta in parametros.HostConfig.PortBindings.Values.SelectMany(p => p))
+                porta.HostIP = "127.0.0.1";
+        }
 
         // Preenchido só na cópia com banco próprio (ComBancoProprioAsync).
         private string? _bancoProprio;

@@ -26,7 +26,8 @@ namespace Esteira.Integration.Tests.Eventos
     // hook no GitLab falso, reexecutar só MOR (409 fora de falhou) e a partida enfileira os Projetos sem linha.
     // Ambiente de mensageria próprio por host: filas separadas, sem outro host de teste consumindo a mensagem.
     [Trait("Fatia", "T1")]
-    public sealed class WebhookRegistroHttpTests : IClassFixture<ApiDeTeste>
+    [Trait("Fatia", "X8")] // banco próprio: a partida varre todos os Projetos do banco, e o outbox é entregue por qualquer host dele
+    public sealed class WebhookRegistroHttpTests : IClassFixture<ApiDeTeste>, IClassFixture<BancoProprio>
     {
         private const string Segredo = "segredo-do-webhook-reg-77";
         private const string UrlPublica = "https://esteira.teste";
@@ -35,10 +36,10 @@ namespace Esteira.Integration.Tests.Eventos
         private readonly ApiDeTeste _api;
         private readonly InfraestruturaFixture _infra;
 
-        public WebhookRegistroHttpTests(ApiDeTeste api, InfraestruturaFixture infra)
+        public WebhookRegistroHttpTests(ApiDeTeste api, BancoProprio banco)
         {
             _api = api;
-            _infra = infra;
+            _infra = banco.Infra;
         }
 
         private WebApplicationFactory<Program> Com(IGitLab gitlab, IGitLabHooks hooks, bool partida = false) => _api.WithWebHostBuilder(b =>
@@ -46,6 +47,7 @@ namespace Esteira.Integration.Tests.Eventos
             b.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(
                 new Dictionary<string, string?> { ["Webhook:Partida:Ligada"] = partida ? "true" : "false" }));
             b.UseSetting("Features:A1", "true");
+            b.UseSetting("ConnectionStrings:Postgres", _infra.ConnectionString);
             b.UseSetting("GitLab:Webhook:Secret", Segredo);
             b.UseSetting("Webhook:UrlPublica", UrlPublica);
             b.UseSetting("RabbitMQ:Ambiente", $"w{Guid.NewGuid():N}"[..12]);
