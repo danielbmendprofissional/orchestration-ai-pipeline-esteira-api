@@ -31,7 +31,8 @@ namespace Esteira.Messaging
             var segundos = int.TryParse(configuracao["Observabilidade:IntervaloDaColetaSegundos"], out var valor) && valor > 0
                 ? valor
                 : IntervaloPadraoSegundos;
-            _intervalo = TimeSpan.FromSeconds(segundos);
+            // Teto de um dia: valores enormes estouram o Task.Delay fora do try e derrubam o host.
+            _intervalo = TimeSpan.FromSeconds(Math.Min(segundos, 86_400));
 
             var metricas = Metrics.WithCustomRegistry(registro);
             _acoes = Medida(metricas, "esteira_acoes_bot_pendentes", "Ações do bot pedidas ou executando.");

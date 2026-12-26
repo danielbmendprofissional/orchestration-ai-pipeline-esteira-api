@@ -18,6 +18,7 @@ Os três só respondem às redes de `Seguranca:RedesPermitidas` (padrão: loopba
 - A resposta traz só o estado geral, sem dizer qual dependência falhou. Para saber qual, olhe o log (Loki, projeto `esteira`).
 - Uso esperado nos probes: `live` no liveness e `ready` no readiness. Os manifests ficam no repositório de deploy; **confira o que está configurado lá**. O exemplo do `template-ci` usa `/health` nos dois, o que reinicia o pod por queda de dependência.
 - A API **espera o RabbitMQ para terminar de subir**: sem ele, um pod novo não abre a porta, e nem o `live` responde. Não é travamento do processo.
+- **Atenção ao readiness:** com ele em `ready`, qualquer dependência fora tira todos os pods do Service e a API inteira fica inacessível, inclusive o gate das pipelines. Os efeitos por dependência da tabela adiante valem só enquanto o pod continua recebendo tráfego.
 
 ## Métricas (`/metrics`)
 
@@ -58,8 +59,8 @@ Postgres, Redis, RabbitMQ e Keycloak são a infra compartilhada do `ai-infra`: o
 
 Sinal: `esteira_acao_bot_pendente_mais_antiga_segundos` crescendo. A tela da Fatia e a do Fluxo mostram qual é e o erro.
 
-1. **Espera normal:** a Ação do front fica `pedida` até a da API ser confirmada; o `abrir-review` fica `executando` até a pipeline do preview terminar (consulta a cada `Review:IntervaloConsultaSegundos`, padrão 60; prazo `Review:PrazoMinutos`, padrão 30).
-2. **GitLab instável:** o bot tenta `Bot:TentativasMaximas` vezes (padrão 3) e grava `falhou` com `gitlab.indisponivel`. Uma Ação `falhou` deixa de contar como pendente; reexecute pela tela, depois de resolver a causa.
+1. **Espera normal:** a Ação do front fica `pedida` até a da API ser confirmada; o `abrir-review` fica `executando` até a pipeline do preview terminar (consulta a cada `Review:IntervaloConsultaSegundos`, padrão 60; prazo `Review:PrazoMinutos`, padrão 30). `liberar`, `aplicar-flags` e `reverter` também ficam `executando` até a pipeline terminar, mas concluem **só pelo webhook** do GitLab: se ele se perdeu, a Ação fica parada. Confira a pipeline e a entrega do webhook no GitLab e reenvie o evento por lá.
+2. **GitLab instável:** o bot tenta `Bot:TentativasMaximas` vezes (padrão 3) e grava `falhou` com `gitlab.indisponivel`. Uma Ação `falhou` deixa de contar como pendente; depois de resolver a causa, reexecute pela tela quando houver o botão (review da Fatia, Etapa, rollback e liberação; `rotular`, `comentar-atalho` e `cancelar-pipeline` podem não ter).
 3. **Outbox parado:** se o outbox também cresce, a mensagem nem saiu; veja a seção seguinte.
 4. **Outro erro no consumo** (por exemplo, o banco caiu no meio): o MassTransit manda a mensagem para a fila de erro `acao-bot-pedida-<ambiente>_error` (`<ambiente>` é `RabbitMQ:Ambiente`; sem ele, `prd` em produção e `hml` fora dela), e a Ação segue pendente. Resolvida a causa, mova a mensagem de volta para `acao-bot-pedida-<ambiente>` pela administração do RabbitMQ. O executor é idempotente: não repete a escrita que o GitLab já mostra.
 5. Não altere o estado da Ação direto no banco.
@@ -75,7 +76,7 @@ Sinal: `esteira_outbox_mais_antiga_segundos` crescendo.
 
 ## Publicar a própria Esteira com ela fora
 
-`esteira-api` e `esteira-frontend` ficam fora do esquema de Entrega (ADR-0025): o `.gitlab-ci.yml` declara `ESTEIRA_FALLBACK=true`, a pipeline não chama a Esteira e o merge é manual no GitLab. É por isso que uma Esteira quebrada consegue publicar a própria correção.
+`esteira-api` e `esteira-frontend` ficam fora do esquema de Entrega (ADR-0025). O `esteira-frontend` ainda não tem `.gitlab-ci.yml`, então o caminho abaixo vale só para a API, cujo `.gitlab-ci.yml` declara `ESTEIRA_FALLBACK=true`, a pipeline não chama a Esteira e o merge é manual no GitLab. É por isso que uma Esteira quebrada consegue publicar a própria correção.
 
 1. Branch `hotfix/*` a partir da `main`, correção com teste, MR, aprovação humana no GitLab e merge manual. A pipeline da `main` faz só CI.
 2. No GitLab, rode uma pipeline manual na `main` com as variáveis:
