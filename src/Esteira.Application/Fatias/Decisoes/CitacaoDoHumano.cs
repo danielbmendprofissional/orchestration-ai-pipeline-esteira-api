@@ -10,7 +10,7 @@ namespace Esteira.Application.Fatias.Decisoes
         public static string Citar(string nomeDoHumano, string texto)
         {
             // Neutraliza o nome: uma quebra de linha no nome não pode abrir uma linha solta, fora da citação.
-            var nome = SemQuebras(nomeDoHumano);
+            var nome = SemMencoes(SemQuebras(nomeDoHumano));
 
             var corpo = new StringBuilder();
             corpo.Append("> Comentário de ").Append(nome).Append(':');
@@ -27,6 +27,13 @@ namespace Esteira.Application.Fatias.Decisoes
         public static string CitarTexto(string texto)
             => string.Join('\n', SemQuebrasDeTexto(texto).Select(linha => "> " + linha));
 
+        // X5: um espaço de largura zero depois de @, # e ! impede o GitLab de notificar ou referenciar.
+        private static string SemMencoes(string valor)
+            => valor
+                .Replace("@", "@\u200B")
+                .Replace("#", "#\u200B")
+                .Replace("!", "!\u200B");
+
         private static string SemQuebras(string? valor)
             => (valor ?? string.Empty)
                 .Replace("\r\n", " ")
@@ -35,7 +42,7 @@ namespace Esteira.Application.Fatias.Decisoes
                 .Trim();
 
         private static string[] SemQuebrasDeTexto(string? valor)
-            => (valor ?? string.Empty)
+            => SemMencoes(valor ?? string.Empty)
                 .Replace("\r\n", "\n")
                 .Replace('\r', '\n')
                 .Split('\n');
