@@ -2,8 +2,8 @@
 # O template define o workflow: não declarar workflow: aqui.
 #
 # Variáveis NO GITLAB (não ficam neste arquivo):
-#   Grupo:   ARGOCD_SERVER, ARGOCD_AUTH_TOKEN (protegida)
-#   Projeto: ARGOCD_APP=esteira-api-qa, DEPLOY_OVERLAY_DIR=apps/esteira/api/overlays
+#   Grupo:   ARGOCD_SERVER
+#   Projeto: nenhuma. A aplicação e a pasta do deploy saem por convenção.
 include:
   - project: orchestration-ai/ai-pipeline/template-ci
     file: /ci-template.yml
