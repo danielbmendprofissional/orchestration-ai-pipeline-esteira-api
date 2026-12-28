@@ -119,7 +119,7 @@ Configuração: só as chaves do contrato (`../docs/agents/infra-local.md`: `Con
 
 - [x] **Testes de integração intermitentes:** `LeitorDeDivergenciaDeFlagE7Tests.AbreResolveEFicaIncompleta` e `AbrirReviewIntegracaoTests.Sequencial_nao_duplica` falharam na suite completa e passaram isolados. — feito na X6.
 - [x] **Intermitentes vistos na X7 (2026-12-22), só na suite completa:** `LiberacaoPipelineHttpE7Tests.FalhaReexecutaELibera`, `PrazoLimpezaHttpE8bTests.Corrida_DoisPut` e `WebhookRegistroHttpTests.Partida`. A X6 não os tratou diretamente. — tratado em parte na X8 (os dois que não reproduziram seguem na linha abaixo): causa principal é o `wslrelay.exe` em 127.0.0.1 (containers de teste agora publicam só no loopback) e o 500 de `/aguardando` era leitura dividida. `FalhaReexecutaELibera` e `Corrida_DoisPut` não reproduziram; suíte completa verde 3 vezes seguidas (4598/4598).
-- [ ] **Intermitentes sem reprodução (X8, 2026-12-26):** `FalhaReexecutaELibera` e `Corrida_DoisPut`. Tentado: suíte completa em Release antes e depois das correções (3 verdes seguidas depois); os logs antigos do primeiro mostram Ação `Pedida` após 20 s ou `sem-trigger-token`, e do segundo não há log. Se voltarem, guardar o log da execução.
+- [x] **Intermitentes da suíte de integração:** a causa vista em 2026-12-28 foi o limite de 100 conexões do Postgres do teste (27 testes com `53300: too many clients`, um banco e um pool por teste que pede banco próprio). O contêiner de teste agora aceita 500. Se algum voltar com outra causa, guardar o log.
 
 ## Da E3c (2026-12-21)
 
@@ -132,5 +132,5 @@ Configuração: só as chaves do contrato (`../docs/agents/infra-local.md`: `Con
 ## Das fatias O1 e X4 (2026-12-26)
 
 - [ ] **`id_token` de branch não protegida (baixo, anterior à X4):** `PipelineAutenticacao` não restringe `ref`/`ref_protected`; um job de outra branch do mesmo Projeto, com os ids de um Fluxo aberto, grava ou substitui o `backup` do Fluxo. O MOR confere se o arquivo existe antes do restore.
-- [ ] **Publicar a própria Esteira com ela fora nunca foi ensaiado** (`docs/runbook.md`); o `esteira-frontend` não tem `.gitlab-ci.yml`.
+- [ ] **Publicar a própria Esteira com ela fora nunca foi ensaiado** (`docs/runbook.md`): a pipeline dos repositórios da Esteira não a chama, então o caminho é o de toda publicação dela, mas falta rodar com ela de fato parada.
 - [x] **Ligar `Features:X4`** (API e front; ligada em 2026-12-26, o bloco fica vazio até o template enviar) quando o template passar a enviar `backup` (template-ci#6); a ADR-0026 pede flags da Esteira ligadas por padrão.

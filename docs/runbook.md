@@ -76,7 +76,7 @@ Sinal: `esteira_outbox_mais_antiga_segundos` crescendo.
 
 ## Publicar a própria Esteira com ela fora
 
-`esteira-api` e `esteira-frontend` ficam fora do esquema de Entrega (ADR-0025). O `esteira-frontend` ainda não tem `.gitlab-ci.yml`, então o caminho abaixo vale só para a API, cujo `.gitlab-ci.yml` declara `ESTEIRA_FALLBACK=true`, a pipeline não chama a Esteira e o merge é manual no GitLab. É por isso que uma Esteira quebrada consegue publicar a própria correção.
+`esteira-api` e `esteira-frontend` ficam fora do esquema de Entrega (ADR-0025). Os dois `.gitlab-ci.yml` declaram `ESTEIRA_FALLBACK=true`: a pipeline não chama a Esteira e o merge é manual no GitLab. É por isso que uma Esteira quebrada consegue publicar a própria correção.
 
 1. Branch `hotfix/*` a partir da `main`, correção com teste, MR, aprovação humana no GitLab e merge manual. A pipeline da `main` faz só CI.
 2. No GitLab, rode uma pipeline manual na `main` com as variáveis:
@@ -86,7 +86,4 @@ Sinal: `esteira_outbox_mais_antiga_segundos` crescendo.
    - `PIPELINE_ENV`: `qa` é o padrão. `production` é o Atalho e exige `ATALHO_POR` e `ATALHO_MOTIVO`
 3. Os gates de segurança da pipeline continuam valendo.
 
-Limites do `template-ci` v1.0.0 (README, "Fora desta versão"):
-
-- `promocao` e `rollback` não são suportados, e ainda não há overlay de `hml`: a ida manual a produção é o `fluxo` com `PIPELINE_ENV=production`, que constrói a imagem de novo.
-- Este caminho **não foi ensaiado de ponta a ponta** no GitLab real, e as variáveis e o overlay de produção da Esteira não estão descritos aqui. Ensaie antes de precisar.
+Este caminho é o de toda publicação da Esteira, mas **não foi ensaiado com ela parada**. Ensaie antes de precisar.
