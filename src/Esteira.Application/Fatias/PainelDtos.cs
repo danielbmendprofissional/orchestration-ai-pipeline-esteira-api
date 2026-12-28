@@ -10,7 +10,8 @@ namespace Esteira.Application.Fatias
         Decisoes.AcoesDaFatiaDto? Acoes = null, Decisoes.ReviewDaFatiaDto? Review = null, string? Decisao = null,
         bool Flag = true, IReadOnlyList<string>? DependeDe = null, Guid? EntregaId = null,
         LiberacaoDoPainelDto? Liberacao = null, PermissoesDaLiberacaoDto? Permissoes = null,
-        bool Contract = false, ExclusaoDaFatiaDto? Exclusao = null);
+        bool Contract = false, ExclusaoDaFatiaDto? Exclusao = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Aviso = null);
 
     // E8: a Fatia excluída enquanto Pronta (`FatiaExcluida`); só com `Features:E8` ligada. `IssueDeLimpeza` nulo = o GitLab falhou ao criar.
     // `PodePedirLimpeza` (JSON `podePedirLimpeza`): sem issue, com workspace cadastrado e a pessoa com `ExcluirFatia` (a linha Excluída tem `podeExcluir=false`).

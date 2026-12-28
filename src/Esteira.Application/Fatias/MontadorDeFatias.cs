@@ -62,7 +62,23 @@ namespace Esteira.Application.Fatias
                 spec?.Risco, spec is not null, linha.CaminhoSpec, mae?.Iid, estado,
                 estado.FormatoAnterior || spec?.FormatoAnterior == true,
                 MontarDetalhe(linha, mae, bloco, issues, mrs),
-                spec?.Flag ?? true, linha.DependeDe, linha.LimpezaDe, linha.CaminhoSpec is null || spec is not null, spec?.Contract == true);
+                spec?.Flag ?? true, linha.DependeDe, linha.LimpezaDe, linha.CaminhoSpec is null || spec is not null, spec?.Contract == true,
+                AvisoDeTitulo(linha.Codigo, mrs));
+        }
+
+        // MR aberta na branch da Fatia (`feature/<código>-…`) com título fora de `<código> — …` não liga à Fatia: sem o aviso ela some calada.
+        private static string? AvisoDeTitulo(string codigo, IReadOnlyList<MrDaFatia> mrs)
+        {
+            var fora = mrs
+                .Where(m => m?.Mr is not null
+                            && string.Equals(m.Mr.Estado, "opened", StringComparison.OrdinalIgnoreCase)
+                            && (m.Mr.BranchOrigem?.StartsWith($"feature/{codigo}-", StringComparison.OrdinalIgnoreCase) ?? false)
+                            && !(LeitorDeTitulo.Ler(m.Mr.Titulo, [codigo]) is { NumeroTask: null } t
+                                 && string.Equals(t.Codigo, codigo, StringComparison.OrdinalIgnoreCase)))
+                .OrderBy(m => m.Mr.Iid)
+                .FirstOrDefault();
+
+            return fora is null ? null : $"MR !{fora.Mr.Iid} com título fora do padrão: use \"{codigo} — …\"";
         }
 
         // Só leitura do que já veio: filhas pelo título <código>.<N> — …, tasks do bloco, MRs casadas pelo título da Fatia.
