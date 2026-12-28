@@ -14,8 +14,7 @@ namespace Esteira.Application.Entregas.Pipeline
         string? PipelineId,
         string? Versao,
         string? AtalhoPor,
-        string? AtalhoMotivo,
-        bool? FlagSomenteLeitura);
+        string? AtalhoMotivo);
 
     // Passos 1 (Projeto) e 2 (corpo) do `esteira-abrir`. O id_token já foi autenticado pela Api (401); aqui entra o que
     // vem depois dele. Nada daqui vai ao banco antes de o corpo ser válido: a consulta de Projeto é o último passo.
@@ -72,7 +71,7 @@ namespace Esteira.Application.Entregas.Pipeline
 
             return new AbrirPipelineEntrada(
                 c.Process, c.Env ?? string.Empty, entrega, fluxo, c.Sha, c.Projeto!, c.PipelineId, c.Versao,
-                c.AtalhoPor, c.AtalhoMotivo, c.FlagSomenteLeitura ?? false);
+                c.AtalhoPor, c.AtalhoMotivo);
         }
     }
 

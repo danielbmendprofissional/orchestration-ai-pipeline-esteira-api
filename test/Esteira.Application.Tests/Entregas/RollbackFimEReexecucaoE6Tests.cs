@@ -120,7 +120,7 @@ namespace Esteira.Application.Tests.Entregas
 
         // ---- Fim da pipeline (critério 13) ----
 
-        [Fact, DisplayName("13: success: Rollback concluido, flag aplicado (desligado), a Ação seguinte da cadeia é pedida ao consumer e uma LerFlags é pedida")]
+        [Fact, DisplayName("13: success: Rollback concluido, flag aplicado (desligado), a Ação seguinte da cadeia é pedida ao consumer")]
         public async Task Success()
         {
             EmExecucao(_acaoWeb, _rollbackWeb);
@@ -132,9 +132,7 @@ namespace Esteira.Application.Tests.Entregas
             (_flagWeb.Estado, _flagWeb.Ligado).Should().Be((EstadoDoFlag.Aplicado, false));
             _rollbackWeb.Aberto.Should().BeTrue("a trava só termina quando a correção publica");
             await _publicador.Received(1).Publish(Arg.Is<AcaoBotPedida>(m => m.AcaoId == _acaoApi.PublicId && m.Tipo == "reverter"), Arg.Any<CancellationToken>());
-            var leitura = _adicionadas.Should().ContainSingle(a => a.Tipo == TipoAcaoBot.LerFlags).Subject;
-            (leitura.ProjetoId, leitura.FluxoId).Should().Be((WebId, 21L), "a leitura usa o Fluxo alvo (prd concluída), não o revertido");
-            await _publicador.Received(1).Publish(Arg.Is<AcaoBotPedida>(m => m.AcaoId == leitura.PublicId && m.Tipo == "ler-flags"), Arg.Any<CancellationToken>());
+            _adicionadas.Should().BeEmpty("a leitura de flags não é pedida: o leitor periódico lê o Git");
             _auditoria.Received().Registrar("Fluxo", _fluxoWeb.PublicId, AcaoAuditoria.Alterou, Arg.Any<object?>(), Arg.Any<object?>(),
                 Arg.Is<DadosDoRegistro>(d => d.AplicacaoId == AppId && d.Origem == OrigemAuditoria.Pipeline));
         }
@@ -169,7 +167,7 @@ namespace Esteira.Application.Tests.Entregas
             _acaoApi.Estado.Should().Be(EstadoAcaoBot.Cancelada);
             (_rollbackApi.Estado, _rollbackApi.Aberto).Should().Be((EstadoDoRollback.Falhou, true));
             (_flagApi.Estado, _flagApi.Ligado).Should().Be((EstadoDoFlag.Falhou, false));
-            _adicionadas.Should().BeEmpty("sem LerFlags depois de falha");
+            _adicionadas.Should().BeEmpty("nada é criado depois de falha");
             await _publicador.DidNotReceiveWithAnyArgs().Publish(Arg.Any<AcaoBotPedida>(), Arg.Any<CancellationToken>());
             _auditoria.Received().Registrar("Fluxo", _fluxoWeb.PublicId, AcaoAuditoria.Alterou, Arg.Any<object?>(), Arg.Any<object?>(), Arg.Any<DadosDoRegistro>());
         }

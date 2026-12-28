@@ -29,18 +29,6 @@ namespace Esteira.Data.Fatias
                 .Where(a => a.Tipo == tipo && a.Estado == EstadoAcaoBot.Executando)
                 .OrderBy(a => a.Id).ToListAsync(cancellationToken);
 
-        public async Task<IReadOnlyList<AcaoBotEntity>> ListarPedidasPorTipoAsync(TipoAcaoBot tipo, CancellationToken cancellationToken = default)
-            => await contexto.Set<AcaoBotEntity>()
-                .Where(a => a.Tipo == tipo && a.Estado == EstadoAcaoBot.Pedida)
-                .OrderBy(a => a.Id).ToListAsync(cancellationToken);
-
-        public Task<bool> ExisteEmCursoDoProjetoAsync(long projetoId, TipoAcaoBot tipo, CancellationToken cancellationToken = default)
-            => contexto.Set<AcaoBotEntity>().AnyAsync(a => a.ProjetoId == projetoId && a.Tipo == tipo
-                && (a.Estado == EstadoAcaoBot.Pedida || a.Estado == EstadoAcaoBot.Executando), cancellationToken);
-
-        public Task<int> ContarDoFluxoAsync(long fluxoId, TipoAcaoBot tipo, CancellationToken cancellationToken = default)
-            => contexto.Set<AcaoBotEntity>().CountAsync(a => a.FluxoId == fluxoId && a.Tipo == tipo, cancellationToken);
-
         public Task<AcaoBotEntity?> ObterReexecucaoConfirmadaPorPipelineAsync(long projetoId, long pipelineId, CancellationToken cancellationToken = default)
             => contexto.Set<AcaoBotEntity>().FirstOrDefaultAsync(a => a.Tipo == TipoAcaoBot.Reexecutar && a.Estado == EstadoAcaoBot.Confirmada
                 && a.ProjetoId == projetoId && a.PipelineId == pipelineId, cancellationToken);

@@ -79,7 +79,7 @@ namespace Esteira.Application.Tests.Entregas
             => new(_porCaminho, _entregas, _projetos, _ocupacoes, _destinos, _uow, new Relogio(), Substitute.For<ITetoCustoDaAplicacaoQuery>(), Substitute.For<Esteira.Application.Aplicacoes.IOpcoesDosAgentes>(), _acesso, _eventos, _opcoes);
 
         private AbrirPipelineEntrada Entrada(string process, string env, string? pipelineId = "555", string? por = null, string? motivo = null)
-            => new(process, env, _entrega.PublicId, _fluxo.PublicId, Sha, Caminho, pipelineId, null, por, motivo, false);
+            => new(process, env, _entrega.PublicId, _fluxo.PublicId, Sha, Caminho, pipelineId, null, por, motivo);
 
         private EstadoEtapa Estado(EtapaDoFluxo e) => _fluxo.Etapa(e).Estado;
 

@@ -137,6 +137,19 @@ namespace Esteira.Application.Tests.Fatias
             await _gitlab.DidNotReceiveWithAnyArgs().CriarTagAsync(default!, default, default!, default!, default);
         }
 
+        [Theory, DisplayName("9: Fluxo com versão: a produção leva PIPELINE_VERSION (o rótulo sai na própria pipeline); o hml não")]
+        [InlineData(AmbienteDeploy.Hml, null)]
+        [InlineData(AmbienteDeploy.Producao, "1.4.0")]
+        public async Task VersaoSoNaProducao(AmbienteDeploy ambiente, string? esperada)
+        {
+            _fluxo.AtribuirVersao(VersaoPublicada.Criar("1.4.0").Value).IsSuccess.Should().BeTrue();
+            var acao = Acao(TipoAcaoBot.Promover, ambiente);
+
+            await Executor().ExecutarAsync(acao.PublicId, Ct);
+
+            _variaveis!.GetValueOrDefault("PIPELINE_VERSION").Should().Be(esperada);
+        }
+
         [Fact, DisplayName("5: reentrega do promover que já tem a pipeline confirma sem disparar de novo")]
         public async Task ReentregaDoPromover()
         {

@@ -30,7 +30,7 @@ namespace Esteira.Integration.Tests.Pipeline
                 new OcupacaoAmbienteRepositorio(escrita), new DestinosDaPipelineQuery(leitura), new UnitOfWork(escrita), TimeProvider.System, new TetoCustoDaAplicacaoQuery(leitura), new OpcoesAgentesFixas());
             var entrega = await escrita.Set<EntregaEntity>().AsNoTracking().FirstAsync(e => e.Id == fluxo.EntregaId, Ct);
             return await handler.ExecutarAsync(
-                new AbrirPipelineEntrada(process, env, entrega.PublicId, fluxo.PublicId, CenarioDePipeline.Sha, c.Caminho, "1", null, null, null, false), Ct);
+                new AbrirPipelineEntrada(process, env, entrega.PublicId, fluxo.PublicId, CenarioDePipeline.Sha, c.Caminho, "1", null, null, null), Ct);
         }
 
         // Segura cada gravação até as duas chamadas terem lido o Fluxo: a corrida deixa de depender de sorte.
@@ -57,7 +57,7 @@ namespace Esteira.Integration.Tests.Pipeline
                 new OcupacaoAmbienteRepositorio(escrita), new DestinosDaPipelineQuery(leitura),
                 new UnitOfWorkComBarreira(new UnitOfWork(escrita), barreira), TimeProvider.System, new TetoCustoDaAplicacaoQuery(leitura), new OpcoesAgentesFixas());
             return await handler.ExecutarAsync(
-                new AbrirPipelineEntrada("fluxo", "qa", c.Entrega.PublicId, c.Fluxo.PublicId, sha, c.Caminho, "1", null, null, null, false), Ct);
+                new AbrirPipelineEntrada("fluxo", "qa", c.Entrega.PublicId, c.Fluxo.PublicId, sha, c.Caminho, "1", null, null, null), Ct);
         }
 
         [Fact, DisplayName("4: duas chamadas fluxo simultâneas com SHAs diferentes: uma 200, a outra 409 pipeline.sha-diferente, nunca exceção")]
@@ -123,7 +123,7 @@ namespace Esteira.Integration.Tests.Pipeline
                 qa ? new UnitOfWorkQaVenceCorrida(new UnitOfWork(escrita), barreira, gravou) : new UnitOfWork(escrita), TimeProvider.System, new TetoCustoDaAplicacaoQuery(leitura), new OpcoesAgentesFixas());
             return await handler.ExecutarAsync(
                 new AbrirPipelineEntrada("fluxo", env, c.Entrega.PublicId, c.Fluxo.PublicId, sha, c.Caminho, "1", null,
-                    qa ? null : "fulano", qa ? null : "urgente", false), Ct);
+                    qa ? null : "fulano", qa ? null : "urgente"), Ct);
         }
 
         [Fact, DisplayName("4: fluxo em production perde a corrida do Fluxo para um fluxo em qa com SHA diferente: 409 pipeline.sha-diferente, nunca exceção")]

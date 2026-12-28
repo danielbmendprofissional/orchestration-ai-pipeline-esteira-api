@@ -10,6 +10,8 @@ namespace Esteira.IoC
     //   Features:E6                              `true` liga o Cancelamento e o Rollback (ausente = desligado; exige Features:E4)
     //   Features:X4                              `true` liga os backups pré-publicação (ausente = desligado)
     //   Flags:IntervaloDeLeituraMinutos          padrão 15: cadência do leitor de divergência dos flags de produção (E7)
+    //   Deploy:Repositorio                       caminho do repositório de deploy (GitOps) onde o leitor lê o features.env
+    //   Deploy:Branch                            padrão main: a branch que o Argo observa
     //   Orquestracao:PrazoDaReexecucaoMinutos    padrão 15: depois disso sem esteira-abrir a Reexecução deixa de travar a Etapa
     //   Orquestracao:IntervaloDaReconciliacaoSegundos  padrão 300: varredura que libera a produção ocupada por Fluxo terminal
     //   Orquestracao:ReaproveitarArtefatoNoQa    `true` faz o Reexecutar do qa reaproveitar a imagem (padrão desligada; exige template-ci#2)
@@ -36,6 +38,10 @@ namespace Esteira.IoC
         public bool E7bLigada => E7Ligada && bool.TryParse(configuracao["Features:E7b"], out var ligado) && ligado;
 
         public int IntervaloDeLeituraDeFlagsMinutos => Positivo("Flags:IntervaloDeLeituraMinutos", 15);
+
+        public string RepositorioDeDeploy => configuracao["Deploy:Repositorio"]?.Trim() ?? string.Empty;
+
+        public string BranchDeDeploy => string.IsNullOrWhiteSpace(configuracao["Deploy:Branch"]) ? "main" : configuracao["Deploy:Branch"]!.Trim();
 
         private int Positivo(string chave, int padrao) => int.TryParse(configuracao[chave], out var valor) && valor > 0 ? valor : padrao;
     }

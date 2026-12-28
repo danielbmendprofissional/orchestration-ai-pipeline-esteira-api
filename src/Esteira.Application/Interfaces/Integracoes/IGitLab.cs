@@ -35,9 +35,6 @@ namespace Esteira.Application.Interfaces.Integracoes
     // O valor do token NÃO vem nesta listagem e nunca é logado.
     public sealed record TriggerTokenListadoGitLabDto(long Id, string Description, DateTimeOffset CreatedAt);
 
-    // E7: job de uma pipeline (`flag`, `smoke`, `zap`...). Status como o GitLab devolve (success, failed, running...).
-    public sealed record JobGitLabDto(long Id, string Nome, string Status);
-
     // Porta do GitLab (leitura A1; escrita só como Ação do bot, ADR-0010). O token do bot é por grupo
     // (`GitLab:Bots:<caminho-do-grupo>:Token`), por isso toda chamada leva o caminho do grupo raiz da Aplicação.
     // Erros (leitura): gitlab.bot-nao-configurado, gitlab.grupo-nao-encontrado, gitlab.indisponivel.
@@ -53,6 +50,13 @@ namespace Esteira.Application.Interfaces.Integracoes
 
         // Sucesso com null = o arquivo não existe nessa ref.
         Task<Result<string?>> ObterArquivoAsync(string grupoCaminho, long projetoId, string caminho, string referencia, CancellationToken cancellationToken = default);
+
+        // O mesmo, num repositório dado pelo caminho (o de deploy não é um Projeto da Aplicação).
+        Task<Result<string?>> ObterArquivoDoRepositorioAsync(
+            string grupoCaminho, string repositorio, string caminho, string referencia, CancellationToken cancellationToken = default);
+
+        // SHA do commit da tag; sucesso com null = a tag não existe.
+        Task<Result<string?>> ObterShaDaTagAsync(string grupoCaminho, long projetoId, string nome, CancellationToken cancellationToken = default);
 
         // Todas as issues do projeto (abertas e fechadas), paginadas por dentro.
         Task<Result<IReadOnlyList<IssueGitLabDto>>> ListarIssuesAsync(string grupoCaminho, long projetoId, CancellationToken cancellationToken = default);
@@ -136,16 +140,6 @@ namespace Esteira.Application.Interfaces.Integracoes
         // Apaga a tag. Idempotente: tag que não existe (404) é sucesso.
         Task<Result> ApagarTagAsync(
             string grupoCaminho, long projetoId, string nome, CancellationToken cancellationToken = default);
-
-        // ---- Liberação (E7): só leitura ----
-
-        // Jobs da pipeline (paginado por dentro). 401/403 -> gitlab.sem-permissao; o resto -> gitlab.indisponivel.
-        Task<Result<IReadOnlyList<JobGitLabDto>>> ListarJobsDaPipelineAsync(
-            string grupoCaminho, long projetoId, long pipelineId, CancellationToken cancellationToken = default);
-
-        // Conteúdo do arquivo `caminho` do artefato do job. 404 (job sem artefato, expirado ou apagado) -> gitlab.artefato-ausente (NotFound).
-        Task<Result<string>> ObterArtefatoDoJobAsync(
-            string grupoCaminho, long projetoId, long jobId, string caminho, CancellationToken cancellationToken = default);
 
         // ---- Limpeza da Fatia (E8) ----
 

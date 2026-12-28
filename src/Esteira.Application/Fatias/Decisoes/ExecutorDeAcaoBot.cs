@@ -131,7 +131,8 @@ namespace Esteira.Application.Fatias.Decisoes
                 TipoAcaoBot.Rotular => await ExecutarRotularAsync(acao, cancellationToken),
                 TipoAcaoBot.Liberar => await ExecutarLiberarAsync(acao, cancellationToken),
                 TipoAcaoBot.AplicarFlags => await ExecutarLiberarAsync(acao, cancellationToken),
-                TipoAcaoBot.LerFlags => await ExecutarLiberarAsync(acao, cancellationToken),
+                // A leitura de flags não é mais pipeline: mensagem antiga na fila só conclui.
+                TipoAcaoBot.LerFlags => await conclusao.ConfirmarAsync(acao, cancellationToken),
                 TipoAcaoBot.Reverter => await ExecutarReverterAsync(acao, cancellationToken),
                 _ => ResultadoDaExecucao.NaoImplementada
             };
@@ -264,6 +265,9 @@ namespace Esteira.Application.Fatias.Decisoes
                     ["FLUXO_ID"] = alvo.Fluxo.PublicId.ToString(),
                 };
                 variaveis[promocao ? "ARTEFATO_SHA" : "FLUXO_SHA"] = sha;
+                // O rótulo X.Y.Z sai na própria pipeline de produção; o `rotular` depois só confere a tag.
+                if (ambiente == AmbienteDeploy.Producao && alvo.Fluxo.Versao is { } versaoDaProducao)
+                    variaveis["PIPELINE_VERSION"] = versaoDaProducao;
 
                 if (!promocao && ambiente == AmbienteDeploy.Producao)
                 {
@@ -326,6 +330,16 @@ namespace Esteira.Application.Fatias.Decisoes
 
             if (!alvo.Fluxo.Vivo || alvo.Fluxo.RotuladoEm is not null)
                 return await conclusao.ConfirmarAsync(acao, ct);
+
+            // A pipeline de produção já rotulou: a tag X.Y.Z no commit prova, e não há pipeline a criar. Sem a tag, a `rotulo` refaz.
+            var rotulado = await gitlab.ObterShaDaTagAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, versao, ct);
+            if (!rotulado.IsSuccess)
+                return await TratarErroAsync(acao, rotulado.Errors[0], ct);
+            if (string.Equals(rotulado.Value, sha, StringComparison.OrdinalIgnoreCase))
+            {
+                alvo.Fluxo.RegistrarRotuloAplicado((relogio ?? TimeProvider.System).GetUtcNow().UtcDateTime);
+                return await conclusao.ConfirmarAsync(acao, ct);
+            }
 
             var tag = $"fluxo/{alvo.Fluxo.PublicId}";
             var criouTag = await gitlab.CriarTagAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, tag, sha, ct);
@@ -399,15 +413,12 @@ namespace Esteira.Application.Fatias.Decisoes
             {
                 var variaveis = new Dictionary<string, string>
                 {
-                    ["PIPELINE_PROCESS"] = acao.Tipo is TipoAcaoBot.AplicarFlags or TipoAcaoBot.LerFlags ? "flag" : "liberacao",
+                    ["PIPELINE_PROCESS"] = acao.Tipo is TipoAcaoBot.AplicarFlags ? "flag" : "liberacao",
                     ["PIPELINE_ENV"] = "production",
                     ["ENTREGA_ID"] = alvo.EntregaPublicId.ToString(),
                     ["FLUXO_ID"] = alvo.Fluxo.PublicId.ToString(),
                     ["ARTEFATO_SHA"] = sha,
                 };
-                // E7.5: a leitura periódica só lê o cluster (o leitor de divergência conclui a Ação, não o webhook).
-                if (acao.Tipo == TipoAcaoBot.LerFlags)
-                    variaveis["FLAG_READ_ONLY"] = "true";
                 var pipeline = await gitlab.CriarPipelinePorTriggerAsync(
                     doGitLab.Grupo, doGitLab.ProjetoGitLabId, token.Value.Token, $"fluxo/{alvo.Fluxo.PublicId}", variaveis, ct);
                 if (!pipeline.IsSuccess)

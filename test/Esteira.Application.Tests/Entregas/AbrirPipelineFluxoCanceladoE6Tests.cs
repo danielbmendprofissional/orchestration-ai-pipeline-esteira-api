@@ -60,7 +60,7 @@ namespace Esteira.Application.Tests.Entregas
         [InlineData("promocao", "production")]
         public async Task Recusa(string processo, string env)
         {
-            var entrada = new AbrirPipelineEntrada(processo, env, _entrega.PublicId, _fluxo.PublicId, Sha, Caminho, "1", null, null, null, false);
+            var entrada = new AbrirPipelineEntrada(processo, env, _entrega.PublicId, _fluxo.PublicId, Sha, Caminho, "1", null, null, null);
 
             var r = await Handler().ExecutarAsync(entrada, Ct);
 

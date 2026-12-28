@@ -39,7 +39,7 @@ namespace Esteira.Integration.Tests.Pipeline
                 new OcupacaoAmbienteRepositorio(escrita), new DestinosDaPipelineQuery(leitura), new UnitOfWork(escrita), TimeProvider.System,
                 new TetoCustoDaAplicacaoQuery(leitura), new OpcoesAgentesFixas());
             return await handler.ExecutarAsync(
-                new AbrirPipelineEntrada(process, env, c.Entrega.PublicId, c.Fluxo.PublicId, CenarioDePipeline.Sha, c.Caminho, "2", null, "fulano", "motivo", false), Ct);
+                new AbrirPipelineEntrada(process, env, c.Entrega.PublicId, c.Fluxo.PublicId, CenarioDePipeline.Sha, c.Caminho, "2", null, "fulano", "motivo"), Ct);
         }
 
         [Theory, DisplayName("9: promocao para hml ou production com a Etapa qa bloqueada responde 409 pipeline.etapa-anterior-bloqueada e nao reserva o Ambiente")]

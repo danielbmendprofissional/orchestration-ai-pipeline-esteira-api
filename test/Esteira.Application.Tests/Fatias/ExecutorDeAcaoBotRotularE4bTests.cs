@@ -72,6 +72,7 @@ namespace Esteira.Application.Tests.Fatias
             _entregas.ObterFluxoParaDisparoAsync(FluxoId, Arg.Any<CancellationToken>()).Returns(new FluxoParaDisparo(_fluxo, _entregaPublicId));
             _uow.SaveChangesAsync().Returns(1);
 
+            _gitlab.ObterShaDaTagAsync(Grupo, ProjetoGitLabId, "1.4.0", Arg.Any<CancellationToken>()).Returns(Result<string?>.Sucesso(null));
             _gitlab.CriarTagAsync(Grupo, ProjetoGitLabId, Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Result.Sucesso());
             _gitlab.CriarTriggerTokenAsync(Grupo, ProjetoGitLabId, Arg.Any<string>(), Arg.Any<CancellationToken>())
                 .Returns(Result<TriggerTokenGitLabDto>.Sucesso(new TriggerTokenGitLabDto(55, "trg-NOVO")));
@@ -112,6 +113,19 @@ namespace Esteira.Application.Tests.Fatias
 
         private async Task NenhumaPipelineCriadaAsync()
             => await _gitlab.DidNotReceiveWithAnyArgs().CriarPipelinePorTriggerAsync(default!, default, default!, default!, default!, default);
+
+        [Fact, DisplayName("9: a pipeline de produção já criou a tag X.Y.Z no commit: grava o rótulo e confirma, sem pipeline")]
+        public async Task RotuladoNaProducao()
+        {
+            _gitlab.ObterShaDaTagAsync(Grupo, ProjetoGitLabId, "1.4.0", Arg.Any<CancellationToken>()).Returns(Result<string?>.Sucesso(Sha));
+
+            var r = await Executor().ExecutarAsync(_acao.PublicId, Ct);
+
+            r.Situacao.Should().Be(SituacaoDaExecucao.Concluida);
+            _fluxo.RotuladoEm.Should().Be(Agora);
+            _acao.Estado.Should().Be(EstadoAcaoBot.Confirmada);
+            await NenhumaPipelineCriadaAsync();
+        }
 
         [Fact, DisplayName("9: rotular garante a tag fluxo/<id> no SHA do Fluxo e dispara a pipeline da tag com o processo rotulo e as variáveis do contrato")]
         public async Task CriaATagEDisparaORotulo()

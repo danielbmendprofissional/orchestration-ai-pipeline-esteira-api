@@ -77,8 +77,8 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
         private AbrirPipelineHandler Handler() => new(_porCaminho, _entregas, _projetos, _ocupacoes, _destinos, _uow, new Relogio(), _teto, _agentes,
             opcoesDaOrquestracao: _opcoes, liberacoes: _liberacoes, acoes: _acoes);
 
-        private AbrirPipelineEntrada Entrada(string process, string sha = Sha, bool somenteLeitura = false)
-            => new(process, "production", _entrega.PublicId, _fluxo.PublicId, sha, Caminho, "1", null, null, null, somenteLeitura);
+        private AbrirPipelineEntrada Entrada(string process, string sha = Sha)
+            => new(process, "production", _entrega.PublicId, _fluxo.PublicId, sha, Caminho, "1", null, null, null);
 
         [Fact, DisplayName("10: liberacao com prd concluida, SHA igual e a Ação liberar executando é aceita e devolve o feature_flags completo, sem gravar")]
         public async Task LiberacaoAceita()
@@ -104,25 +104,12 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
             r.Value.FeatureFlags.Should().Be("B1=true,B3=true,B4=false");
         }
 
-        [Fact, DisplayName("10: flag de leitura (flag_somente_leitura) com a Ação ler-flags executando devolve o mesmo e não grava nada")]
-        public async Task FlagDeLeituraAceito()
-        {
-            AcaoExecutando(TipoAcaoBot.LerFlags);
-
-            var r = await Handler().ExecutarAsync(Entrada("flag", somenteLeitura: true), Ct);
-
-            r.IsSuccess.Should().BeTrue();
-            r.Value.FeatureFlags.Should().Be("B1=true,B3=true,B4=false");
-            await _uow.DidNotReceiveWithAnyArgs().SaveChangesAsync();
-        }
-
         [Theory, DisplayName("10: sem a Ação correspondente executando, pipeline.sem-acao-de-flag")]
-        [InlineData("liberacao", false)]
-        [InlineData("flag", false)]
-        [InlineData("flag", true)]
-        public async Task SemAcao(string process, bool leitura)
+        [InlineData("liberacao")]
+        [InlineData("flag")]
+        public async Task SemAcao(string process)
         {
-            var r = await Handler().ExecutarAsync(Entrada(process, somenteLeitura: leitura), Ct);
+            var r = await Handler().ExecutarAsync(Entrada(process), Ct);
 
             r.IsSuccess.Should().BeFalse();
             r.Errors[0].Code.Should().Be("pipeline.sem-acao-de-flag");
@@ -162,7 +149,7 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
             acao.Iniciar(T0);
             _acoes.ObterEmExecucaoDoFluxoAsync(31, TipoAcaoBot.Liberar, Arg.Any<CancellationToken>()).Returns(acao);
 
-            var r = await Handler().ExecutarAsync(new("liberacao", "production", entrega.PublicId, fluxo.PublicId, Sha, Caminho, "1", null, null, null, false), Ct);
+            var r = await Handler().ExecutarAsync(new("liberacao", "production", entrega.PublicId, fluxo.PublicId, Sha, Caminho, "1", null, null, null), Ct);
 
             r.Errors[0].Code.Should().Be("pipeline.producao-nao-concluida");
         }

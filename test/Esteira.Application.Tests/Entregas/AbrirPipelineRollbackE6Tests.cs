@@ -82,7 +82,7 @@ namespace Esteira.Application.Tests.Entregas
             opcoesDaOrquestracao: _opcoes, liberacoes: _liberacoes, acoes: _acoes);
 
         private AbrirPipelineEntrada Entrada(string sha = ShaAlvo, string env = "production")
-            => new("rollback", env, _entrega.PublicId, _fluxo.PublicId, sha, Caminho, "1", null, null, null, false);
+            => new("rollback", env, _entrega.PublicId, _fluxo.PublicId, sha, Caminho, "1", null, null, null);
 
         [Fact, DisplayName("12: rollback com a Ação reverter executando e o sha igual ao ShaAlvo é aceito: Destinos de produção e feature_flags completo do banco, sem gravar")]
         public async Task Aceita()

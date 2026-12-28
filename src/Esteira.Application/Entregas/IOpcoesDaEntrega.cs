@@ -58,5 +58,7 @@ namespace Esteira.Application.Entregas
 
         // `Flags:IntervaloDeLeituraMinutos` (padrão 15): de quanto em quanto tempo o leitor de divergência lê o estado real dos flags de produção.
         int IntervaloDeLeituraDeFlagsMinutos => 15;
+        string RepositorioDeDeploy => string.Empty;
+        string BranchDeDeploy => "main";
     }
 }

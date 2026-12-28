@@ -165,7 +165,7 @@ namespace Esteira.Application.Tests.Entregas
                 opcoesDaOrquestracao: _opcoes, orquestrador: orquestrador, deploys: Substitute.For<IDeployRepositorio>());
 
             var r = await handler.ExecutarAsync(
-                new AbrirPipelineEntrada("rotulo", "", _entrega.PublicId, _fluxo.PublicId, Sha, "grupo/api", "77", "1.4.3", null, null, false), Ct);
+                new AbrirPipelineEntrada("rotulo", "", _entrega.PublicId, _fluxo.PublicId, Sha, "grupo/api", "77", "1.4.3", null, null), Ct);
 
             r.IsSuccess.Should().BeTrue();
         }

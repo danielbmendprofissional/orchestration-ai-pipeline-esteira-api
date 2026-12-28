@@ -66,7 +66,7 @@ namespace Esteira.Application.Tests.Entregas
         public async Task PromoveEmRollback()
         {
             var entrada = new AbrirPipelineEntrada("promocao", "production", _entrega.PublicId, _fluxo.PublicId,
-                "fedcba9876543210fedcba9876543210fedcba98", Caminho, "1", null, null, null, false);
+                "fedcba9876543210fedcba9876543210fedcba98", Caminho, "1", null, null, null);
 
             var r = await Handler().ExecutarAsync(entrada, Ct);
 

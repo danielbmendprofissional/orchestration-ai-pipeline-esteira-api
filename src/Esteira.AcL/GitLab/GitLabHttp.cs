@@ -63,11 +63,6 @@ namespace Esteira.AcL.GitLab
         private static readonly Erro TagJaExiste = new(
             "gitlab.tag-ja-existe", "A tag já existe no GitLab apontando para outro SHA.", TipoErro.Conflict);
 
-        private const int TetoDoArtefato = 64 * 1024;
-        private static readonly Erro ArtefatoGrande = new(
-            "gitlab.artefato-grande", "O artefato do job passa do tamanho aceito (64 KB).", TipoErro.Failure);
-        private static readonly Erro ArtefatoAusente = new(
-            "gitlab.artefato-ausente", "O job não tem esse artefato (expirou, foi apagado ou não foi gerado).", TipoErro.NotFound);
 
         private static readonly Erro MergeRecusado = new(
             "gitlab.merge-recusado", "O GitLab recusou o merge (conflito ou regra do projeto).", TipoErro.Conflict);
@@ -140,10 +135,35 @@ namespace Esteira.AcL.GitLab
             return Result<IReadOnlyList<ProjetoGitLabDto>>.Sucesso(projetos);
         }
 
-        public async Task<Result<string?>> ObterArquivoAsync(
+        public Task<Result<string?>> ObterArquivoAsync(
             string grupoCaminho, long projetoId, string caminho, string referencia, CancellationToken cancellationToken = default)
+            => LerArquivoAsync(grupoCaminho, projetoId.ToString(), caminho, referencia, cancellationToken);
+
+        public Task<Result<string?>> ObterArquivoDoRepositorioAsync(
+            string grupoCaminho, string repositorio, string caminho, string referencia, CancellationToken cancellationToken = default)
+            => LerArquivoAsync(grupoCaminho, Uri.EscapeDataString(repositorio), caminho, referencia, cancellationToken);
+
+        public async Task<Result<string?>> ObterShaDaTagAsync(
+            string grupoCaminho, long projetoId, string nome, CancellationToken cancellationToken = default)
         {
-            var url = $"api/v4/projects/{projetoId}/repository/files/{Uri.EscapeDataString(caminho)}/raw?ref={Uri.EscapeDataString(referencia)}";
+            var resposta = await EnviarAsync(grupoCaminho, $"api/v4/projects/{projetoId}/repository/tags/{Uri.EscapeDataString(nome)}", cancellationToken);
+            if (resposta.Erro is not null)
+                return Result<string?>.Falha(resposta.Erro);
+
+            using var mensagem = resposta.Mensagem!;
+            if (mensagem.StatusCode == HttpStatusCode.NotFound)
+                return Result<string?>.Sucesso(null);
+            if (!mensagem.IsSuccessStatusCode)
+                return Result<string?>.Falha(ErroDe(mensagem.StatusCode));
+
+            using var json = JsonDocument.Parse(await mensagem.Content.ReadAsStringAsync(cancellationToken));
+            return Result<string?>.Sucesso(json.RootElement.GetProperty("commit").GetProperty("id").GetString());
+        }
+
+        private async Task<Result<string?>> LerArquivoAsync(
+            string grupoCaminho, string projeto, string caminho, string referencia, CancellationToken cancellationToken)
+        {
+            var url = $"api/v4/projects/{projeto}/repository/files/{Uri.EscapeDataString(caminho)}/raw?ref={Uri.EscapeDataString(referencia)}";
             var resposta = await EnviarAsync(grupoCaminho, url, cancellationToken);
             if (resposta.Erro is not null)
                 return Result<string?>.Falha(resposta.Erro);
@@ -583,45 +603,6 @@ namespace Esteira.AcL.GitLab
                 return Result.Falha(lido.Errors.ToArray());
 
             return string.Equals(lido.Value, sha, StringComparison.OrdinalIgnoreCase) ? Result.Sucesso() : Result.Falha(TagJaExiste);
-        }
-
-        public Task<Result<IReadOnlyList<JobGitLabDto>>> ListarJobsDaPipelineAsync(
-            string grupoCaminho, long projetoId, long pipelineId, CancellationToken cancellationToken = default)
-            => ListarPaginadoAsync(grupoCaminho,
-                pagina => $"api/v4/projects/{projetoId}/pipelines/{pipelineId}/jobs?per_page={PorPagina}&page={pagina}",
-                item => new JobGitLabDto(item.GetProperty("id").GetInt64(), item.GetProperty("name").GetString()!, item.GetProperty("status").GetString()!),
-                cancellationToken, ErroDeEscritaDoProjeto);
-
-        public async Task<Result<string>> ObterArtefatoDoJobAsync(
-            string grupoCaminho, long projetoId, long jobId, string caminho, CancellationToken cancellationToken = default)
-        {
-            var resposta = await ExecutarAsync(
-                grupoCaminho, HttpMethod.Get, $"api/v4/projects/{projetoId}/jobs/{jobId}/artifacts/{Uri.EscapeDataString(caminho)}", null, cancellationToken);
-            if (resposta.Erro is not null)
-                return Result<string>.Falha(resposta.Erro);
-
-            using var mensagem = resposta.Mensagem!;
-            if (mensagem.StatusCode == HttpStatusCode.NotFound)
-                return Result<string>.Falha(ArtefatoAusente);
-            if (!mensagem.IsSuccessStatusCode)
-                return Result<string>.Falha(ErroDeEscritaDoProjeto(mensagem.StatusCode));
-
-            // Artefato de flags é pequeno: acima do teto, recusa sem ler tudo (Content-Length) ou corta na leitura (sem Content-Length).
-            if (mensagem.Content.Headers.ContentLength is > TetoDoArtefato)
-                return Result<string>.Falha(ArtefatoGrande);
-
-            await using var fluxo = await mensagem.Content.ReadAsStreamAsync(cancellationToken);
-            var buffer = new byte[TetoDoArtefato + 1];
-            var lidos = 0;
-            int n;
-            while (lidos < buffer.Length && (n = await fluxo.ReadAsync(buffer.AsMemory(lidos), cancellationToken)) > 0)
-                lidos += n;
-            if (lidos > TetoDoArtefato)
-                return Result<string>.Falha(ArtefatoGrande);
-
-            // O BOM UTF-8 (EF BB BF) vira U+FEFF no GetString e o JsonDocument.Parse não o aceita: descarta antes de interpretar.
-            var inicio = lidos >= 3 && buffer[0] == 0xEF && buffer[1] == 0xBB && buffer[2] == 0xBF ? 3 : 0;
-            return Result<string>.Sucesso(Encoding.UTF8.GetString(buffer, inicio, lidos - inicio));
         }
 
         public async Task<Result> ApagarTagAsync(

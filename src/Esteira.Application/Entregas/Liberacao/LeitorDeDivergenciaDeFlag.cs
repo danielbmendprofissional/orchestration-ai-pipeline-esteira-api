@@ -1,121 +1,29 @@
-using Esteira.Application.Fatias.Decisoes;
+using Esteira.Application.Entregas.Pipeline;
+using Esteira.Application.Interfaces.Aplicacoes;
 using Esteira.Application.Interfaces.Auditoria;
-using Esteira.Application.Interfaces.Fatias;
 using Esteira.Application.Interfaces.Integracoes;
 using Esteira.Application.Interfaces.UnitOfWork;
 using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Entregas;
-using Esteira.Domain.Fatias;
-using MassTransit;
 using Microsoft.Extensions.Logging;
 
 namespace Esteira.Application.Entregas.Liberacao
 {
-    // E7.5 (spec 09, "Leitor de divergência"; critérios 18 e 19): lê o estado real dos flags de produção e o compara com o banco. Nunca corrige:
-    // só abre/resolve DivergenciaDeFlag (o humano usa Reaplicar) e nunca escreve no cluster nem no GitLab além de pedir a Ação `ler-flags`
-    // (pipeline `flag` com FLAG_READ_ONLY=true, que o executor dispara). Uma passada conclui as leituras em curso e depois pede as novas.
+    // E7.5 (spec 09, "Leitor de divergência"; critérios 18 e 19): lê os flags de produção gravados no repositório de deploy (o `features.env` do
+    // overlay de cada Destino) pela API do GitLab e compara com o banco. O cluster segue o Git pelo Argo (selfHeal). Nunca corrige: só
+    // abre/resolve DivergenciaDeFlag (o humano usa Reaplicar) e não escreve nada no GitLab nem no cluster.
     public sealed class LeitorDeDivergenciaDeFlag(
-        IOpcoesDaOrquestracao opcoes, ILiberacaoRepositorio liberacoes, IAcaoBotRepositorio acoes, ContextoGitLabDaAcao contexto, IGitLab gitlab,
-        IUnitOfWork uow, IAuditoria auditoria, IPublishEndpoint publicador, TimeProvider relogio, ILogger<LeitorDeDivergenciaDeFlag> log)
+        IOpcoesDaOrquestracao opcoes, ILiberacaoRepositorio liberacoes, IAplicacaoRepositorio aplicacoes, IProjetoRepositorio projetos,
+        IDestinosDaPipelineQuery destinos, IGitLab gitlab, IUnitOfWork uow, IAuditoria auditoria, TimeProvider relogio,
+        ILogger<LeitorDeDivergenciaDeFlag> log)
     {
         public const string CodigoIncompleta = "flag.leitura-incompleta";
-        public const string Artefato = "flags-real.json";
-        private const string NomeDoJob = "flag";
-        // Pipeline de leitura que não termina nesse prazo vira leitura incompleta (senão ela bloquearia as próximas).
-        private static readonly TimeSpan PrazoDaLeitura = TimeSpan.FromMinutes(60);
+        private const string ArquivoDeFlags = "features.env";
+        private const string ArquivoDoOverlay = "kustomization.yaml";
+        private const string AmbienteNoOverlay = "production";
 
+        // Uma passada: cada Projeto com linha de flag e Fluxo vigente em produção.
         public async Task ExecutarAsync(CancellationToken ct = default)
-        {
-            if (!opcoes.E7Ligada)
-                return;
-
-            await ConcluirLeiturasAsync(ct);
-            await PedirLeiturasAsync(ct);
-        }
-
-        // Conclui as Ações `ler-flags` em `executando`: pipeline verde -> baixa o artefato, compara e confirma; qualquer falha de leitura -> Ação `falhou`
-        // com flag.leitura-incompleta (nada de divergência); GitLab fora no status ou pipeline ainda rodando -> segue para a próxima passada.
-        public async Task ConcluirLeiturasAsync(CancellationToken ct = default)
-        {
-            if (!opcoes.E7Ligada)
-                return;
-
-            // DescartarRastreamento desanexa TODAS as entidades da lista: depois de um descarte, cada Ação seguinte é recarregada por Id
-            // (nova instância rastreada), senão o Confirmar/Falhar + SaveChanges dela não persistiria, sem erro.
-            var descartou = false;
-            foreach (var listada in await acoes.ListarEmExecucaoPorTipoAsync(TipoAcaoBot.LerFlags, ct))
-            {
-                var acao = listada;
-                try
-                {
-                    if (descartou)
-                    {
-                        if (await acoes.ObterAsync(listada.Id, ct) is not { } recarregada)
-                            continue;
-                        acao = recarregada;
-                    }
-
-                    await ConcluirAsync(acao, ct);
-                }
-                catch (Exception ex) when (ex is ConcorrenciaOtimistaException or ViolacaoDeUnicidadeException)
-                {
-                    log.LogInformation("Leitura de flags {Acao}: outra gravação concluiu antes; o vencedor prevalece.", acao.PublicId);
-                    uow.DescartarRastreamento();
-                    descartou = true;
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    log.LogWarning("Leitura de flags {Acao} falhou ({Tipo}); segue na próxima passada.", acao.PublicId, ex.GetType().Name);
-                    uow.DescartarRastreamento();
-                    descartou = true;
-                }
-            }
-
-            // Ação `pedida` cuja mensagem se perdeu nunca vira `executando`: passado o prazo vira incompleta (senão bloqueia o Projeto para sempre).
-            descartou = false;
-            foreach (var listada in await acoes.ListarPedidasPorTipoAsync(TipoAcaoBot.LerFlags, ct))
-            {
-                var acao = listada;
-                try
-                {
-                    if (descartou)
-                    {
-                        if (await acoes.ObterAsync(listada.Id, ct) is not { } recarregada)
-                            continue;
-                        acao = recarregada;
-                    }
-
-                    var agora = relogio.GetUtcNow().UtcDateTime;
-                    if (agora - acao.PedidaEm <= PrazoDaLeitura)
-                        continue;
-
-                    // Pedida -> Falhou não é transição do domínio: passa por executando, como se o executor a tivesse começado.
-                    var iniciada = acao.Iniciar(agora);
-                    if (!iniciada.IsSuccess)
-                    {
-                        log.LogWarning("Leitura de flags {Acao} pedida: transição para executando recusada ({Codigo}); nada gravado.", acao.PublicId, iniciada.Errors[0].Code);
-                        continue;
-                    }
-
-                    await IncompletaAsync(acao, "a ação não foi executada no prazo", agora);
-                }
-                catch (Exception ex) when (ex is ConcorrenciaOtimistaException or ViolacaoDeUnicidadeException)
-                {
-                    log.LogInformation("Leitura de flags {Acao}: outra gravação concluiu antes; o vencedor prevalece.", acao.PublicId);
-                    uow.DescartarRastreamento();
-                    descartou = true;
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    log.LogWarning("Leitura de flags {Acao} pedida falhou ({Tipo}); segue na próxima passada.", acao.PublicId, ex.GetType().Name);
-                    uow.DescartarRastreamento();
-                    descartou = true;
-                }
-            }
-        }
-
-        // Pede a leitura de cada Projeto com linha de flag, sem leitura em curso e com Fluxo vigente em produção.
-        public async Task PedirLeiturasAsync(CancellationToken ct = default)
         {
             if (!opcoes.E7Ligada)
                 return;
@@ -124,149 +32,134 @@ namespace Esteira.Application.Entregas.Liberacao
             {
                 try
                 {
-                    if (await acoes.ExisteEmCursoDoProjetoAsync(projetoId, TipoAcaoBot.LerFlags, ct))
-                        continue;
-                    if (await liberacoes.ObterFluxoVigenteEmProducaoAsync(projetoId, ct) is not { } fluxo)
-                        continue;
-
-                    var pedida = await PedidoDeLeituraDeFlags.PedirAsync(
-                        acoes, publicador, fluxo.AplicacaoId, projetoId, fluxo.FluxoId, fluxo.PessoaId, relogio.GetUtcNow().UtcDateTime, ct);
-                    if (pedida is not null)
-                        await uow.SaveChangesAsync();
+                    await LerProjetoAsync(projetoId, ct);
                 }
                 catch (Exception ex) when (ex is ConcorrenciaOtimistaException or ViolacaoDeUnicidadeException)
                 {
-                    log.LogInformation("Leitura de flags do Projeto {Projeto}: outra passada pediu antes.", projetoId);
+                    log.LogInformation("Leitura de flags do Projeto {Projeto}: outra gravação concluiu antes; o vencedor prevalece.", projetoId);
                     uow.DescartarRastreamento();
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    log.LogWarning("Pedido de leitura de flags do Projeto {Projeto} falhou ({Tipo}); segue na próxima passada.", projetoId, ex.GetType().Name);
+                    log.LogWarning("Leitura de flags do Projeto {Projeto} falhou ({Tipo}); segue na próxima passada.", projetoId, ex.GetType().Name);
                     uow.DescartarRastreamento();
                 }
             }
         }
 
-        private async Task ConcluirAsync(AcaoBotEntity acao, CancellationToken ct)
+        private async Task LerProjetoAsync(long projetoId, CancellationToken ct)
         {
-            var agora = relogio.GetUtcNow().UtcDateTime;
-            if (await contexto.ResolverAsync(acao, ct) is not { } doGitLab)
+            if (await liberacoes.ObterFluxoVigenteEmProducaoAsync(projetoId, ct) is not { } fluxo)
+                return;
+            var aplicacao = await aplicacoes.ObterAsync(fluxo.AplicacaoId, ct);
+            var projeto = (await projetos.ProjetosDaAplicacaoAsync(fluxo.AplicacaoId, ct)).FirstOrDefault(p => p.Id == projetoId);
+            if (aplicacao is null || projeto is null)
             {
-                await IncompletaAsync(acao, "o contexto do GitLab não resolve", agora);
+                Incompleta(projetoId, "o contexto do GitLab não resolve");
                 return;
             }
 
-            // Pipeline ainda não registrada: dentro do prazo espera o registro; passado o prazo a leitura não pode ficar presa.
-            if (acao.PipelineId is not { } pipelineId)
+            // Antes de ler: a linha alterada depois disso não é comparada com um arquivo que pode ser anterior a ela.
+            var inicio = relogio.GetUtcNow().UtcDateTime;
+            var reais = new List<IReadOnlyDictionary<string, bool>>();
+            var locais = (await destinos.ListarAsync(projetoId, AmbienteDeploy.Producao, ct)).Select(d => Local(projeto.Caminho, d.Configuracao)).Distinct();
+            foreach (var (repositorio, branch, overlay) in locais)
             {
-                if (agora - acao.AtualizadaEm > PrazoDaLeitura)
-                    await IncompletaAsync(acao, "a pipeline não foi registrada no prazo", agora);
-                return;
+                if (repositorio.Length == 0)
+                {
+                    Incompleta(projetoId, "Deploy:Repositorio não configurado");
+                    return;
+                }
+
+                var arquivo = await gitlab.ObterArquivoDoRepositorioAsync(aplicacao.GrupoGitLabCaminho, repositorio, $"{overlay}/{ArquivoDeFlags}", branch, ct);
+                if (!arquivo.IsSuccess)
+                {
+                    Incompleta(projetoId, arquivo.Errors[0].Code);
+                    return;
+                }
+
+                // Sem features.env o overlay não tem flag ligado; sem o overlay (caminho errado ou sem acesso) não há o que comparar.
+                if (arquivo.Value is null)
+                {
+                    var overlayExiste = await gitlab.ObterArquivoDoRepositorioAsync(
+                        aplicacao.GrupoGitLabCaminho, repositorio, $"{overlay}/{ArquivoDoOverlay}", branch, ct);
+                    if (!overlayExiste.IsSuccess || overlayExiste.Value is null)
+                    {
+                        Incompleta(projetoId, "o overlay de produção não foi encontrado no repositório de deploy");
+                        return;
+                    }
+                }
+
+                var real = FlagsReais.Interpretar(arquivo.Value ?? string.Empty);
+                if (!real.IsSuccess)
+                {
+                    Incompleta(projetoId, real.Errors[0].Code);
+                    return;
+                }
+
+                reais.Add(real.Value);
             }
 
-            var pipeline = await gitlab.ObterPipelineAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, pipelineId, ct);
-            if (!pipeline.IsSuccess)
-            {
-                log.LogWarning("Leitura de flags {Acao}: pipeline {Pipeline} não lida ({Codigo}); tenta de novo na próxima passada.",
-                    acao.PublicId, pipelineId, pipeline.Errors[0].Code);
+            // Sem Destino o deploy é pulado: nada foi publicado para comparar.
+            if (reais.Count == 0)
                 return;
-            }
 
-            var status = pipeline.Value.Status;
-            if (string.Equals(status, "failed", StringComparison.OrdinalIgnoreCase) || string.Equals(status, "canceled", StringComparison.OrdinalIgnoreCase))
-            {
-                await IncompletaAsync(acao, $"a pipeline {status}", agora);
-                return;
-            }
-
-            if (!string.Equals(status, "success", StringComparison.OrdinalIgnoreCase))
-            {
-                if (agora - acao.AtualizadaEm > PrazoDaLeitura)
-                    await IncompletaAsync(acao, "a pipeline passou do prazo", agora);
-                return;
-            }
-
-            var jobs = await gitlab.ListarJobsDaPipelineAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, pipelineId, ct);
-            if (!jobs.IsSuccess)
-            {
-                await IncompletaAsync(acao, jobs.Errors[0].Code, agora);
-                return;
-            }
-
-            var job = jobs.Value.FirstOrDefault(j => string.Equals(j.Nome, NomeDoJob, StringComparison.OrdinalIgnoreCase))
-                ?? jobs.Value.FirstOrDefault(j => j.Nome.Contains(NomeDoJob, StringComparison.OrdinalIgnoreCase));
-            if (job is null || !string.Equals(job.Status, "success", StringComparison.OrdinalIgnoreCase))
-            {
-                await IncompletaAsync(acao, "o job flag não terminou com sucesso", agora);
-                return;
-            }
-
-            var conteudo = await gitlab.ObterArtefatoDoJobAsync(doGitLab.Grupo, doGitLab.ProjetoGitLabId, job.Id, Artefato, ct);
-            if (!conteudo.IsSuccess)
-            {
-                await IncompletaAsync(acao, conteudo.Errors[0].Code, agora);
-                return;
-            }
-
-            var real = FlagsReais.Interpretar(conteudo.Value);
-            if (!real.IsSuccess)
-            {
-                await IncompletaAsync(acao, real.Errors[0].Code, agora);
-                return;
-            }
-
-            await CompararAsync(acao, real.Value, agora, ct);
-            var confirmada = acao.Confirmar(agora);
-            if (!confirmada.IsSuccess)
-                log.LogWarning("Leitura de flags {Acao}: transição para confirmada recusada ({Codigo}).", acao.PublicId, confirmada.Errors[0].Code);
+            await CompararAsync(fluxo.AplicacaoId, projetoId, reais, inicio, ct);
             await uow.SaveChangesAsync();
         }
 
-        private async Task CompararAsync(AcaoBotEntity acao, IReadOnlyDictionary<string, bool> real, DateTime agora, CancellationToken ct)
+        // Mesma convenção do template-ci (deploy/kubernetes.yml); o Destino pode sobrepor repositório, branch e pasta.
+        private (string Repositorio, string Branch, string Overlay) Local(string caminhoDoProjeto, IReadOnlyDictionary<string, string> configuracao)
         {
-            foreach (var linha in await liberacoes.ListarFlagsParaLeituraAsync(acao.ProjetoId, ct))
+            var partes = caminhoDoProjeto.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            var nome = partes[^1];
+            var dominio = partes.Length > 1 ? partes[^2] : string.Empty;
+            var app = nome.StartsWith($"{dominio}-", StringComparison.Ordinal) ? nome[(dominio.Length + 1)..] : nome;
+            string Valor(string chave, string padrao)
+                => configuracao.TryGetValue(chave, out var valor) && !string.IsNullOrWhiteSpace(valor) ? valor.Trim() : padrao;
+
+            var pasta = Valor("DEPLOY_OVERLAY_DIR", $"apps/{dominio}/{app}/overlays").TrimEnd('/');
+            return (Valor("DEPLOY_REPO", opcoes.RepositorioDeDeploy), Valor("DEPLOY_BRANCH", opcoes.BranchDeDeploy), $"{pasta}/{AmbienteNoOverlay}");
+        }
+
+        private async Task CompararAsync(
+            long aplicacaoId, long projetoId, IReadOnlyList<IReadOnlyDictionary<string, bool>> reais, DateTime inicio, CancellationToken ct)
+        {
+            foreach (var linha in await liberacoes.ListarFlagsParaLeituraAsync(projetoId, ct))
             {
                 // Pipeline de aplicação em curso: o banco já tem a intenção e o cluster ainda não.
-                if (linha.Estado == EstadoDoFlag.Aplicando || linha.AtualizadoEm > acao.PedidaEm)
+                if (linha.Estado == EstadoDoFlag.Aplicando || linha.AtualizadoEm > inicio)
                     continue;
 
-                var valorReal = FlagsReais.Valor(real, linha.CodigoFatia);
-                var diverge = FlagsReais.Diverge(linha.Ligado, valorReal);
-                var aberta = await liberacoes.ObterDivergenciaAbertaAsync(acao.ProjetoId, linha.CodigoFatia, ct);
+                // Vários Destinos: basta um diferente do banco para divergir.
+                var valores = reais.Select(r => FlagsReais.Valor(r, linha.CodigoFatia)).ToList();
+                var diverge = valores.Any(v => FlagsReais.Diverge(linha.Ligado, v));
+                var valorReal = diverge ? valores.First(v => FlagsReais.Diverge(linha.Ligado, v)) : valores[0];
+                var aberta = await liberacoes.ObterDivergenciaAbertaAsync(projetoId, linha.CodigoFatia, ct);
                 var esperado = linha.Ligado ? ValorDoFlag.Ligado : ValorDoFlag.Desligado;
-                var dados = new DadosDoRegistro(acao.AplicacaoId, CategoriaAuditoria.Liberacao, OrigemAuditoria.Pipeline, ObjetoCodigo: linha.CodigoFatia,
+                var dados = new DadosDoRegistro(aplicacaoId, CategoriaAuditoria.Liberacao, OrigemAuditoria.Bot, ObjetoCodigo: linha.CodigoFatia,
                     Verbo: diverge ? "detectou divergência do flag em produção" : "resolveu a divergência do flag em produção");
 
                 if (diverge && aberta is null)
                 {
-                    var divergencia = DivergenciaDeFlagEntity.Criar(acao.ProjetoId, linha.CodigoFatia, esperado, valorReal, agora);
+                    var divergencia = DivergenciaDeFlagEntity.Criar(projetoId, linha.CodigoFatia, esperado, valorReal, inicio);
                     await liberacoes.AdicionarDivergenciaAsync(divergencia, ct);
                     auditoria.Registrar("DivergenciaDeFlag", divergencia.PublicId, AcaoAuditoria.Criou, null,
-                        new { projeto = acao.ProjetoId, fatia = divergencia.CodigoFatia, esperado = esperado.ToString(), real = valorReal.ToString() }, dados);
+                        new { projeto = projetoId, fatia = divergencia.CodigoFatia, esperado = esperado.ToString(), real = valorReal.ToString() }, dados);
                     log.LogWarning("Divergência de flag em produção: Projeto {Projeto}, Fatia {Fatia}, banco {Esperado}, cluster {Real}.",
-                        acao.ProjetoId, divergencia.CodigoFatia, esperado, valorReal);
+                        projetoId, divergencia.CodigoFatia, esperado, valorReal);
                 }
                 else if (!diverge && aberta is not null)
                 {
-                    aberta.Resolver(agora);
+                    aberta.Resolver(inicio);
                     auditoria.Registrar("DivergenciaDeFlag", aberta.PublicId, AcaoAuditoria.Alterou, new { resolvida = false }, new { resolvida = true }, dados);
-                    log.LogInformation("Divergência de flag resolvida: Projeto {Projeto}, Fatia {Fatia}.", acao.ProjetoId, aberta.CodigoFatia);
+                    log.LogInformation("Divergência de flag resolvida: Projeto {Projeto}, Fatia {Fatia}.", projetoId, aberta.CodigoFatia);
                 }
             }
         }
 
-        // Leitura que não conseguiu o estado real: fica registrada na Ação (`falhou`) e a próxima passada pede outra. Nada de divergência.
-        private async Task IncompletaAsync(AcaoBotEntity acao, string motivo, DateTime agora)
-        {
-            log.LogWarning("Leitura de flags {Acao} incompleta ({Motivo}); será pedida de novo na próxima passada.", acao.PublicId, motivo);
-            var falhou = acao.Falhar(CodigoIncompleta, agora);
-            if (!falhou.IsSuccess)
-            {
-                log.LogWarning("Leitura de flags {Acao}: transição para falhou recusada ({Codigo}); nada gravado.", acao.PublicId, falhou.Errors[0].Code);
-                return;
-            }
-
-            await uow.SaveChangesAsync();
-        }
+        // Leitura que não conseguiu o estado real: só registra; a próxima passada tenta de novo. Nada de divergência.
+        private void Incompleta(long projetoId, string motivo)
+            => log.LogWarning("{Codigo}: Projeto {Projeto} ({Motivo}); tenta de novo na próxima passada.", CodigoIncompleta, projetoId, motivo);
     }
 }

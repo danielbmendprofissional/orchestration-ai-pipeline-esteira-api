@@ -64,7 +64,7 @@ namespace Esteira.Application.Tests.Entregas
             Substitute.For<Esteira.Application.Aplicacoes.IOpcoesDosAgentes>(), opcoesDaOrquestracao: _opcoes, rollbacks: _rollbacks);
 
         private AbrirPipelineEntrada Entrada(string processo, string sha = Sha)
-            => new(processo, "production", _entrega.PublicId, _fluxo.PublicId, sha, Caminho, "1", null, "atalho-por", "motivo do atalho", false);
+            => new(processo, "production", _entrega.PublicId, _fluxo.PublicId, sha, Caminho, "1", null, "atalho-por", "motivo do atalho");
 
         [Theory, DisplayName("14: Projeto em rollback recusa promover o Fluxo para a produção (promocao e Atalho): pipeline.projeto-em-rollback, nada gravado")]
         [InlineData("promocao")]

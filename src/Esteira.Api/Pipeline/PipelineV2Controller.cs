@@ -35,7 +35,6 @@ namespace Esteira.Api.Pipeline
             [JsonProperty("versao"), System.Text.Json.Serialization.JsonPropertyName("versao")] public string? Versao { get; set; }
             [JsonProperty("atalho_por"), System.Text.Json.Serialization.JsonPropertyName("atalho_por")] public string? AtalhoPor { get; set; }
             [JsonProperty("atalho_motivo"), System.Text.Json.Serialization.JsonPropertyName("atalho_motivo")] public string? AtalhoMotivo { get; set; }
-            [JsonProperty("flag_somente_leitura"), System.Text.Json.Serialization.JsonPropertyName("flag_somente_leitura")] public bool? FlagSomenteLeitura { get; set; }
         }
 
         public sealed record DestinoDoAbrir(
@@ -258,7 +257,7 @@ namespace Esteira.Api.Pipeline
                     ? null
                     : new AbrirPipelineCorpo(
                         c.Process, c.Env, c.EntregaId, c.FluxoId, c.Sha, c.Projeto, c.PipelineId, c.Versao,
-                        c.AtalhoPor, c.AtalhoMotivo, c.FlagSomenteLeitura);
+                        c.AtalhoPor, c.AtalhoMotivo);
             }
             catch (JsonException)
             {

@@ -100,7 +100,7 @@ namespace Esteira.Integration.Tests.Pipeline
                 new UnitOfWorkComBarreira(new UnitOfWork(escrita), barreira), TimeProvider.System, new TetoCustoDaAplicacaoQuery(leitura), new OpcoesAgentesFixas(), opcoes: new OpcoesLigadas());
             return await handler.ExecutarAsync(
                 new AbrirPipelineEntrada("fluxo", "qa", c.Entrega.PublicId, c.Fluxo.PublicId, CenarioDePipeline.Sha, c.Caminho,
-                    PipelineNova.ToString(), null, null, null, false), Ct);
+                    PipelineNova.ToString(), null, null, null), Ct);
         }
 
         [Fact, DisplayName("10: webhook (success da pipeline antiga) e esteira-abrir (pipeline nova) na mesma Etapa: sem erro, e a Etapa fica executando com o pipeline_id novo")]

@@ -70,7 +70,7 @@ namespace Esteira.Application.Tests.Entregas
             orquestrador: _orquestrador, deploys: _deploys);
 
         private AbrirPipelineEntrada Entrada(string process = "fluxo", string env = "qa", string? atalhoPor = null, string? atalhoMotivo = null)
-            => new(process, env, _entrega.PublicId, _fluxo.PublicId, Sha, Caminho, "1", null, atalhoPor, atalhoMotivo, false);
+            => new(process, env, _entrega.PublicId, _fluxo.PublicId, Sha, Caminho, "1", null, atalhoPor, atalhoMotivo);
 
         private static void Recusou(Result<AbrirPipelineResposta> r, string codigo, TipoErro tipo)
         {

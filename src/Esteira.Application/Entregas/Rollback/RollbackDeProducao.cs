@@ -69,12 +69,6 @@ namespace Esteira.Application.Entregas.Rollback
                 foreach (var seguinte in (await acoes.ListarDependentesAsync(acao.Id, cancellationToken)).Where(a => a.Estado == EstadoAcaoBot.Pedida))
                     await publicador.Publish(
                         new AcaoBotPedida(seguinte.PublicId, EnumKebab.Texto(seguinte.Tipo), string.Empty, seguinte.ChaveIdempotencia), cancellationToken);
-
-                // A Esteira lê o cluster (divergência) pelo Fluxo alvo: a prd dele está concluida, a do revertido pode ter falhado.
-                var daEsteira = (await projetos.ProjetosDaAplicacaoAsync(acao.AplicacaoId, cancellationToken)).Any(p => p.Id == acao.ProjetoId && p.DaPropriaEsteira);
-                if (!daEsteira && !await acoes.ExisteEmCursoDoProjetoAsync(acao.ProjetoId, TipoAcaoBot.LerFlags, cancellationToken))
-                    await Liberacao.PedidoDeLeituraDeFlags.PedirAsync(
-                        acoes, publicador, acao.AplicacaoId, acao.ProjetoId, rollback.FluxoAlvoId, acao.PedidaPorPessoaId, agora, cancellationToken);
             }
             else
             {

@@ -27,6 +27,12 @@ namespace Esteira.Integration.Tests.Fatias
     {
         private sealed class GitLabFalso : IGitLab
         {
+            public Task<Result<string?>> ObterArquivoDoRepositorioAsync(string grupoCaminho, string repositorio, string caminho, string referencia, CancellationToken cancellationToken = default)
+                => throw new NotSupportedException();
+
+            public Task<Result<string?>> ObterShaDaTagAsync(string grupoCaminho, long projetoId, string nome, CancellationToken cancellationToken = default)
+                => throw new NotSupportedException();
+
             public Task<Result<MergeRequestDaAcaoGitLabDto>> ObterMergeRequestAsync( string grupoCaminho, long projetoId, long mrIid, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
             public Task<Result<IReadOnlyList<string>>> ListarNotasMergeRequestAsync( string grupoCaminho, long projetoId, long mrIid, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -56,8 +62,6 @@ namespace Esteira.Integration.Tests.Fatias
             public Task<Result> CriarTagAsync(string grupoCaminho, long projetoId, string nome, string sha, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
             public Task<Result> ApagarTagAsync(string grupoCaminho, long projetoId, string nome, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-            public Task<Result<IReadOnlyList<JobGitLabDto>>> ListarJobsDaPipelineAsync(string grupoCaminho, long projetoId, long pipelineId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-            public Task<Result<string>> ObterArtefatoDoJobAsync(string grupoCaminho, long projetoId, long jobId, string caminho, CancellationToken cancellationToken = default) => throw new NotSupportedException();
             public Task<Result<long>> CriarIssueAsync(string grupoCaminho, long projetoId, string titulo, string descricao, IReadOnlyList<string> labels, CancellationToken cancellationToken = default) => throw new NotSupportedException();
             public Task<Result<IReadOnlyList<string>>> ListarNotasDaIssueAsync(string grupoCaminho, long projetoId, long iid, CancellationToken cancellationToken = default) => throw new NotSupportedException();
             public Task<Result<long>> ComentarIssueAsync(string grupoCaminho, long projetoId, long iid, string corpo, CancellationToken cancellationToken = default) => throw new NotSupportedException();

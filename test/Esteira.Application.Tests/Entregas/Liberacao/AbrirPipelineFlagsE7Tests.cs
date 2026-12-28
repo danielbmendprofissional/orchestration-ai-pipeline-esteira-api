@@ -67,7 +67,7 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
 
         private AbrirPipelineEntrada Entrada(string process, string env)
             => new(process, env, _entrega.PublicId, _fluxo.PublicId, Sha, Caminho, "1", null, process == "fluxo" && env == "production" ? "fulano" : null,
-                process == "fluxo" && env == "production" ? "urgente" : null, false);
+                process == "fluxo" && env == "production" ? "urgente" : null);
 
         [Theory, DisplayName("3: Features:E7 ligada, produção (fluxo e promocao) devolve o estado completo do banco mais as do Fluxo sem linha como false")]
         [InlineData("fluxo", "production")]

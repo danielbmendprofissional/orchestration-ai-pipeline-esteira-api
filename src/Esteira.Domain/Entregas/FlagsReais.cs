@@ -1,55 +1,36 @@
-using System.Text.Json;
 using Esteira.Domain.Common.Resultados;
 
 namespace Esteira.Domain.Entregas
 {
-    // E7.5 (spec 09, "Leitor de divergência"): o estado real do cluster, lido do `flags-real.json` do job `flag` (o `data` do ConfigMap do Projeto:
-    // `Features__<código>` = "true"/"false"). Só lê e compara; nunca grava. Flag ausente conta como desligado (como no código da aplicação).
+    // E7.5 (spec 09, "Leitor de divergência"): o estado real do cluster, lido do `features.env` do overlay no repositório de deploy:
+    // `Features__<código>=true|false`. Só lê e compara; nunca grava. Flag ausente conta como desligado (como no código da aplicação).
     public static class FlagsReais
     {
         public const string CodigoInvalido = "flag.leitura-invalida";
 
         private static readonly string[] Prefixos = ["Features__", "Features:"];
 
-        public static Result<IReadOnlyDictionary<string, bool>> Interpretar(string json)
+        public static Result<IReadOnlyDictionary<string, bool>> Interpretar(string conteudo)
         {
-            var invalido = Result<IReadOnlyDictionary<string, bool>>.Falha(
-                new Erro(CodigoInvalido, "O flags-real.json não é um objeto com os flags do cluster.", TipoErro.Validation));
-            if (string.IsNullOrWhiteSpace(json))
-                return invalido;
-
-            try
+            var flags = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            foreach (var linha in (conteudo ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
-                using var documento = JsonDocument.Parse(json);
-                if (documento.RootElement.ValueKind != JsonValueKind.Object)
-                    return invalido;
+                if (linha.StartsWith('#'))
+                    continue;
 
-                var flags = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
-                foreach (var propriedade in documento.RootElement.EnumerateObject())
-                {
-                    var prefixo = Prefixos.FirstOrDefault(p => propriedade.Name.StartsWith(p, StringComparison.OrdinalIgnoreCase));
-                    if (prefixo is null)
-                        continue;
+                var prefixo = Prefixos.FirstOrDefault(p => linha.StartsWith(p, StringComparison.OrdinalIgnoreCase));
+                if (prefixo is null)
+                    continue;
 
-                    var valor = propriedade.Value.ValueKind switch
-                    {
-                        JsonValueKind.True => true,
-                        JsonValueKind.False => false,
-                        JsonValueKind.String when bool.TryParse(propriedade.Value.GetString(), out var b) => b,
-                        _ => (bool?)null
-                    };
-                    if (valor is null)
-                        return invalido;
+                var igual = linha.IndexOf('=');
+                if (igual < 0 || !bool.TryParse(linha[(igual + 1)..].Trim(), out var ligado))
+                    return Result<IReadOnlyDictionary<string, bool>>.Falha(
+                        new Erro(CodigoInvalido, "O features.env tem um flag sem valor true ou false.", TipoErro.Validation));
 
-                    flags[propriedade.Name[prefixo.Length..].Trim()] = valor.Value;
-                }
-
-                return Result<IReadOnlyDictionary<string, bool>>.Sucesso(flags);
+                flags[linha[prefixo.Length..igual].Trim()] = ligado;
             }
-            catch (JsonException)
-            {
-                return invalido;
-            }
+
+            return Result<IReadOnlyDictionary<string, bool>>.Sucesso(flags);
         }
 
         public static ValorDoFlag Valor(IReadOnlyDictionary<string, bool> real, string codigoFatia)

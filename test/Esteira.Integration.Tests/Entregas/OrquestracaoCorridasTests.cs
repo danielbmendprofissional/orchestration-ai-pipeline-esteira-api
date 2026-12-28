@@ -270,7 +270,7 @@ namespace Esteira.Integration.Tests.Entregas
                 await using var escopo = _host.Services.CreateAsyncScope();
                 var r = await escopo.ServiceProvider.GetRequiredService<IAbrirPipeline>().ExecutarAsync(
                     new AbrirPipelineEntrada(process, env, a.EntregaPublicId, a.FluxoPublicId, CenarioDePipeline.Sha, c.Pipeline.Caminho,
-                        pipeline.ToString(), null, null, null, false), Ct);
+                        pipeline.ToString(), null, null, null), Ct);
                 return new Desfecho(r, null);
             }
             catch (Exception ex)
@@ -594,7 +594,7 @@ namespace Esteira.Integration.Tests.Entregas
             {
                 await using var escopo = _host.Services.CreateAsyncScope();
                 var r = await escopo.ServiceProvider.GetRequiredService<IAbrirPipeline>().ExecutarAsync(
-                    new AbrirPipelineEntrada("fluxo", "qa", a.EntregaPublicId, a.FluxoPublicId, CenarioDePipeline.Sha, caminho, pipeline.ToString(), null, null, null, false), Ct);
+                    new AbrirPipelineEntrada("fluxo", "qa", a.EntregaPublicId, a.FluxoPublicId, CenarioDePipeline.Sha, caminho, pipeline.ToString(), null, null, null), Ct);
                 return new Desfecho(r, null);
             }
             catch (Exception ex)

@@ -23,8 +23,7 @@ namespace Esteira.Application.Entregas.Pipeline
         string? PipelineId,
         string? Versao,
         string? AtalhoPor,
-        string? AtalhoMotivo,
-        bool FlagSomenteLeitura);
+        string? AtalhoMotivo);
 
     public sealed record DestinoNaResposta(string Nome, int Ordem, IReadOnlyDictionary<string, string> Configuracao);
 
@@ -355,7 +354,7 @@ namespace Esteira.Application.Entregas.Pipeline
                 return ProducaoNaoConcluida;
 
             var tipo = entrada.Process == "liberacao" ? Esteira.Domain.Fatias.TipoAcaoBot.Liberar
-                : entrada.FlagSomenteLeitura ? Esteira.Domain.Fatias.TipoAcaoBot.LerFlags : Esteira.Domain.Fatias.TipoAcaoBot.AplicarFlags;
+                : Esteira.Domain.Fatias.TipoAcaoBot.AplicarFlags;
             if (acoes is null || liberacoes is null || await acoes.ObterEmExecucaoDoFluxoAsync(fluxo.Id, tipo, ct) is null)
                 return SemAcaoDeFlag;
 

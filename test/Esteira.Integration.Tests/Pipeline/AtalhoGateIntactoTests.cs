@@ -105,7 +105,7 @@ namespace Esteira.Integration.Tests.Pipeline
                 new TetoCustoDaAplicacaoQuery(leitura), new OpcoesAgentesFixas());
 
             var r = await handler.ExecutarAsync(
-                new AbrirPipelineEntrada("promocao", env, c.Entrega.PublicId, c.Fluxo.PublicId, CenarioDePipeline.Sha, c.Caminho, "2", null, "fulano", "motivo", false), Ct);
+                new AbrirPipelineEntrada("promocao", env, c.Entrega.PublicId, c.Fluxo.PublicId, CenarioDePipeline.Sha, c.Caminho, "2", null, "fulano", "motivo"), Ct);
 
             r.Errors.Select(e => e.Code).Should().NotContain("pipeline.etapa-anterior-bloqueada");
         }

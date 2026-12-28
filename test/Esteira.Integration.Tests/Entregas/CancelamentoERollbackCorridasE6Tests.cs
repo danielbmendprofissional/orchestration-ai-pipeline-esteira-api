@@ -97,7 +97,6 @@ namespace Esteira.Integration.Tests.Entregas
         private readonly InfraestruturaFixture _infra;
         private readonly BarreiraDeGravacao _barreira = new();
         private readonly IGitLab _gitlab = GitLabDaLiberacaoFalso.Novo();
-        private readonly ConcurrentDictionary<long, string> _artefatos = new();
         private IHost _host = default!;
 
         public CancelamentoERollbackCorridasE6Tests(InfraestruturaFixture infra) => _infra = infra;
@@ -106,12 +105,6 @@ namespace Esteira.Integration.Tests.Entregas
         {
             _gitlab.ObterPipelineAsync(default!, default, default, default)
                 .ReturnsForAnyArgs(c => Result<PipelineGitLabDto>.Sucesso(new PipelineGitLabDto(c.ArgAt<long>(2), "success")));
-            _gitlab.ListarJobsDaPipelineAsync(default!, default, default, default)
-                .ReturnsForAnyArgs(c => Result<IReadOnlyList<JobGitLabDto>>.Sucesso([new JobGitLabDto(c.ArgAt<long>(2) * 10, "flag", "success")]));
-            _gitlab.ObterArtefatoDoJobAsync(default!, default, default, default!, default).ReturnsForAnyArgs(c =>
-                _artefatos.TryGetValue(c.ArgAt<long>(2) / 10, out var json)
-                    ? Result<string>.Sucesso(json)
-                    : Result<string>.Falha(new Erro("gitlab.artefato-ausente", "sem artefato", TipoErro.NotFound)));
 
             _host = HostDeTeste.Criar(_infra, HostDeTeste.AmbienteUnico(), servicos: s =>
             {

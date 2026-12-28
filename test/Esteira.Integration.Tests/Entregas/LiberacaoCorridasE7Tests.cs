@@ -31,7 +31,7 @@ namespace Esteira.Integration.Tests.Entregas
     // outra no primeiro SaveChanges com mudanças e só então gravam. Os handlers rodam por MediatR/DI sem HTTP: o 409 é o `TipoErro.Conflict` do Result
     // (a Api o traduz); exceção escapando do handler seria o 500 e reprova o teste. Webhook e leitor nunca devolvem erro: o perdedor é medido pelo estado final.
     [Trait("Fatia", "E7")]
-    [Collection("LeitorDeFlags")] // a conclusão das leituras varre todas as Ações ler-flags do banco: não roda em paralelo com o outro teste do leitor
+    [Collection("LeitorDeFlags")] // o leitor varre todos os Projetos com flag do banco: não roda em paralelo com o outro teste do leitor
     public sealed class LiberacaoCorridasE7Tests : IAsyncLifetime, IClassFixture<BancoProprio>
     {
         private static long _pipelineSeq = 9_700_000;
@@ -91,27 +91,20 @@ namespace Esteira.Integration.Tests.Entregas
             public bool E3Ligada => true;
             public bool E4Ligada => true;
             public bool E7Ligada => true;
+            public string RepositorioDeDeploy => "grupo/deploy-apps";
         }
 
         private readonly InfraestruturaFixture _infra;
         private readonly BarreiraDeGravacao _barreira = new();
         private readonly IGitLab _gitlab = GitLabDaLiberacaoFalso.Novo();
-        private readonly ConcurrentDictionary<long, string> _artefatos = new();
         private IHost _host = default!;
 
         public LiberacaoCorridasE7Tests(BancoProprio banco) => _infra = banco.Infra;
 
         public async ValueTask InitializeAsync()
         {
-            _gitlab.ObterPipelineAsync(default!, default, default, default)
-                .ReturnsForAnyArgs(c => Result<PipelineGitLabDto>.Sucesso(new PipelineGitLabDto(c.ArgAt<long>(2), "success")));
-            _gitlab.ListarJobsDaPipelineAsync(default!, default, default, default)
-                .ReturnsForAnyArgs(c => Result<IReadOnlyList<JobGitLabDto>>.Sucesso([new JobGitLabDto(c.ArgAt<long>(2) * 10, "flag", "success")]));
-            _gitlab.ObterArtefatoDoJobAsync(default!, default, default, default!, default).ReturnsForAnyArgs(c =>
-                _artefatos.TryGetValue(c.ArgAt<long>(2) / 10, out var json)
-                    ? Result<string>.Sucesso(json)
-                    : Result<string>.Falha(new Erro("gitlab.artefato-ausente", "sem artefato", TipoErro.NotFound)));
-
+            _gitlab.ObterArquivoDoRepositorioAsync(default!, default!, default!, default!, default)
+                .ReturnsForAnyArgs(_ => Result<string?>.Sucesso("Features__B2=false\n")); // o repositório de deploy tem o flag desligado
             _host = HostDeTeste.Criar(_infra, HostDeTeste.AmbienteUnico(), servicos: s =>
             {
                 s.AddDbContext<EsteiraReadContext>(o => o.UsarPostgres(_infra.ConnectionString));
@@ -247,12 +240,12 @@ namespace Esteira.Integration.Tests.Entregas
             }
         }
 
-        private async Task<Desfecho> ConcluirLeituraAsync()
+        private async Task<Desfecho> LerFlagsAsync()
         {
             try
             {
                 await using var escopo = _host.Services.CreateAsyncScope();
-                await escopo.ServiceProvider.GetRequiredService<LeitorDeDivergenciaDeFlag>().ConcluirLeiturasAsync(Ct);
+                await escopo.ServiceProvider.GetRequiredService<LeitorDeDivergenciaDeFlag>().ExecutarAsync(Ct);
                 return new Desfecho(Result.Sucesso(), null);
             }
             catch (Exception ex)
@@ -426,16 +419,18 @@ namespace Esteira.Integration.Tests.Entregas
 
         // ---------- (6) leitor × aplicação ----------
 
-        [Fact, DisplayName("21 (6): leitor de divergência concluindo a leitura e Desligar ao mesmo tempo: nenhum 500, uma divergência aberta no máximo, um flag num só estado")]
+        [Fact, DisplayName("21 (6): leitor de divergência e Desligar ao mesmo tempo: nenhum 500, uma divergência aberta no máximo, um flag num só estado")]
         public async Task LeitorContraAplicacao()
         {
             for (var rodada = 0; rodada < 2; rodada++)
             {
                 var c = await CenaAsync(EstadoLiberacao.Liberada, EstadoDoFlag.Aplicado);
-                var pipeline = await AcaoExecutandoAsync(c, TipoAcaoBot.LerFlags, null);
-                _artefatos[pipeline] = """{"Features__B2":"false"}"""; // o cluster tem o flag desligado e o banco, ligado
-
-                var desfechos = await CorrerAsync(() => ConcluirLeituraAsync(), () => DesligarAsync(c.Negocio1, c));
+                await using (var ctx = ContextoDoCadastro.Novo(_infra))
+                {
+                    ctx.Add(DestinoEntity.Criar(c.ProjetoId, AmbienteDeploy.Producao, "local", new Dictionary<string, string>(), 1).Value);
+                    await ctx.SaveChangesAsync(Ct);
+                }
+                var desfechos = await CorrerAsync(() => LerFlagsAsync(), () => DesligarAsync(c.Negocio1, c));
 
                 SemExcecao(desfechos);
                 desfechos[1].Sucesso.Should().BeTrue("o Desligar não disputa linha com o leitor");
@@ -443,7 +438,6 @@ namespace Esteira.Integration.Tests.Entregas
                 var motivo = $"rodada {rodada}: {string.Join(" | ", desfechos.AsEnumerable())}";
                 e.Flags.Should().ContainSingle(motivo).Which.Ligado.Should().BeFalse(motivo);
                 e.Divergencias.Count(d => d.ResolvidaEm is null).Should().BeLessThanOrEqualTo(1, motivo);
-                e.Acoes.Where(a => a.Tipo == TipoAcaoBot.LerFlags).Should().OnlyContain(a => a.Estado == EstadoAcaoBot.Confirmada, motivo);
             }
         }
     }

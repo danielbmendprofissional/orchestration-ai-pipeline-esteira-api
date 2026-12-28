@@ -72,7 +72,7 @@ namespace Esteira.Application.Tests.Entregas
             opcoesDaOrquestracao: _opcoes, orquestrador: _orquestrador, deploys: _deploys);
 
         private AbrirPipelineEntrada Entrada(string? versao = Versao, string sha = Sha, string env = "")
-            => new("rotulo", env, _entrega.PublicId, _fluxo.PublicId, sha, Caminho, "77", versao, null, null, false);
+            => new("rotulo", env, _entrega.PublicId, _fluxo.PublicId, sha, Caminho, "77", versao, null, null);
 
         private static void Recusou(Result<AbrirPipelineResposta> r, string codigo, TipoErro tipo = TipoErro.Conflict)
         {

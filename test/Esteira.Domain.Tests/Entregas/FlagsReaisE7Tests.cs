@@ -4,14 +4,14 @@ using Esteira.Domain.Entregas;
 
 namespace Esteira.Domain.Tests.Entregas
 {
-    // E7.5 (critério 18): o flags-real.json é o `data` do ConfigMap (`Features__<código>` = "true"/"false"); flag ausente conta como desligado.
+    // E7.5 (critério 18): o features.env do overlay tem uma linha `Features__<código>=true|false` por flag; flag ausente conta como desligado.
     [Trait("Fatia", "E7")]
     public class FlagsReaisE7Tests
     {
-        [Fact, DisplayName("18: interpreta o ConfigMap com valores em texto e boolean, chave com __ ou :")]
+        [Fact, DisplayName("18: interpreta o features.env, ignorando comentário e linha que não é flag, com __ ou :")]
         public void Interpreta()
         {
-            var r = FlagsReais.Interpretar("""{"Features__B2":"true","Features__b3":"False","Features:B4":true,"Outra":"x"}""");
+            var r = FlagsReais.Interpretar("# gerado\r\nFeatures__B2=true\r\nFeatures__b3=False\nFeatures:B4=true\nOutra=x\n");
 
             r.IsSuccess.Should().BeTrue();
             FlagsReais.Valor(r.Value, "B2").Should().Be(ValorDoFlag.Ligado);
@@ -20,12 +20,13 @@ namespace Esteira.Domain.Tests.Entregas
             FlagsReais.Valor(r.Value, "B9").Should().Be(ValorDoFlag.Ausente);
         }
 
-        [Theory, DisplayName("19: conteúdo que não é um objeto JSON de textos/booleans é leitura inválida")]
-        [InlineData("")]
-        [InlineData("não é json")]
-        [InlineData("[1,2]")]
-        [InlineData("""{"Features__B2":"talvez"}""")]
-        public void Invalido(string json) => FlagsReais.Interpretar(json).IsSuccess.Should().BeFalse();
+        [Theory, DisplayName("19: flag sem valor true ou false é leitura inválida")]
+        [InlineData("Features__B2=talvez")]
+        [InlineData("Features__B2")]
+        public void Invalido(string conteudo) => FlagsReais.Interpretar(conteudo).IsSuccess.Should().BeFalse();
+
+        [Fact, DisplayName("18: features.env vazio não tem flag nenhum")]
+        public void Vazio() => FlagsReais.Interpretar(string.Empty).Value.Should().BeEmpty();
 
         [Theory, DisplayName("18: banco x cluster; ausente e desligado batem")]
         [InlineData(true, ValorDoFlag.Ligado, false)]

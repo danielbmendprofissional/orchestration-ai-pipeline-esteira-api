@@ -98,9 +98,6 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
 
         private static ContextoDaLiberacao Contexto() => new(AppId, 4, "sub-9", "Beto", false, null);
 
-        private int LeiturasPedidas()
-            => _publicador.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IPublishEndpoint.Publish) && c.GetArguments()[0] is AcaoBotPedida { Tipo: "ler-flags" });
-
         private async Task AplicarComSucessoAteOFimAsync()
         {
             await Controle().AoFimDaPipelineAsync(_acaoApi, true, Ct);
@@ -119,14 +116,13 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
             _b2.Estado.Should().Be(EstadoLiberacao.Liberando);
         }
 
-        [Fact, DisplayName("4: success do último Projeto: Fatia liberada (LiberadaDepois segue true), todos os flags aplicados e a leitura ler-flags é pedida")]
+        [Fact, DisplayName("4: success do último Projeto: Fatia liberada (LiberadaDepois segue true), todos os flags aplicados")]
         public async Task SucessoDeTodosLibera()
         {
             await AplicarComSucessoAteOFimAsync();
 
             (_flags[Api].Estado, _flags[Front].Estado, _flags[Front].Ligado).Should().Be((EstadoDoFlag.Aplicado, EstadoDoFlag.Aplicado, true));
             (_b2.Estado, _b2.LiberadaDepois).Should().Be((EstadoLiberacao.Liberada, true));
-            LeiturasPedidas().Should().BeGreaterThan(0);
         }
 
         [Fact, DisplayName("4: reentrega do webhook de success não muda nada (Fatia liberada, flag aplicado)")]

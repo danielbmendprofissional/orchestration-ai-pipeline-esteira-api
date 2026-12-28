@@ -96,7 +96,6 @@ namespace Esteira.Integration.Tests.Entregas
         private readonly InfraestruturaFixture _infra;
         private readonly BarreiraDeGravacao _barreira = new();
         private readonly IGitLab _gitlab = GitLabDaLiberacaoFalso.Novo();
-        private readonly ConcurrentDictionary<long, string> _artefatos = new();
         private IHost _host = default!;
 
         public AguardandoLiberacaoCorridasE7bTests(BancoProprio banco) => _infra = banco.Infra;
@@ -105,12 +104,6 @@ namespace Esteira.Integration.Tests.Entregas
         {
             _gitlab.ObterPipelineAsync(default!, default, default, default)
                 .ReturnsForAnyArgs(c => Result<PipelineGitLabDto>.Sucesso(new PipelineGitLabDto(c.ArgAt<long>(2), "success")));
-            _gitlab.ListarJobsDaPipelineAsync(default!, default, default, default)
-                .ReturnsForAnyArgs(c => Result<IReadOnlyList<JobGitLabDto>>.Sucesso([new JobGitLabDto(c.ArgAt<long>(2) * 10, "flag", "success")]));
-            _gitlab.ObterArtefatoDoJobAsync(default!, default, default, default!, default).ReturnsForAnyArgs(c =>
-                _artefatos.TryGetValue(c.ArgAt<long>(2) / 10, out var json)
-                    ? Result<string>.Sucesso(json)
-                    : Result<string>.Falha(new Erro("gitlab.artefato-ausente", "sem artefato", TipoErro.NotFound)));
 
             _host = HostDeTeste.Criar(_infra, HostDeTeste.AmbienteUnico(), servicos: s =>
             {
@@ -242,20 +235,6 @@ namespace Esteira.Integration.Tests.Entregas
                 });
                 var r = await escopo.ServiceProvider.GetRequiredService<ITratadorDeWebhookGitLab>().TratarAsync("Pipeline Hook", corpo, Ct);
                 return new Desfecho(r, null);
-            }
-            catch (Exception ex)
-            {
-                return new Desfecho(null, ex);
-            }
-        }
-
-        private async Task<Desfecho> ConcluirLeituraAsync()
-        {
-            try
-            {
-                await using var escopo = _host.Services.CreateAsyncScope();
-                await escopo.ServiceProvider.GetRequiredService<LeitorDeDivergenciaDeFlag>().ConcluirLeiturasAsync(Ct);
-                return new Desfecho(Result.Sucesso(), null);
             }
             catch (Exception ex)
             {

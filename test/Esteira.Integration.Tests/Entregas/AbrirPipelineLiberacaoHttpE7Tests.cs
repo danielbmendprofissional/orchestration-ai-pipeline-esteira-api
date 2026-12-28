@@ -67,13 +67,13 @@ namespace Esteira.Integration.Tests.Entregas
             return c;
         }
 
-        private async Task<HttpResponseMessage> AbrirAsync(WebApplicationFactory<Program> api, CenarioDePipeline c, string process, bool somenteLeitura = false)
+        private async Task<HttpResponseMessage> AbrirAsync(WebApplicationFactory<Program> api, CenarioDePipeline c, string process)
         {
             var corpo = new JsonObject
             {
                 ["process"] = process, ["env"] = "production", ["entrega_id"] = c.Entrega.PublicId.ToString(), ["fluxo_id"] = c.Fluxo.PublicId.ToString(),
                 ["sha"] = CenarioDePipeline.Sha, ["projeto"] = c.Caminho, ["pipeline_id"] = "7001", ["versao"] = "",
-                ["atalho_por"] = "", ["atalho_motivo"] = "", ["flag_somente_leitura"] = somenteLeitura
+                ["atalho_por"] = "", ["atalho_motivo"] = ""
             };
             var pedido = new HttpRequestMessage(HttpMethod.Post, "/api/pipeline/v2/abrir")
             {
@@ -84,14 +84,13 @@ namespace Esteira.Integration.Tests.Entregas
         }
 
         [Theory, DisplayName("10: liberacao e flag com a Ação correspondente executando: 200 com o feature_flags completo de produção")]
-        [InlineData("liberacao", TipoAcaoBot.Liberar, false)]
-        [InlineData("flag", TipoAcaoBot.AplicarFlags, false)]
-        [InlineData("flag", TipoAcaoBot.LerFlags, true)]
-        public async Task Aceita(string process, TipoAcaoBot acao, bool somenteLeitura)
+        [InlineData("liberacao", TipoAcaoBot.Liberar)]
+        [InlineData("flag", TipoAcaoBot.AplicarFlags)]
+        public async Task Aceita(string process, TipoAcaoBot acao)
         {
             var c = await CenaAsync(acao);
 
-            var r = await AbrirAsync(_ligada, c, process, somenteLeitura);
+            var r = await AbrirAsync(_ligada, c, process);
 
             r.StatusCode.Should().Be(HttpStatusCode.OK);
             JsonNode.Parse(await r.Content.ReadAsStringAsync(Ct))!["feature_flags"]!.GetValue<string>().Should().Be("B2=true");

@@ -63,7 +63,7 @@ namespace Esteira.Application.Tests.Entregas
         {
             var atalho = process == "fluxo" && env == "production";
             return new(process, env, _entrega.PublicId, _fluxo.PublicId, Sha, Caminho, "1", null,
-                atalho ? "fulano" : null, atalho ? "urgente" : null, false);
+                atalho ? "fulano" : null, atalho ? "urgente" : null);
         }
 
         // A promoção exige o SHA já registrado no Fluxo.

@@ -287,7 +287,7 @@ namespace Esteira.Integration.Tests.Entregas
                 await using var escopo = _host.Services.CreateAsyncScope();
                 var r = await escopo.ServiceProvider.GetRequiredService<IAbrirPipeline>().ExecutarAsync(
                     new AbrirPipelineEntrada("rotulo", "", a.EntregaPublicId, a.FluxoPublicId, CenarioDePipeline.Sha, c.Pipeline.Caminho,
-                        pipeline.ToString(), versao, null, null, false), Ct);
+                        pipeline.ToString(), versao, null, null), Ct);
                 return new Desfecho(r, null);
             }
             catch (Exception ex)

@@ -78,7 +78,7 @@ namespace Esteira.Application.Tests.Entregas.Notas
             opcoes: _opcoesEntrega, orquestrador: _orquestrador, deploys: _deploys, opcoesDaOrquestracao: _opcoes, geradorDeNotas: _gerador);
 
         private AbrirPipelineEntrada Entrada(string process = "promocao", string env = "hml")
-            => new(process, env, _entrega.PublicId, _fluxo.PublicId, Sha, Caminho, "1", null, null, null, false);
+            => new(process, env, _entrega.PublicId, _fluxo.PublicId, Sha, Caminho, "1", null, null, null);
 
         [Fact, DisplayName("1: hml aceito com Features:E5: gera as Notas depois de gravar a Etapa, com a Aplicação e o Fluxo")]
         public async Task GeraDepoisDoCommit()
