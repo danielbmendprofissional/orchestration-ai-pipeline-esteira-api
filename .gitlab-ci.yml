@@ -21,5 +21,7 @@ variables:
   # Qual banco: a API tem dois contextos (escrita e leitura), e só este tem migrations.
   EF_CONTEXT: EsteiraContext
   HEALTH_PATH: /health
+  # O ZAP faz o scan de API guiado por este documento (exposto só em Development e Qa).
+  OPENAPI_PATH: /openapi/v1.json
   # Repositório da própria Esteira: fora do esquema de Entrega, sem esteira-abrir.
   ESTEIRA_FALLBACK: "true"

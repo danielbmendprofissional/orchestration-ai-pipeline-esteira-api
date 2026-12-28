@@ -198,10 +198,13 @@ app.UseHttpMetrics();
 // /health e /metrics só para Seguranca:RedesPermitidas (X5). Antes do redirect: de fora é 404, não 307.
 app.UseRedesPermitidas();
 
+// O documento OpenAPI também existe no qa: é o roteiro do scan de API do ZAP no pipeline.
+if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Qa"))
+    app.MapOpenApi().AllowAnonymous();
+
 if (app.Environment.IsDevelopment())
 {
     app.UseCors("Frontend");
-    app.MapOpenApi().AllowAnonymous();
     app.MapScalarApiReference().AllowAnonymous();
 }
 
