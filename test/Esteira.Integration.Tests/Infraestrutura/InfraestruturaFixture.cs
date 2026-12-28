@@ -22,7 +22,8 @@ namespace Esteira.Integration.Tests.Infraestrutura
         public const string SenhaRedis = "senha-de-teste";
         public const string PrefixoRedis = "esteira:";
 
-        private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").WithCreateParameterModifier(SoNoLoopback).Build();
+        // Cada banco próprio (ComBancoProprioAsync) abre o seu pool: o limite padrão de 100 estourava e derrubava testes ao acaso.
+        private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:17-alpine").WithCommand("-c", "max_connections=500").WithCreateParameterModifier(SoNoLoopback).Build();
         private readonly RabbitMqContainer _rabbitMq = new RabbitMqBuilder("rabbitmq:4-alpine").WithCreateParameterModifier(SoNoLoopback).Build();
         private readonly RedisContainer _redis = new RedisBuilder("redis:7-alpine").WithCreateParameterModifier(SoNoLoopback).Build();
 
