@@ -102,7 +102,7 @@ namespace Esteira.Application.Entregas.Liberacao
             auditoria.Registrar("Entrega", entrega.PublicId, AcaoAuditoria.Alterou, null,
                 new { fatia = codigo, entregaDeOrigem = entrega.PublicId, autoaprovacao, motivo = autoaprovacao ? motivo : null },
                 new DadosDoRegistro(entrega.AplicacaoId, CategoriaAuditoria.Liberacao, UsuarioNome: contexto.Nome,
-                    Verbo: "liberou depois, sem smoke nem ZAP", ObjetoCodigo: codigo));
+                    Verbo: "liberou depois, sem smoke nem ZAP", ObjetoCodigo: codigo, Motivo: autoaprovacao ? motivo : null, Autoaprovacao: autoaprovacao));
             return Result.Sucesso();
         }
     }

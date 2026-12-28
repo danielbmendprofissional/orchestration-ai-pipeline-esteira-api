@@ -33,7 +33,7 @@ namespace Esteira.Application.Entregas.Liberacao
             auditoria.Registrar("FatiaExcluida", exclusao.Value.PublicId, AcaoAuditoria.Alterou, null,
                 new { fatia = codigo, semFlag, motivo = exclusao.Value.MotivoExclusao },
                 new DadosDoRegistro(contexto.AplicacaoId, CategoriaAuditoria.Liberacao, UsuarioNome: contexto.Nome,
-                    Verbo: "excluiu a Fatia Pronta", ObjetoCodigo: codigo));
+                    Verbo: "excluiu a Fatia Pronta", ObjetoCodigo: codigo, Motivo: exclusao.Value.MotivoExclusao));
             return Result.Sucesso();
         }
     }

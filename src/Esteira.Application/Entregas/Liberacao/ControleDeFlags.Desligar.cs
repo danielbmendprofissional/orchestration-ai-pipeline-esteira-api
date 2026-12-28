@@ -93,7 +93,7 @@ namespace Esteira.Application.Entregas.Liberacao
 
             auditoria!.Registrar("Entrega", entrega.PublicId, AcaoAuditoria.Alterou, null, new { fatia = codigo, motivo },
                 new DadosDoRegistro(entrega.AplicacaoId, CategoriaAuditoria.Liberacao, UsuarioNome: contexto.Nome,
-                    Verbo: "desligou o flag em produção", ObjetoCodigo: codigo));
+                    Verbo: "desligou o flag em produção", ObjetoCodigo: codigo, Motivo: motivo.Trim()));
             return Result.Sucesso();
         }
 

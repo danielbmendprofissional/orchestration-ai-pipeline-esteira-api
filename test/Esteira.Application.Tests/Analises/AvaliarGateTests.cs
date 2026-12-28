@@ -1,3 +1,4 @@
+using Esteira.Application.Interfaces.Auditoria;
 using System.ComponentModel;
 using System.Reflection;
 using AwesomeAssertions;
@@ -36,6 +37,7 @@ namespace Esteira.Application.Tests.Analises
         private readonly IAcessoAplicacaoQuery _acesso = Substitute.For<IAcessoAplicacaoQuery>();
         private readonly IPublicadorDeEventos _eventos = Substitute.For<IPublicadorDeEventos>();
         private readonly IOpcoesDaEntrega _opcoes = Substitute.For<IOpcoesDaEntrega>();
+        private readonly IAuditoria _auditoria = Substitute.For<IAuditoria>();
         private readonly Guid _appPublicId = Guid.NewGuid();
         private readonly List<AnaliseEntity> _gravadas = [];
         private readonly List<EventoDeTempoReal> _publicados = [];
@@ -82,7 +84,7 @@ namespace Esteira.Application.Tests.Analises
         }
 
         private AvaliarGateHandler Handler()
-            => new(_porCaminho, _entregas, _projetos, _aplicacoes, _analises, _excecoes, _uow, new Relogio(), _acesso, _eventos, _opcoes);
+            => new(_porCaminho, _entregas, _projetos, _aplicacoes, _analises, _excecoes, _uow, new Relogio(), _acesso, _eventos, _opcoes, auditoria: _auditoria);
 
         private sealed class Relogio : TimeProvider
         {
@@ -161,6 +163,16 @@ namespace Esteira.Application.Tests.Analises
             etapa.CodigoFalha.Should().Be("gate.bloqueado");
             await _uow.Received().SaveChangesAsync();
             _publicados.Should().ContainSingle().Which.Should().Be(new EntregaAtualizada(_appPublicId, _entrega.PublicId, _fluxo.PublicId, "qa", "bloqueada"));
+        }
+
+        [Fact, DisplayName("X1: o bloqueio do gate entra na trilha como da pipeline, com a contagem no motivo")]
+        public async Task Bloqueado_EntraNaTrilha()
+        {
+            await Handler().ExecutarAsync(Caminho, Corpo(analises: [Analise(veredito: "reprovado", achados: [Achado("high")])]), Ct);
+
+            _auditoria.Received(1).Registrar("EtapaFluxo", _fluxo.Etapa(EtapaDoFluxo.Qa).PublicId, AcaoAuditoria.Alterou, Arg.Is<object?>(o => o == null), Arg.Any<object?>(),
+                Arg.Is<DadosDoRegistro>(d => d.Origem == OrigemAuditoria.Pipeline && d.Verbo == "bloqueou no gate o deploy em"
+                    && d.ObjetoCodigo == "qa" && d.UsuarioNome == "pipeline #555" && d.Motivo!.Contains("alta 1")));
         }
 
         [Fact, DisplayName("2: o Atalho (fluxo em production) nao pula o gate: a Etapa prd vai para bloqueada")]

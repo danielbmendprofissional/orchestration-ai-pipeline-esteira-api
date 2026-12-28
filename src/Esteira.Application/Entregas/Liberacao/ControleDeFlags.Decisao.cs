@@ -160,7 +160,7 @@ namespace Esteira.Application.Entregas.Liberacao
                 new { fatias = codigos, autoaprovacao, motivo = autoaprovacao ? motivo : null, semFatias = codigos.Count == 0 },
                 new DadosDoRegistro(entrega.AplicacaoId, CategoriaAuditoria.Liberacao, UsuarioNome: contexto.Nome,
                     Verbo: codigos.Count == 0 ? "concluiu a Entrega sem liberar Fatias" : "decidiu a Liberação",
-                    ObjetoCodigo: string.Join(',', codigos)));
+                    ObjetoCodigo: string.Join(',', codigos), Motivo: autoaprovacao ? motivo : null, Autoaprovacao: autoaprovacao));
             return Result.Sucesso();
         }
 

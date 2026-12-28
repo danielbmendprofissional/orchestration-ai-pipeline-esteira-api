@@ -44,7 +44,7 @@ namespace Esteira.Application.Entregas.Liberacao
             auditoria.Registrar("Entrega", entrega.PublicId, AcaoAuditoria.Alterou, null,
                 new { fatia = codigo, entregaDeOrigem = entrega.PublicId, motivo = liberacao.MotivoExclusao },
                 new DadosDoRegistro(entrega.AplicacaoId, CategoriaAuditoria.Liberacao, UsuarioNome: contexto.Nome,
-                    Verbo: "excluiu a Fatia", ObjetoCodigo: codigo));
+                    Verbo: "excluiu a Fatia", ObjetoCodigo: codigo, Motivo: liberacao.MotivoExclusao));
             return Result.Sucesso();
         }
     }

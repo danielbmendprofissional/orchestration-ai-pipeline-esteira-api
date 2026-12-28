@@ -1,5 +1,6 @@
 using Esteira.Application.Analises.Gate;
 using Esteira.Application.Common.Extensions;
+using Esteira.Application.Interfaces.Auditoria;
 using Esteira.Application.Entregas;
 using Esteira.Application.Entregas.Pipeline;
 using Esteira.Application.Eventos;
@@ -37,7 +38,8 @@ namespace Esteira.Application.Analises.Resultado
         ILogger<RegistrarResultadoHandler>? log = null,
         IInsumoDasNotasRepositorio? insumos = null,
         IOpcoesDaOrquestracao? orquestracao = null,
-        IBackupPrePublicacaoRepositorio? backups = null) : IResultadoDaPipeline
+        IBackupPrePublicacaoRepositorio? backups = null,
+        IAuditoria? auditoria = null) : IResultadoDaPipeline
     {
         private const int Tentativas = 3;
 
@@ -124,6 +126,8 @@ namespace Esteira.Application.Analises.Resultado
                 if (gravarBackup && backups is not null)
                     await GravarBackupAsync(fluxo.Id, corpo.Backup!, em, cancellationToken);
                 bloqueou = bloquear && etapa.Bloquear(avaliacao.Motivo!, em).IsSuccess;
+                AuditoriaDaDecisao.Registrar(auditoria, entrega.AplicacaoId, etapa, avaliacao, pipelineId,
+                    "aprovou o resultado do deploy em", "bloqueou pelo resultado do deploy em", bloqueou);
                 try
                 {
                     await unitOfWork.SaveChangesAsync();

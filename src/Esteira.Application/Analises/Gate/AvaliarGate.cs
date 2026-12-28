@@ -1,4 +1,5 @@
 using Esteira.Application.Common.Extensions;
+using Esteira.Application.Interfaces.Auditoria;
 using Esteira.Application.Entregas;
 using Esteira.Application.Entregas.Pipeline;
 using Esteira.Application.Eventos;
@@ -57,7 +58,8 @@ namespace Esteira.Application.Analises.Gate
         IAcessoAplicacaoQuery? acesso = null,
         IPublicadorDeEventos? eventos = null,
         IOpcoesDaEntrega? opcoes = null,
-        ILogger<AvaliarGateHandler>? log = null) : IGateDaPipeline
+        ILogger<AvaliarGateHandler>? log = null,
+        IAuditoria? auditoria = null) : IGateDaPipeline
     {
         public const int MaxAnalises = 20;
         private const int Tentativas = 3;
@@ -134,6 +136,8 @@ namespace Esteira.Application.Analises.Gate
                 await analises.SubstituirAsync(fluxo.Id, ambiente, EscopoAnalise.Artefato, pipelineId, Construir(fluxo.Id, ambiente, corpo, pipelineId, em)!, cancellationToken);
                 await analises.RegistrarDecisaoAsync(fluxo.Id, ambiente, MomentoDoGate.Gate, avaliacao, pipelineId, em, cancellationToken);
                 bloqueou = bloquear && etapa.Bloquear(avaliacao.Motivo!, em).IsSuccess;
+                AuditoriaDaDecisao.Registrar(auditoria, entrega.AplicacaoId, etapa, avaliacao, pipelineId,
+                    "liberou no gate o deploy em", "bloqueou no gate o deploy em", bloqueou);
                 try
                 {
                     await unitOfWork.SaveChangesAsync();
