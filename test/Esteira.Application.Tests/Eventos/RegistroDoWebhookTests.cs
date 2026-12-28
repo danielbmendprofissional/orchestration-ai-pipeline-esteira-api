@@ -119,14 +119,14 @@ namespace Esteira.Application.Tests.Eventos
             (_webhook.Estado, _webhook.CodigoErro).Should().Be((EstadoWebhookProjeto.Falhou, "webhook.sem-permissao"));
         }
 
-        [Fact, DisplayName("Critério 9: segredo sem configuração vira falhou (bot-nao-configurado), sem chamar o GitLab")]
+        [Fact, DisplayName("Critério 9: segredo sem configuração vira falhou (nao-configurado), sem chamar o GitLab")]
         public async Task SemConfiguracao()
         {
             _opcoes.Segredo.Returns((string?)null);
 
             await Registrador().RegistrarAsync(10, Ct);
 
-            (_webhook.Estado, _webhook.CodigoErro).Should().Be((EstadoWebhookProjeto.Falhou, "webhook.bot-nao-configurado"));
+            (_webhook.Estado, _webhook.CodigoErro).Should().Be((EstadoWebhookProjeto.Falhou, "webhook.nao-configurado"));
             _hooks.ReceivedCalls().Should().BeEmpty();
         }
 

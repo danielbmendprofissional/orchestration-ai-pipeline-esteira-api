@@ -34,6 +34,8 @@ namespace Esteira.Application.Eventos
     {
         public const string RotaDoWebhook = "/api/webhooks/gitlab";
         public const string BotNaoConfigurado = "webhook.bot-nao-configurado";
+        // Falta GitLab:Webhook:Secret ou Webhook:UrlPublica nesta instalação: não tem a ver com o bot.
+        public const string NaoConfigurado = "webhook.nao-configurado";
         public const string SemPermissao = "webhook.sem-permissao";
         public const string GitLabIndisponivel = "webhook.gitlab-indisponivel";
 
@@ -74,7 +76,7 @@ namespace Esteira.Application.Eventos
 
             if (string.IsNullOrWhiteSpace(opcoes.Segredo) || string.IsNullOrWhiteSpace(opcoes.UrlPublica))
             {
-                await FalharAsync(webhook, WebhookErros.BotNaoConfigurado, agora);
+                await FalharAsync(webhook, WebhookErros.NaoConfigurado, agora);
                 return;
             }
 
