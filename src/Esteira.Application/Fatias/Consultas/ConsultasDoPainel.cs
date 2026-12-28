@@ -9,7 +9,7 @@ using MediatR;
 
 namespace Esteira.Application.Fatias.Consultas
 {
-    // P1.6. `Aba`: andamento (padrão) | prontas | todas. `Projeto`: api | frontend. `Aplicacoes`: PublicIds separados por vírgula.
+    // P1.6. `Aba`: andamento (padrão) | prontas | em-entrega | todas. `Projeto`: api | frontend. `Aplicacoes`: PublicIds separados por vírgula.
     public sealed record ListarFatiasQuery(PaginacaoDto Paginacao, string? Aba, string? Fatia, string? Projeto, string? Aplicacoes)
         : IRequest<Result<PainelListaDto>>;
 
@@ -20,7 +20,7 @@ namespace Esteira.Application.Fatias.Consultas
     public static class PainelErros
     {
         public static readonly Erro AbaInvalida = new(
-            "painel.aba-invalida", "A aba deve ser 'andamento', 'prontas' ou 'todas'.", TipoErro.Validation);
+            "painel.aba-invalida", "A aba deve ser 'andamento', 'prontas', 'em-entrega' ou 'todas'.", TipoErro.Validation);
 
         public static readonly Erro ProjetoInvalido = new(
             "painel.projeto-invalido", "O projeto deve ser 'api' ou 'frontend'.", TipoErro.Validation);
@@ -63,7 +63,7 @@ namespace Esteira.Application.Fatias.Consultas
 
             var aba = string.IsNullOrWhiteSpace(request.Aba) ? "andamento" : request.Aba.Trim().ToLowerInvariant();
             var e7b = liberacoes?.Ligada ?? false;
-            if (aba is not ("andamento" or "prontas" or "todas") && !(e7b && aba is "aguardando" or "liberadas"))
+            if (aba is not ("andamento" or "prontas" or "em-entrega" or "todas") && !(e7b && aba is "aguardando" or "liberadas"))
                 erros.Add(PainelErros.AbaInvalida);
 
             RepositorioFatia? projeto = null;
@@ -102,6 +102,8 @@ namespace Esteira.Application.Fatias.Consultas
             var avisos = new List<AvisoDoPainelDto>();
             var apps = new List<AplicacaoDoPainelDto>();
             var linhas = new List<(FatiaDoPainelDto Item, string Nome, int Ordem, EstadoDaFatia Estado)>();
+            // Quantas Fatias cada aba teria com a mesma busca e o mesmo Projeto; sai junto da página para a tela numerar as abas.
+            var contagem = Abas.ToDictionary(a => a, _ => 0);
 
             foreach (var app in escolhidas)
             {
@@ -124,7 +126,15 @@ namespace Esteira.Application.Fatias.Consultas
                     var atual = ordem++;
                     emEntrega.TryGetValue(f.Codigo.ToUpperInvariant(), out var entregaId);
                     var (estado, liberacao, permissoes, exclusao) = contextoLiberacao.Sobrepor(app, f, entregaId == Guid.Empty ? null : entregaId, resultado.Fatias);
-                    if (!DaAba(aba, estado) || (aba == "prontas" && entregaId != Guid.Empty) || !CasaFatia(f, request.Fatia) || (projeto is { } p && !f.Repositorios.Contains(p)))
+                    if (!CasaFatia(f, request.Fatia) || (projeto is { } p && !f.Repositorios.Contains(p)))
+                        continue;
+
+                    var naEntrega = entregaId != Guid.Empty;
+                    foreach (var outra in Abas)
+                        if (DaAba(outra, estado, naEntrega))
+                            contagem[outra]++;
+
+                    if (!DaAba(aba, estado, naEntrega))
                         continue;
 
                     linhas.Add((Linha(app, f, contextoRevisao.Montar(app, f), estado, liberacao, permissoes, entregaId == Guid.Empty ? null : entregaId, exclusao), app.Nome, atual, estado));
@@ -139,7 +149,8 @@ namespace Esteira.Application.Fatias.Consultas
 
             var geradoEm = apps.Where(a => a.GeradoEm is not null).Select(a => a.GeradoEm).DefaultIfEmpty(null).Min();
             return Result<PainelListaDto>.Sucesso(new PainelListaDto(
-                itens, pagina, tamanho, ordenadas.Count, avisos, apps, geradoEm, apps.Any(a => a.Desatualizado)));
+                itens, pagina, tamanho, ordenadas.Count, avisos, apps, geradoEm, apps.Any(a => a.Desatualizado),
+                new ContagemDasAbasDto(contagem["andamento"], contagem["prontas"], contagem["em-entrega"], contagem["aguardando"], contagem["liberadas"], contagem["todas"])));
         }
 
         // Sem `?aplicacoes=`: todas as visíveis. Com ele: só as pedidas que a pessoa pode ver (as demais somem em silêncio).
@@ -154,9 +165,13 @@ namespace Esteira.Application.Fatias.Consultas
             return visiveis.Where(a => pedidas.Contains(a.Id));
         }
 
-        private static bool DaAba(string aba, EstadoDaFatia estado) => aba switch
+        private static readonly string[] Abas = ["andamento", "prontas", "em-entrega", "aguardando", "liberadas", "todas"];
+
+        // Na Entrega aberta a Fatia deixa de estar Pronta para outra e passa à aba Em Entrega, até chegar à produção.
+        private static bool DaAba(string aba, EstadoDaFatia estado, bool naEntrega) => aba switch
         {
-            "prontas" => estado == EstadoDaFatia.ProntaParaEntrega,
+            "prontas" => estado == EstadoDaFatia.ProntaParaEntrega && !naEntrega,
+            "em-entrega" => naEntrega && estado is not (EstadoDaFatia.AguardandoLiberacao or EstadoDaFatia.Liberada or EstadoDaFatia.Excluida),
             "aguardando" => estado == EstadoDaFatia.AguardandoLiberacao,
             "liberadas" => estado == EstadoDaFatia.Liberada,
             "todas" => true,

@@ -91,6 +91,15 @@ namespace Esteira.Application.Tests.Fatias
         }
 
         [Fact]
+        public async Task A_aba_em_entrega_lista_so_a_fatia_com_entregaId_e_as_abas_vem_contadas()
+        {
+            var r = await Listar("em-entrega");
+
+            r.Value.Itens.Select(i => i.Codigo).Should().Equal("V8");
+            r.Value.Contagem.Should().Be(new ContagemDasAbasDto(Andamento: 0, Prontas: 2, EmEntrega: 1, Aguardando: 0, Liberadas: 0, Todas: 3));
+        }
+
+        [Fact]
         public async Task A_aba_prontas_nao_lista_fatia_com_entregaId()
         {
             var r = await Listar("prontas");

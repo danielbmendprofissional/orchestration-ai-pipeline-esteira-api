@@ -42,11 +42,14 @@ namespace Esteira.Application.Fatias
     // Estado da leitura de cada Aplicação consultada. `GeradoEm` nulo = nada foi lido.
     public sealed record AplicacaoDoPainelDto(Guid Id, string Nome, string Sigla, DateTimeOffset? GeradoEm, bool Desatualizado);
 
+    // Fatias por aba, com a busca e o Projeto do pedido (a aba escolhida não filtra).
+    public sealed record ContagemDasAbasDto(int Andamento, int Prontas, int EmEntrega, int Aguardando, int Liberadas, int Todas);
+
     // Resposta de GET /fatias. A página sai nos headers X-*; `Itens` é só a página pedida.
     public sealed record PainelListaDto(
         IReadOnlyList<FatiaDoPainelDto> Itens, int Pagina, int TamanhoPagina, int Total,
         IReadOnlyList<AvisoDoPainelDto> Avisos, IReadOnlyList<AplicacaoDoPainelDto> Aplicacoes,
-        DateTimeOffset? GeradoEm, bool Desatualizado)
+        DateTimeOffset? GeradoEm, bool Desatualizado, ContagemDasAbasDto? Contagem = null)
     {
         public int TotalPaginas => TamanhoPagina <= 0 ? 0 : (int)Math.Ceiling(Total / (double)TamanhoPagina);
     }
