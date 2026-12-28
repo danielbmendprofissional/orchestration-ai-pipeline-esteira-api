@@ -290,7 +290,7 @@ namespace Esteira.Application.Tests.Entregas
             ocupacoes.ObterAsync(ApiId, AmbienteDeploy.Producao, Arg.Any<CancellationToken>())
                 .Returns(OcupacaoAmbienteEntity.Reservar(null, ApiId, AmbienteDeploy.Producao, outro.Id, T0).Value!);
 
-            var r = await new RollbackDeProducao(_rollbacks, _liberacoes, _projetos, _acoes, _uow, _auditoria, _publicador, new Relogio(), ocupacoes)
+            var r = await new RollbackDeProducao(_rollbacks, _liberacoes, _projetos, _acoes, _uow, _auditoria, _publicador, new Relogio())
                 .PedirAsync(Publicador, api, Motivo, false, null, Ct);
 
             r.IsSuccess.Should().BeTrue();

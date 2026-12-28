@@ -12,12 +12,12 @@ namespace Esteira.Data.Common.Persistence.Converters
                 .HasColumnName(coluna)
                 .IsRequired(false)
                 .HasConversion(
-                    v => v == null ? null : string.Join(',', v),
-                    v => v == null ? null : v.Split(',', StringSplitOptions.RemoveEmptyEntries).ToList(),
+                    v => v == null ? null! : string.Join(',', v),
+                    v => v == null ? null! : v.Split(',', StringSplitOptions.RemoveEmptyEntries).ToList(),
                     new ValueComparer<List<string>>(
                         (a, b) => (a == null && b == null) || (a != null && b != null && a.SequenceEqual(b)),
                         v => v == null ? 0 : v.Aggregate(0, (hash, item) => HashCode.Combine(hash, item.GetHashCode())),
-                        v => v == null ? null : v.ToList()));
+                        v => v == null ? null! : v.ToList()));
 
             if (tamanhoMaximo.HasValue)
                 property.HasMaxLength(tamanhoMaximo.Value);

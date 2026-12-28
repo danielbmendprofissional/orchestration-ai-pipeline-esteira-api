@@ -144,7 +144,10 @@ namespace Esteira.Application.Entregas.Rollback
 
             var contexto = new ContextoDoRollback(entrega!.AplicacaoId, pessoa.Id, usuario.Id, pessoa.Nome, autorizado.Value);
             // Dois Reexecutar do mesmo rollback disputam a mesma chave da Ação (índice único) e o token do rollback: quem perde recebe 409.
-            return await RollbackComum.NaTransacaoAsync(uow, () => rollback.ReexecutarAsync(contexto, fluxo!, cancellationToken), RollbackErros.ReexecucaoInvalida);
+            var feito = await RollbackComum.NaTransacaoAsync(uow, () => rollback.ReexecutarAsync(contexto, fluxo!, cancellationToken), RollbackErros.ReexecucaoInvalida);
+            if (feito.IsSuccess)
+                await Esteira.Application.Entregas.Cancelamento.EventoDaEntregaE6.PublicarAsync(eventos, acessoQuery, entrega, fluxo, "em-rollback", cancellationToken);
+            return feito;
         }
     }
 }

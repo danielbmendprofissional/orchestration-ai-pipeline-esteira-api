@@ -16,8 +16,7 @@ namespace Esteira.Application.Entregas.Rollback
     // transação de quem chamou: RollbackDoProjeto, RevertidoEm, flags e Liberações do Fluxo, Ação `reverter` (outbox) e auditoria. Recusa = nada gravado.
     public sealed class RollbackDeProducao(
         IRollbackRepositorio rollbacks, ILiberacaoRepositorio liberacoes, IProjetoRepositorio projetos, IAcaoBotRepositorio acoes,
-        IUnitOfWork uow, IAuditoria auditoria, IPublishEndpoint publicador, TimeProvider relogio,
-        IOcupacaoAmbienteRepositorio? ocupacoes = null) : IRollbackDeProducao
+        IUnitOfWork uow, IAuditoria auditoria, IPublishEndpoint publicador, TimeProvider relogio) : IRollbackDeProducao
     {
         // O que se decidiu para um Fluxo antes de gravar qualquer coisa.
         private sealed record Plano(FluxoEntity Fluxo, AlvoDoRollback Alvo, bool ContractIgnorado, RollbackDoProjetoEntity Rollback);

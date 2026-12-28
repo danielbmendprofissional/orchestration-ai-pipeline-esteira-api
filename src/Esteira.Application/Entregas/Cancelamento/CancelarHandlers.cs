@@ -111,7 +111,7 @@ namespace Esteira.Application.Entregas.Cancelamento
                 new ContextoDaOrquestracao(entrega!.AplicacaoId, pessoa.Id), entrega, fluxo!, destino.Value, request.Motivo, escopo.Value,
                 new AutorDoCancelamento(usuario.Id, pessoa.Nome), cancellationToken));
             if (feito.IsSuccess)
-                await EventoDaEntregaE6.PublicarAsync(eventos, acessoQuery, entrega, fluxo, "cancelado", cancellationToken);
+                await EventoDaEntregaE6.PublicarAsync(eventos, acessoQuery, entrega!, fluxo, "cancelado", cancellationToken);
             return feito;
         }
     }
@@ -140,7 +140,7 @@ namespace Esteira.Application.Entregas.Cancelamento
                 new ContextoDaOrquestracao(entrega!.AplicacaoId, pessoa.Id), entrega, destino.Value, request.Motivo,
                 new AutorDoCancelamento(usuario.Id, pessoa.Nome), cancellationToken));
             if (feito.IsSuccess)
-                await EventoDaEntregaE6.PublicarAsync(eventos, acessoQuery, entrega, null, "cancelado", cancellationToken);
+                await EventoDaEntregaE6.PublicarAsync(eventos, acessoQuery, entrega!, null, "cancelado", cancellationToken);
             return feito;
         }
     }

@@ -17,8 +17,8 @@ namespace Esteira.Infra.Cache
 
         public async Task<T> ObterOuCriarAsync<T>(string chave, Func<Task<T>> fabrica, TimeSpan duracao, Func<T, bool>? deveGuardar = null)
         {
-            if (_cache.TryGetValue(chave, out T valor))
-                return valor;
+            if (_cache.TryGetValue(chave, out T? valor))
+                return valor!;
 
             var trava = _travas.GetOrAdd(chave, _ => new SemaphoreSlim(1, 1));
             await trava.WaitAsync();
@@ -26,12 +26,12 @@ namespace Esteira.Infra.Cache
             try
             {
                 if (_cache.TryGetValue(chave, out valor))
-                    return valor;
+                    return valor!;
 
                 valor = await fabrica();
 
                 if (deveGuardar is not null && !deveGuardar(valor))
-                    return valor;
+                    return valor!;
 
                 var opcoes = new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = duracao };
                 opcoes.RegisterPostEvictionCallback((chaveRemovida, _, _, _) => _chaves.TryRemove((string)chaveRemovida, out _));
@@ -39,7 +39,7 @@ namespace Esteira.Infra.Cache
                 _cache.Set(chave, valor, opcoes);
                 _chaves[chave] = 0;
 
-                return valor;
+                return valor!;
             }
             finally
             {

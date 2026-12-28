@@ -36,6 +36,6 @@ namespace Esteira.Api.Autenticacao
         public bool EhMor => Perfis.Contains(PerfilMor, StringComparer.OrdinalIgnoreCase);
 
         private string Claim(string tipo)
-            => _accessor.HttpContext?.User?.FindFirst(tipo)?.Value;
+            => _accessor.HttpContext?.User?.FindFirst(tipo)?.Value!; // nulo fora de uma sessão
     }
 }
