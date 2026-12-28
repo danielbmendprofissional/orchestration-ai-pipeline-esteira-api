@@ -1,3 +1,4 @@
+using Esteira.Application.Eventos;
 using Esteira.Application.Fatias.Decisoes;
 using Esteira.Application.Interfaces.Fatias;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,6 +27,7 @@ namespace Esteira.Messaging
                         segundos = opcoes.IntervaloConsultaSegundos;
 
                     await escopo.ServiceProvider.GetRequiredService<ConsultaDePipelines>().ExecutarAsync(stoppingToken);
+                    await ConferirPendentesAsync(escopo.ServiceProvider, stoppingToken);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {
@@ -43,6 +45,23 @@ namespace Esteira.Messaging
                 catch (OperationCanceledException)
                 {
                     break;
+                }
+            }
+        }
+
+        // Um escopo por pipeline, como um webhook por requisição: a falha de uma não suja nem para as outras.
+        private async Task ConferirPendentesAsync(IServiceProvider servicos, CancellationToken ct)
+        {
+            foreach (var pendente in await servicos.GetRequiredService<IPipelinesPendentesQuery>().ListarAsync(ct))
+            {
+                try
+                {
+                    using var escopo = escopos.CreateScope();
+                    await escopo.ServiceProvider.GetRequiredService<ConferenciaDePipelines>().ConferirAsync(pendente, ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    log.LogWarning("Conferência da pipeline {Pipeline} falhou ({Tipo}).", pendente.PipelineId, ex.GetType().Name);
                 }
             }
         }
