@@ -1,3 +1,4 @@
+using Esteira.Domain.Aplicacoes;
 namespace Esteira.Application.Aplicacoes
 {
     // Classe com setters (e não record posicional): a ordenação por `sort` usa as propriedades e exige projeção member-init.
@@ -9,6 +10,13 @@ namespace Esteira.Application.Aplicacoes
         public string Grupo { get; set; } = default!;
         public int QuantidadeProjetos { get; set; }
         public bool Ativa { get; set; }
+        public int EntregasAbertas { get; set; }
+
+        // Os papéis de quem pediu a lista; sai como texto em `seusPapeis`.
+        [System.Text.Json.Serialization.JsonIgnore]
+        public List<PapelAplicacao> Papeis { get; set; } = [];
+
+        public IReadOnlyList<string> SeusPapeis => Papeis.Order().Select(p => Common.Extensions.EnumKebab.Texto(p)).ToList();
     }
 
     // Texto em kebab-case (`qa`, `bloqueia`), o vocabulário da spec.

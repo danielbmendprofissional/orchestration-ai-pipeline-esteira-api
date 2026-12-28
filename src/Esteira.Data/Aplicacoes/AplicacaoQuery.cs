@@ -6,6 +6,7 @@ using Esteira.Data.Common.Persistence;
 using Esteira.Data.Common.Persistence.Extensions;
 using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Common.Resultados;
+using Esteira.Domain.Entregas;
 using Microsoft.EntityFrameworkCore;
 
 namespace Esteira.Data.Aplicacoes
@@ -20,6 +21,7 @@ namespace Esteira.Data.Aplicacoes
         {
             var projetos = contexto.Set<ProjetoEntity>();
             var papeis = contexto.Set<PapelAplicacaoEntity>();
+            var entregas = contexto.Set<EntregaEntity>();
 
             // MOR vê todas; os demais, só aquelas em que têm algum papel.
             var consulta = contexto.Set<AplicacaoEntity>()
@@ -46,7 +48,9 @@ namespace Esteira.Data.Aplicacoes
                     Sigla = a.Sigla,
                     Grupo = a.GrupoGitLabCaminho,
                     QuantidadeProjetos = projetos.Count(p => p.AplicacaoId == a.Id),
-                    Ativa = a.Ativa
+                    Ativa = a.Ativa,
+                    EntregasAbertas = entregas.Count(e => e.AplicacaoId == a.Id && e.Situacao == SituacaoEntrega.Aberta),
+                    Papeis = papeis.Where(p => p.AplicacaoId == a.Id && p.Usuario == sub).Select(p => p.Papel).ToList()
                 },
                 Padrao,
                 cancellationToken);

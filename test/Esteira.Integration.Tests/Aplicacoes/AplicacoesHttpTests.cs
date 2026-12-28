@@ -337,6 +337,10 @@ namespace Esteira.Integration.Tests.Aplicacoes
 
             doComum.EnumerateArray().Select(i => i.GetProperty("nome").GetString()).Should().Equal($"{marca}-minha");
             doMor.GetArrayLength().Should().Be(2);
+            // As colunas da lista: os papéis de quem pediu e as Entregas abertas.
+            doComum[0].GetProperty("seusPapeis").EnumerateArray().Select(p => p.GetString()).Should().Equal("membro");
+            doComum[0].GetProperty("entregasAbertas").GetInt32().Should().Be(0);
+            doMor[0].GetProperty("seusPapeis").GetArrayLength().Should().Be(0);
         }
 
         [Fact, DisplayName("Paginação inválida responde 400 antes de consultar")]
