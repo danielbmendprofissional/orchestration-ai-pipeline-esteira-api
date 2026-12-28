@@ -152,7 +152,7 @@ namespace Esteira.Domain.Entregas
 
         // E4: o bot não conseguiu disparar a pipeline da Etapa (tag em outro SHA, sem trigger token, GitLab fora).
         // nao-iniciado ou falhou -> falhou com acao-bot.falhou (idempotente na reentrega). A ocupação do Ambiente é mantida por quem chama.
-        public Result FalharNoDisparo(DateTime em)
+        public Result FalharNoDisparo(DateTime em, string codigo = CodigoFalhaDeDisparo)
         {
             // A prd, depois do Confirmar, segue em aguardando-aprovacao (com ConfirmadaEm) até o esteira-abrir: se o disparo falha aí,
             // ela também vai a falhou (senão o Fluxo fica preso e a ocupação nunca sai).
@@ -161,7 +161,7 @@ namespace Esteira.Domain.Entregas
                 return TransicaoInvalida();
 
             Estado = EstadoEtapa.Falhou;
-            CodigoFalha = CodigoFalhaDeDisparo;
+            CodigoFalha = codigo;
             Marcar(em);
             return Result.Sucesso();
         }

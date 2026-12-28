@@ -39,7 +39,23 @@ namespace Esteira.Data.Eventos
                                  select new PipelinePendente(p.Caminho, p.GrupoGitLabCaminho, p.ProjetoGitLabId, a.PipelineId!.Value))
                 .ToListAsync(cancellationToken);
 
-            return [.. etapas.Concat(acoes).Concat(rotulos).Distinct()];
+            // Disparadas pelo bot e ainda sem esteira-abrir: se falharem antes dele, só a pipeline da Ação diz.
+            var semAbertura = await (from a in contexto.Set<AcaoBotEntity>()
+                                     join f in contexto.Set<FluxoEntity>() on a.FluxoId equals f.Id
+                                     join e in contexto.Set<EtapaFluxoEntity>() on f.Id equals e.FluxoId
+                                     join p in projetos on a.ProjetoId equals p.Id
+                                     where a.PipelineId != null && a.Estado == EstadoAcaoBot.Confirmada
+                                         && (a.Tipo == TipoAcaoBot.DispararFluxo || a.Tipo == TipoAcaoBot.Promover)
+                                         && f.CanceladoEm == null && f.SuperadoEm == null
+                                         && ((a.Ambiente == AmbienteDeploy.Qa && e.Etapa == EtapaDoFluxo.Qa)
+                                             || (a.Ambiente == AmbienteDeploy.Hml && e.Etapa == EtapaDoFluxo.Hml)
+                                             || (a.Ambiente == AmbienteDeploy.Producao && e.Etapa == EtapaDoFluxo.Prd))
+                                         && (e.Estado == EstadoEtapa.NaoIniciado
+                                             || (e.Estado == EstadoEtapa.AguardandoAprovacao && e.Etapa == EtapaDoFluxo.Prd && e.ConfirmadaEm != null))
+                                     select new PipelinePendente(p.Caminho, p.GrupoGitLabCaminho, p.ProjetoGitLabId, a.PipelineId!.Value))
+                .ToListAsync(cancellationToken);
+
+            return [.. etapas.Concat(acoes).Concat(rotulos).Concat(semAbertura).Distinct()];
         }
     }
 }

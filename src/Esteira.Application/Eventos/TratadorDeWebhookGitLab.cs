@@ -101,6 +101,7 @@ namespace Esteira.Application.Eventos
             // Conclui antes de publicar: quando o front recebe o evento, a Ação já está gravada.
             await ConcluirAcaoAsync(projeto, pipelineId, status, ct);
             await SoltarReexecucaoAsync(projeto, pipelineId, status, ct);
+            await FalharSemAberturaAsync(projeto, pipelineId, status, ct);
 
             await eventos.PublicarAsync(new PipelineAtualizada(
                 projeto.AplicacaoPublicId, projeto.ProjetoPublicId, pipelineId, status,
@@ -597,6 +598,49 @@ namespace Esteira.Application.Eventos
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 log.LogWarning(ex, "Pipeline {Pipeline}: falha ao soltar a trava da Reexecução; webhook segue sem erro.", pipelineId);
+            }
+        }
+
+        // A Etapa só passa a ter pipeline quando o esteira-abrir chega. Se a pipeline que o bot disparou termina failed/canceled antes disso
+        // (runner, rede, variável faltando), a Etapa ficaria nao-iniciado para sempre, sem Reexecutar: vai a falhou aqui.
+        // Nada aqui devolve erro ao webhook; a consulta periódica tenta de novo.
+        private async Task FalharSemAberturaAsync(ProjetoDoWebhook projeto, long pipelineId, string status, CancellationToken ct)
+        {
+            var cancelada = string.Equals(status, "canceled", StringComparison.OrdinalIgnoreCase);
+            if ((!cancelada && !string.Equals(status, "failed", StringComparison.OrdinalIgnoreCase))
+                || orquestrador?.Ativo != true || entregas is null || unitOfWork is null)
+                return;
+
+            try
+            {
+                var acao = await acoes.ObterPorPipelineAsync(projeto.ProjetoId, pipelineId, TipoAcaoBot.DispararFluxo, ct)
+                    ?? await acoes.ObterPorPipelineAsync(projeto.ProjetoId, pipelineId, TipoAcaoBot.Promover, ct);
+                if (acao is not { Estado: EstadoAcaoBot.Confirmada, FluxoId: { } fluxoId, Ambiente: { } ambiente })
+                    return;
+
+                var alvo = await entregas.ObterFluxoParaDisparoAsync(fluxoId, ct);
+                if (alvo is null || !alvo.Fluxo.Vivo)
+                    return;
+
+                var etapa = alvo.Fluxo.Etapa(ambiente switch
+                {
+                    AmbienteDeploy.Qa => EtapaDoFluxo.Qa,
+                    AmbienteDeploy.Hml => EtapaDoFluxo.Hml,
+                    _ => EtapaDoFluxo.Prd
+                });
+                if (etapa.Estado == EstadoEtapa.Falhou
+                    || !etapa.FalharNoDisparo((relogio ?? TimeProvider.System).GetUtcNow().UtcDateTime,
+                        cancelada ? "pipeline.cancelada" : "pipeline.falhou").IsSuccess)
+                    return;
+
+                await unitOfWork.SaveChangesAsync();
+                await eventos.PublicarAsync(new EntregaAtualizada(projeto.AplicacaoPublicId, alvo.EntregaPublicId, alvo.Fluxo.PublicId,
+                    EnumKebab.Texto(etapa.Etapa), EnumKebab.Texto(etapa.Estado)), ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                log.LogWarning(ex, "Pipeline {Pipeline}: falha ao marcar a Etapa que não abriu.", pipelineId);
+                unitOfWork.DescartarRastreamento();
             }
         }
 
