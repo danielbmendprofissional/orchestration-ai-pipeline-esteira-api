@@ -7,6 +7,8 @@ namespace Esteira.Domain.Entregas
         Task<DeployEntity?> ObterAsync(long etapaFluxoId, string destino, CancellationToken cancellationToken = default);
 
         // Marca para gravar no SaveChanges do IUnitOfWork.
+        Task<IReadOnlyList<DeployEntity>> ListarDaEtapaAsync(long etapaFluxoId, CancellationToken cancellationToken = default);
+
         Task AdicionarAsync(DeployEntity deploy, CancellationToken cancellationToken = default);
     }
 }

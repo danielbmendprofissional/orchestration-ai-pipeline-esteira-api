@@ -58,6 +58,26 @@ namespace Esteira.Domain.Entregas
             return Result.Sucesso();
         }
 
+        // Sem o webhook da filha: a pipeline mãe espera os Destinos, então o fim dela encerra o que ainda está executando.
+        // A pipeline filha continua desconhecida e AtualizadoEm não muda, para o webhook da filha, se chegar depois, prevalecer.
+        public void EncerrarPelaMae(string? status)
+        {
+            if (Estado != EstadoDeploy.Executando)
+                return;
+
+            EstadoDeploy? novo = status switch
+            {
+                "success" => EstadoDeploy.Concluido,
+                "failed" => EstadoDeploy.Falhou,
+                "canceled" => EstadoDeploy.Cancelado,
+                _ => null
+            };
+            if (novo is null)
+                return;
+
+            Estado = novo.Value;
+        }
+
         // Reexecutar o Destino: volta a executando com a nova pipeline filha.
         public Result Reiniciar(long? pipelineId, DateTime em)
         {

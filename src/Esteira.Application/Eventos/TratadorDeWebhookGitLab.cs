@@ -378,6 +378,21 @@ namespace Esteira.Application.Eventos
             return null;
         }
 
+        // O status por Destino vem do webhook da pipeline filha; sem ele, o fim da mãe vale para todos no sucesso e, na falha,
+        // só quando há um Destino (com vários não dá para saber qual falhou).
+        private async Task EncerrarDeploysAsync(long etapaFluxoId, string status, CancellationToken ct)
+        {
+            if (deploys is null)
+                return;
+
+            var daEtapa = await deploys.ListarDaEtapaAsync(etapaFluxoId, ct);
+            if (daEtapa is null || (status != "success" && daEtapa.Count != 1))
+                return;
+
+            foreach (var deploy in daEtapa)
+                deploy.EncerrarPelaMae(status);
+        }
+
         // E1b: a Etapa só é exibição, então nada aqui devolve erro ao webhook (no-op com log, sem corpo). Casa por id da
         // pipeline e Projeto, nunca por SHA ou ref. Conflito de concorrência: recarrega o vencedor e reaplica uma vez.
         private async Task AplicarNaEtapaAsync(ProjetoDoWebhook projeto, long pipelineId, string status, string? finishedAt, CancellationToken ct)
@@ -412,6 +427,8 @@ namespace Esteira.Application.Eventos
                     }
                     if ((etapa.Estado, etapa.CodigoFalha) == antes)
                         return;
+
+                    await EncerrarDeploysAsync(etapa.Id, status, ct);
 
                     // E4 (critério 10): a prd concluida solta a ocupação da produção (e promove a fila), na mesma gravação da Etapa.
                     // falhou/bloqueada mantêm a ocupação.

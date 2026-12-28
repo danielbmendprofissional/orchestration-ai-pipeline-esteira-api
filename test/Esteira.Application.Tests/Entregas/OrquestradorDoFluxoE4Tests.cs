@@ -244,6 +244,23 @@ namespace Esteira.Application.Tests.Entregas
             _fila.Linhas.Should().BeEmpty();
         }
 
+        [Fact, DisplayName("qa aprovado com o hml desligado no cadastro pula o hml e deixa a prd esperando o Publicador, sem reserva nem Ação")]
+        public async Task AprovarQaComHmlDesligado()
+        {
+            _projetos.ObterAmbienteAsync(ProjetoId, AmbienteDeploy.Hml, Arg.Any<CancellationToken>())
+                .Returns(AmbienteProjetoEntity.Criar(ProjetoId, AmbienteDeploy.Hml, false).Value);
+            var fluxo = NovoFluxo();
+            Aprovada(fluxo, EtapaDoFluxo.Qa);
+
+            var r = await Orquestrador().AoAprovarAsync(Contexto, fluxo, fluxo.Etapa(EtapaDoFluxo.Qa), Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            fluxo.Etapa(EtapaDoFluxo.Hml).Estado.Should().Be(EstadoEtapa.Pulada);
+            fluxo.Etapa(EtapaDoFluxo.Prd).Estado.Should().Be(EstadoEtapa.AguardandoAprovacao);
+            _ocupacoes.Linhas.Should().BeEmpty();
+            _pedidas.Should().BeEmpty();
+        }
+
         [Fact, DisplayName("5: qa aprovado com o hml ocupado por outro Fluxo entra na fila do hml, sem Ação nem reserva")]
         public async Task AprovarQaComHmlOcupado()
         {

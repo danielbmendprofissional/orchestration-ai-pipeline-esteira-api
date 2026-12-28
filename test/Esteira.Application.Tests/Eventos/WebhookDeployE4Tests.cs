@@ -117,6 +117,33 @@ namespace Esteira.Application.Tests.Eventos
             return d;
         }
 
+        [Theory, DisplayName("sem o webhook da filha, o fim da mãe encerra o Destino único")]
+        [InlineData("success", EstadoDeploy.Concluido)]
+        [InlineData("failed", EstadoDeploy.Falhou)]
+        public async Task FimDaMae_EncerraODestinoUnico(string status, EstadoDeploy esperado)
+        {
+            EtapaExecutando(EtapaDoFluxo.Qa);
+            var deploy = DeployExecutando(EtapaDoFluxo.Qa);
+            _deploys.ListarDaEtapaAsync(_fluxo.Etapa(EtapaDoFluxo.Qa).Id, Arg.Any<CancellationToken>()).Returns([deploy]);
+
+            (await Tratador().TratarAsync("Pipeline Hook", Corpo(status), Ct)).IsSuccess.Should().BeTrue();
+
+            deploy.Estado.Should().Be(esperado);
+        }
+
+        [Fact, DisplayName("mãe que falha com vários Destinos não diz qual falhou: ficam como estão")]
+        public async Task MaeFalhou_ComVariosDestinos_NaoEncerra()
+        {
+            EtapaExecutando(EtapaDoFluxo.Qa);
+            var um = DeployExecutando(EtapaDoFluxo.Qa);
+            var outro = DeployExecutando(EtapaDoFluxo.Qa, "outro");
+            _deploys.ListarDaEtapaAsync(_fluxo.Etapa(EtapaDoFluxo.Qa).Id, Arg.Any<CancellationToken>()).Returns([um, outro]);
+
+            (await Tratador().TratarAsync("Pipeline Hook", Corpo("failed"), Ct)).IsSuccess.Should().BeTrue();
+
+            new[] { um.Estado, outro.Estado }.Should().AllBeEquivalentTo(EstadoDeploy.Executando);
+        }
+
         [Trait("Fatia", "X8")]
         [Fact, DisplayName("10: Etapa prd que fica concluida chama AoLiberarAsync(producao) com o Projeto e quem abriu a Entrega, antes do commit")]
         public async Task PrdConcluida_Libera()

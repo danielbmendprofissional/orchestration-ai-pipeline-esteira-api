@@ -30,6 +30,18 @@ namespace Esteira.Application.Entregas.Orquestracao
             if (etapa.Etapa != EtapaDoFluxo.Qa || etapa.Estado != EstadoEtapa.Concluido || await InertoAsync(fluxo, cancellationToken))
                 return Result.Sucesso();
 
+            // HML desligado no cadastro do Projeto: a Etapa é pulada e a produção passa direto para a vez do Publicador.
+            if (await projetos.ObterAmbienteAsync(fluxo.ProjetoId, AmbienteDeploy.Hml, cancellationToken) is { Habilitado: false })
+            {
+                var agora = relogio.GetUtcNow().UtcDateTime;
+                var pulada = fluxo.Etapa(EtapaDoFluxo.Hml).Pular("Esteira", "HML desligado no cadastro do Projeto", agora);
+                if (!pulada.IsSuccess)
+                    return pulada;
+
+                Auditar(contexto, fluxo, AmbienteDeploy.Hml, "pulou (desligado no cadastro)");
+                return fluxo.AplicarAprovacao(agora);
+            }
+
             return await ReservarOuEnfileirarAsync(contexto, fluxo, AmbienteDeploy.Hml, cancellationToken);
         }
 
