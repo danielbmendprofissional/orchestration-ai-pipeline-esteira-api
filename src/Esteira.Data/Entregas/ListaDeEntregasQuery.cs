@@ -90,9 +90,7 @@ namespace Esteira.Data.Entregas
             var rollbacks = contexto.Set<RollbackDoProjetoEntity>();
             return grupo switch
             {
-                GruposDeEntrega.Abertas => consulta.Where(e => e.Situacao == SituacaoEntrega.Aberta
-                    || (e.Situacao == SituacaoEntrega.Encerrada
-                        && e.Fluxos.Any(f => f.RevertidoEm != null && rollbacks.Any(r => r.ProjetoId == f.ProjetoId && r.EncerradoEm == null && r.Estado != EstadoDoRollback.Concluido)))),
+                GruposDeEntrega.Abertas => EmAndamento(contexto, consulta),
                 GruposDeEntrega.Concluidas => consulta.Where(e => e.Situacao == SituacaoEntrega.Encerrada
                     && !(e.Fluxos.Any() && e.Fluxos.All(f => f.SuperadoEm != null))
                     && !e.Fluxos.Any(f => f.RevertidoEm != null && rollbacks.Any(r => r.ProjetoId == f.ProjetoId && r.EncerradoEm == null && r.Estado != EstadoDoRollback.Concluido))),
@@ -100,6 +98,15 @@ namespace Esteira.Data.Entregas
                     || (e.Situacao == SituacaoEntrega.Encerrada && e.Fluxos.Any() && e.Fluxos.All(f => f.SuperadoEm != null))),
                 _ => consulta
             };
+        }
+
+        // "Abertas" para a lista e o painel: a Entrega aberta e a encerrada com rollback ainda em andamento.
+        internal static IQueryable<EntregaEntity> EmAndamento(EsteiraReadContext contexto, IQueryable<EntregaEntity> consulta)
+        {
+            var rollbacks = contexto.Set<RollbackDoProjetoEntity>();
+            return consulta.Where(e => e.Situacao == SituacaoEntrega.Aberta
+                || (e.Situacao == SituacaoEntrega.Encerrada
+                    && e.Fluxos.Any(f => f.RevertidoEm != null && rollbacks.Any(r => r.ProjetoId == f.ProjetoId && r.EncerradoEm == null && r.Estado != EstadoDoRollback.Concluido))));
         }
 
         // As Entregas da página, na ordem dela, lidas em lote.

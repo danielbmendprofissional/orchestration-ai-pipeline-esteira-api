@@ -33,7 +33,7 @@ namespace Esteira.Integration.Tests.Entregas
             Props(doc, "FluxoDaEntregaDto").Should().Contain(["cancelamento", "rollback", "alvoDoRollback"]);
             Props(doc, "AlvoDoRollbackDto").Should().BeEquivalentTo(["sha", "versao"]);
             Props(doc, "CancelamentoDoFluxoDto").Should().BeEquivalentTo(["destino", "motivo", "por", "em"]);
-            Props(doc, "RollbackDoFluxoDto").Should().BeEquivalentTo(["estado", "shaAlvo", "motivo", "por", "contractIgnorado"]);
+            Props(doc, "RollbackDoFluxoDto").Should().BeEquivalentTo(["estado", "shaAlvo", "motivo", "por", "contractIgnorado", "pipelineUrl"]);
             Props(doc, "FatiaDaEntregaDto").Should().Contain("comContract");
             Props(doc, "PermissoesDoFluxoDto").Should().Contain(["podeCancelar", "podeReverter", "podeVoltarEntrega", "motivoDeNaoPoder", "podeDesvincular", "podeCancelarEntrega"]);
         }

@@ -10,6 +10,7 @@ using Esteira.Application.Interfaces.Usuario;
 using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Common.Base;
 using Esteira.Domain.Entregas;
+using Esteira.Domain.Fatias;
 using NSubstitute;
 
 namespace Esteira.Application.Tests.Entregas
@@ -88,12 +89,14 @@ namespace Esteira.Application.Tests.Entregas
             anterior.Etapa(EtapaDoFluxo.Prd).AplicarStatusDaPipeline("success", T0.AddMinutes(1));
             return anterior;
         }
+        private OrquestracaoDaLeitura? _orquestracao;
+
         private async Task<EntregaDto> Ler(bool e6, params RollbackDoProjetoEntity[] rollbacks) => await Ler(e6, null, rollbacks);
 
         private async Task<EntregaDto> Ler(bool e6, IReadOnlyList<FluxoEntity>? doProjeto, params RollbackDoProjetoEntity[] rollbacks)
         {
             _query.ObterAsync(_entrega.PublicId, Arg.Any<CancellationToken>()).Returns(new EntregaParaLeitura(
-                _entrega, Guid.NewGuid(), "App", "Quem Abriu", [new ProjetoDoFluxo(ProjetoId, Guid.NewGuid(), "api", "g/api")], Rollbacks: rollbacks, FluxosDosProjetos: doProjeto));
+                _entrega, Guid.NewGuid(), "App", "Quem Abriu", [new ProjetoDoFluxo(ProjetoId, Guid.NewGuid(), "api", "g/api")], Rollbacks: rollbacks, FluxosDosProjetos: doProjeto, Orquestracao: _orquestracao));
             var opcoes = new OpcoesFalsas(e6);
             var handler = new ObterEntregaHandler(_query, _autorizacao, _gitlab, _pessoas, _usuario, opcoes, opcoes);
 
@@ -119,6 +122,20 @@ namespace Esteira.Application.Tests.Entregas
             var f = e.Fluxos.Single();
             f.Estado.Should().Be("em-rollback");
             f.Rollback.Should().Be(new RollbackDoFluxoDto("pedido", Sha, "motivo do rollback", "Beltrano", true));
+        }
+
+        [Fact, DisplayName("o rollback traz o link da pipeline da Ação `reverter` mais recente do Fluxo")]
+        public async Task LinkDaPipelineDoRollback()
+        {
+            ConcluirProducao();
+            _fluxo.RegistrarReversao(500, T0.AddHours(1)).IsSuccess.Should().BeTrue();
+            var acao = Id(AcaoBotEntity.CriarDeFluxo(AppId, ProjetoId, FluxoId, TipoAcaoBot.Reverter, AmbienteDeploy.Producao, 1, 4, T0, shaAlvo: Sha).Value, 900);
+            acao.RegistrarPipeline(777);
+            _orquestracao = new OrquestracaoDaLeitura([], [], [], new Dictionary<long, Guid>(), Reversoes: [acao]);
+
+            var f = (await Ler(true, Rollback())).Fluxos.Single();
+
+            f.Rollback!.PipelineUrl.Should().Be("https://gitlab.exemplo.com/g/api/-/pipelines/777");
         }
 
         [Fact, DisplayName("14: rollback encerrado (a correção foi publicada) não deixa o Fluxo em em-rollback, mas segue na leitura")]

@@ -61,7 +61,9 @@ namespace Esteira.Application.Entregas.Queries.Obter
         IReadOnlyDictionary<long, Guid> PublicIdsDosFluxos, IReadOnlyDictionary<long, QaDoSuperador>? QaDosSuperadores = null,
         IReadOnlyDictionary<long, IReadOnlyList<string>>? VersoesDosProjetos = null, IReadOnlyDictionary<long, AcaoBotEntity>? UltimaAcaoDeRotulo = null,
         // X6 (critério 8): as Ações `reexecutar` dos Fluxos da Entrega, para a leitura aplicar a trava de segundo clique da rota.
-        IReadOnlyList<AcaoBotEntity>? Reexecucoes = null);
+        IReadOnlyList<AcaoBotEntity>? Reexecucoes = null,
+        // As Ações `reverter` dos Fluxos da Entrega: guardam a pipeline de cada rollback.
+        IReadOnlyList<AcaoBotEntity>? Reversoes = null);
 
     // E4.8: o qa de quem superou outro Fluxo (pode ser de outra Entrega): estado e se algum Deploy dele já concluiu.
     public sealed record QaDoSuperador(EstadoEtapa Estado, bool TemDeployConcluido);
@@ -121,7 +123,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
     public sealed record CancelamentoDoFluxoDto(string Destino, string Motivo, string Por, DateTime Em);
 
     // E6.5: Estado em kebab-case (pedido, executando, concluido, falhou); `Por` é o nome de quem pediu.
-    public sealed record RollbackDoFluxoDto(string Estado, string ShaAlvo, string Motivo, string Por, bool ContractIgnorado);
+    public sealed record RollbackDoFluxoDto(string Estado, string ShaAlvo, string Motivo, string Por, bool ContractIgnorado, string? PipelineUrl = null);
 
     public sealed record EntregaDto(
         Guid Id, IdNomeDto Aplicacao, NomeDto AbertaPor, DateTime AbertaEm, string Estado, string? VezDe, IReadOnlyList<FluxoDaEntregaDto> Fluxos,
@@ -226,7 +228,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
                     e4b ? VersaoDoFluxo(f, projeto, o) : null,
                     FlagsDeProducao(dadosE7, f),
                     e6 ? LeituraDoCancelamentoERollback.Cancelamento(f) : null,
-                    e6 ? LeituraDoCancelamentoERollback.Rollback(f, rollbacks) : null,
+                    e6 ? LeituraDoCancelamentoERollback.Rollback(f, rollbacks, MontarUrl(projeto?.Caminho, PipelineDoRollback(o, f.Id))) : null,
                     e6 ? LeituraDoCancelamentoERollback.Alvo(f, contextoE6) : null);
             }).ToList();
 
@@ -347,6 +349,9 @@ namespace Esteira.Application.Entregas.Queries.Obter
 
         private static Guid? PublicIdDoFluxo(OrquestracaoDaLeitura? o, long? fluxoId)
             => fluxoId is { } id && o is not null && o.PublicIdsDosFluxos.TryGetValue(id, out var publicId) ? publicId : null;
+
+        private static long? PipelineDoRollback(OrquestracaoDaLeitura? o, long fluxoId)
+            => o?.Reversoes?.Where(a => a.FluxoId == fluxoId && a.PipelineId is not null).OrderByDescending(a => a.Id).FirstOrDefault()?.PipelineId;
 
         // Só o servidor monta: GitLab:Url absoluta http(s) + caminho do Projeto (cada segmento escapado) + id numérico da pipeline.
         private string? MontarUrl(string? caminho, long? pipelineId)

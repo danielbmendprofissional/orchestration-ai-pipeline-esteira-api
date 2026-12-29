@@ -30,9 +30,10 @@ namespace Esteira.Application.Entregas.Queries.Obter
                 : null;
 
         // O rollback mais recente do Fluxo (por Id: o Reexecutar mantém o mesmo; um Fluxo só é revertido uma vez).
-        public static RollbackDoFluxoDto? Rollback(FluxoEntity fluxo, IReadOnlyList<RollbackDoProjetoEntity> rollbacks)
+        public static RollbackDoFluxoDto? Rollback(
+            FluxoEntity fluxo, IReadOnlyList<RollbackDoProjetoEntity> rollbacks, string? pipelineUrl = null)
             => rollbacks.Where(r => r.FluxoRevertidoId == fluxo.Id).OrderByDescending(r => r.Id).FirstOrDefault() is { } r
-                ? new RollbackDoFluxoDto(EnumKebab.Texto(r.Estado), r.ShaAlvo, r.Motivo, r.PedidoPorNome, r.ContractIgnorado)
+                ? new RollbackDoFluxoDto(EnumKebab.Texto(r.Estado), r.ShaAlvo, r.Motivo, r.PedidoPorNome, r.ContractIgnorado, pipelineUrl)
                 : null;
 
         // O que a leitura precisa além da Entrega: Fluxos dos Projetos (alvo, `contract`, "mais recente"), dependências e os Projetos (DaPropriaEsteira).

@@ -23,8 +23,10 @@ namespace Esteira.Data.Entregas
             var escopo = ListaDeEntregasQuery.Escopo(contexto, filtro, sub, ehMor);
             var abertas = escopo.Where(e => e.Situacao == SituacaoEntrega.Aberta);
 
-            var total = await abertas.CountAsync(cancellationToken);
-            var aplicacoes = await abertas.Select(e => e.AplicacaoId).Distinct().CountAsync(cancellationToken);
+            var emAndamento = ListaDeEntregasQuery.EmAndamento(contexto, escopo);
+
+            var total = await emAndamento.CountAsync(cancellationToken);
+            var aplicacoes = await emAndamento.Select(e => e.AplicacaoId).Distinct().CountAsync(cancellationToken);
 
             var inicio = semanas[0];
             var fim = semanas[^1].AddDays(7);
