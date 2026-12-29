@@ -160,6 +160,9 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<string>("HerdadaDe")
+                        .HasColumnType("text");
+
                     b.Property<long>("PipelineGitLabId")
                         .HasColumnType("bigint");
 

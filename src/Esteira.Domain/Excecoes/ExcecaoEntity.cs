@@ -24,7 +24,7 @@ namespace Esteira.Domain.Excecoes
     // Uma Exceção do lote: o Achado vem da última pipeline do Ambiente; `Ambiente` é o da Etapa; o motivo e `OrdenadaPor` são da ordem.
     public sealed record NovoLoteDeExcecao(
         long AplicacaoId, string ChaveDoTipo, string AchadoTitulo, string AchadoFonte, string? AchadoRegraId, SeveridadeAchado AchadoSeveridade,
-        AmbienteDeploy Ambiente, DateOnly ValidaAte, string Motivo, string OrdenadaPor, long? EntregaId, long? FluxoId);
+        IReadOnlyList<AmbienteDeploy> Ambientes, DateOnly ValidaAte, string Motivo, string OrdenadaPor, long? EntregaId, long? FluxoId);
 
     // Exceção (E2b, spec 04-excecoes.md): cobre um tipo de Achado numa Aplicação, nos Ambientes marcados, até ValidaAte.
     // Vencida não é estado: deriva de ValidaAte na leitura. Texto de terceiro/pessoa nunca é interpretado nem logado.
@@ -130,7 +130,7 @@ namespace Esteira.Domain.Excecoes
             return Result.Sucesso();
         }
 
-        // Exceção do lote: já nasce `ativa` (risco-aceito, um Ambiente), decidida por quem aceitou o lote. Não é autoaprovação.
+        // Exceção do lote: já nasce `ativa` (risco-aceito, nos Ambientes da ordem), decidida por quem aceitou o lote. Não é autoaprovação.
         public static Result<ExcecaoEntity> DoLote(NovoLoteDeExcecao novo, PessoaDaExcecao pessoa, DateTime em)
         {
             Guard.AgainstNull(novo, nameof(novo));
@@ -142,7 +142,7 @@ namespace Esteira.Domain.Excecoes
 
             var criada = Pedir(new NovoPedidoDeExcecao(
                 novo.AplicacaoId, novo.ChaveDoTipo, novo.AchadoTitulo, novo.AchadoFonte, novo.AchadoRegraId, novo.AchadoSeveridade,
-                TipoExcecao.RiscoAceito, [novo.Ambiente], novo.ValidaAte, novo.Motivo, null, novo.EntregaId, novo.FluxoId), pessoa, em);
+                TipoExcecao.RiscoAceito, novo.Ambientes, novo.ValidaAte, novo.Motivo, null, novo.EntregaId, novo.FluxoId), pessoa, em);
             if (!criada.IsSuccess)
                 return criada;
 

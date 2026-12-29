@@ -45,7 +45,7 @@ namespace Esteira.Api.Controllers
                 : new ObjectResult(resultado);
         }
 
-        public sealed record ExcecaoEmLoteRequest(string? OrdenadoPor, string? Motivo, string? ValidaAte);
+        public sealed record ExcecaoEmLoteRequest(string? OrdenadoPor, string? Motivo, string? ValidaAte, string[]? Ambientes = null);
 
         // Lote: só Publicador da Aplicação ou MOR. `etapa` = qa, hml ou prd. Nada é criado em nenhum erro.
         [HttpPost("~/api/v1/entregas/{entregaId:guid}/fluxos/{fluxoId:guid}/etapas/{etapa}/excecoes-em-lote")]
@@ -59,7 +59,7 @@ namespace Esteira.Api.Controllers
             Guid entregaId, Guid fluxoId, string etapa, [FromBody] ExcecaoEmLoteRequest corpo, CancellationToken cancellationToken)
         {
             DateOnly? validaAte = DateOnly.TryParseExact(corpo.ValidaAte, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var data) ? data : null;
-            return await mediator.Send(new AceitarExcecaoEmLoteCommand(entregaId, fluxoId, etapa, corpo.OrdenadoPor, corpo.Motivo, validaAte), cancellationToken);
+            return await mediator.Send(new AceitarExcecaoEmLoteCommand(entregaId, fluxoId, etapa, corpo.OrdenadoPor, corpo.Motivo, validaAte, corpo.Ambientes), cancellationToken);
         }
 
         // Os tipos que o lote cobriria agora (mesma permissão do POST).

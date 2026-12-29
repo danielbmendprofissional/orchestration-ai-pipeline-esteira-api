@@ -17,7 +17,8 @@ namespace Esteira.Application.Excecoes
 {
     // Campos anuláveis de propósito: a ausência vira `excecao.corpo-invalido` (422), não 400 genérico de binding.
     public sealed record AceitarExcecaoEmLoteCommand(
-        Guid EntregaId, Guid FluxoId, string Etapa, string? OrdenadoPor, string? Motivo, DateOnly? ValidaAte) : IRequest<Result<ResultadoDoLote>>;
+        Guid EntregaId, Guid FluxoId, string Etapa, string? OrdenadoPor, string? Motivo, DateOnly? ValidaAte,
+        IReadOnlyList<string>? Ambientes = null) : IRequest<Result<ResultadoDoLote>>;
 
     public sealed record ResultadoDoLote(int Criadas, int JaCobertas, bool EtapaLiberada);
 
@@ -57,6 +58,11 @@ namespace Esteira.Application.Excecoes
                 return EntregaErros.NaoEncontrada;
             var (etapa, ambiente) = alvo.Value;
 
+            // Sem a lista, vale só o Ambiente da Etapa. Com ela, o da Etapa tem de estar junto (senão o lote não a liberaria).
+            var ambientes = AlvoDoLote.Ambientes(request.Ambientes, ambiente);
+            if (ambientes is null)
+                return ExcecaoErros.CorpoInvalido("Informe os Ambientes (qa, hml, producao), incluindo o da Etapa.");
+
             var localizada = await lote.LocalizarEtapaAsync(request.EntregaId, request.FluxoId, etapa, cancellationToken);
             if (localizada is null)
                 return EntregaErros.NaoEncontrada;
@@ -76,8 +82,14 @@ namespace Esteira.Application.Excecoes
             try
             {
                 // 3. Trava, e só então relê Achados e vigentes: o lote concorrente que perdeu a corrida enxerga o do vencedor.
-                await lote.TravarAsync(localizada.AplicacaoId, ambiente, cancellationToken);
-                var cobertas = await vigentes.ObterChavesCobertasAsync(localizada.AplicacaoId, ambiente, cancellationToken);
+                // Sempre na mesma ordem, para dois lotes com Ambientes em comum não se travarem um ao outro.
+                var cobertasPorAmbiente = new Dictionary<AmbienteDeploy, IReadOnlySet<string>>();
+                foreach (var a in ambientes)
+                {
+                    await lote.TravarAsync(localizada.AplicacaoId, a, cancellationToken);
+                    cobertasPorAmbiente[a] = await vigentes.ObterChavesCobertasAsync(localizada.AplicacaoId, a, cancellationToken);
+                }
+                var cobertas = cobertasPorAmbiente[ambiente];
                 var politica = await aplicacoes.ObterPoliticaAsync(localizada.AplicacaoId, ParaPolitica(ambiente), cancellationToken);
                 var analises = await reavaliacao.ListarAnalisesDoBloqueioAsync(localizada.FluxoId, ambiente, cancellationToken);
 
@@ -99,7 +111,8 @@ namespace Esteira.Application.Excecoes
                 foreach (var tipo in selecao.ACriar)
                 {
                     var nova = ExcecaoEntity.DoLote(new NovoLoteDeExcecao(
-                        localizada.AplicacaoId, tipo.ChaveDoTipo, tipo.Titulo, tipo.Fonte, tipo.RegraId, tipo.Severidade, ambiente,
+                        localizada.AplicacaoId, tipo.ChaveDoTipo, tipo.Titulo, tipo.Fonte, tipo.RegraId, tipo.Severidade,
+                        ambientes.Where(a => !cobertasPorAmbiente[a].Contains(tipo.ChaveDoTipo)).ToList(),
                         request.ValidaAte!.Value, request.Motivo!, request.OrdenadoPor!, null, localizada.FluxoId), pessoa, em);
                     if (!nova.IsSuccess)
                     {
@@ -131,7 +144,7 @@ namespace Esteira.Application.Excecoes
             {
                 try
                 {
-                    liberada = await reavaliador.ReavaliarAsync(localizada.AplicacaoId, [ambiente], cancellationToken) > 0;
+                    liberada = await reavaliador.ReavaliarAsync(localizada.AplicacaoId, ambientes, cancellationToken) > 0;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -154,6 +167,21 @@ namespace Esteira.Application.Excecoes
             "prd" => (EtapaDoFluxo.Prd, AmbienteDeploy.Producao),
             _ => null
         };
+
+        // Nulo = lista inválida ou sem o Ambiente da Etapa.
+        public static List<AmbienteDeploy>? Ambientes(IReadOnlyList<string>? pedidos, AmbienteDeploy daEtapa)
+        {
+            if (pedidos is null)
+                return [daEtapa];
+
+            var lidos = new SortedSet<AmbienteDeploy>();
+            foreach (var texto in pedidos)
+            {
+                if (!EnumKebab.TentarLer<AmbienteDeploy>(texto, out var lido) || !lidos.Add(lido))
+                    return null;
+            }
+            return lidos.Contains(daEtapa) ? [.. lidos] : null;
+        }
 
         public static AmbientePolitica Politica(AmbienteDeploy a) => a switch
         {

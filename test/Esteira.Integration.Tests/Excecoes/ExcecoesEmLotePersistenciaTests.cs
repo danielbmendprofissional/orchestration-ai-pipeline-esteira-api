@@ -15,6 +15,9 @@ using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Esteira.Domain.Analises;
 
+using Esteira.Application.Analises.Queries;
+using Esteira.Data.Analises;
+
 namespace Esteira.Integration.Tests.Excecoes
 {
     // E2b.4, "Concorrência" (c): dois lotes simultâneos nunca duplicam tipo vigente do mesmo Ambiente. PostgreSQL real, barreira de verdade.
@@ -83,6 +86,32 @@ namespace Esteira.Integration.Tests.Excecoes
 
             await Gravar(EscopoAnalise.Artefato, 6000);
             (await Ler()).Should().Equal((EscopoAnalise.Artefato, 6000L, 1));
+        }
+
+        [Fact, DisplayName("21: o achado do qa vai para a produção marcado como do qa e a tela diz por qual Exceção passou")]
+        public async Task AchadoDoQaNaProducao()
+        {
+            var c = await new ExcecoesHttp(infra).CriarAsync();
+            var fluxoId = c.Pipeline.Fluxo.Id;
+            await using var escrita = ContextoDoCadastro.Novo(infra);
+            escrita.Add(AnaliseEntity.Criar(fluxoId, AmbienteDeploy.Qa, EscopoAnalise.Artefato, null, "opengrep", TipoAnalise.Ferramenta, VereditoAnalise.Aprovado,
+                null, 5000, ExcecoesHttp.Agora, [new NovoAchado(SeveridadeAchado.Media, "titulo", "r1", null, null, null)]).Value);
+            await escrita.SaveChangesAsync(Ct);
+
+            var doQa = await new AnaliseRepositorio(escrita).ListarArtefatoDoQaAsync(fluxoId, Ct);
+            escrita.Add(doQa.Should().ContainSingle().Subject.Herdar(AmbienteDeploy.Producao, 5001, ExcecoesHttp.Agora));
+            var excecao = ExcecaoEntity.DoLote(new NovoLoteDeExcecao(c.Id, "opengrep:r1", "titulo", "opengrep", "r1", SeveridadeAchado.Media,
+                [AmbienteDeploy.Producao], DateOnly.FromDateTime(DateTime.UtcNow).AddDays(30), new string('m', 20), "Diretoria", null, fluxoId),
+                new PessoaDaExcecao("sub", "Paula"), DateTime.UtcNow).Value;
+            escrita.Add(excecao);
+            await escrita.SaveChangesAsync(Ct);
+
+            await using var leitura = ContextoDoCadastro.NovoLeitura(infra);
+            var tela = await new AnaliseLeituraQuery(leitura).AnalisesDaEtapaAsync(fluxoId, AmbienteDeploy.Producao, Ct);
+
+            tela.Analises.Should().ContainSingle().Which.HerdadaDe.Should().Be("qa");
+            tela.Analises[0].Contagem.Media.Should().Be(1);
+            tela.Liberados.Should().ContainSingle().Which.Should().Be(new LiberadoDto(excecao.PublicId, "media", "titulo", 1));
         }
 
         [Fact, DisplayName("Corrida real: dois lotes simultâneos na mesma Etapa não duplicam tipo vigente; um cria, o outro vê tudo já coberto")]

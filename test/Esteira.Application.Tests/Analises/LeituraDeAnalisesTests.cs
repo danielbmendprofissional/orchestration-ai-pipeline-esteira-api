@@ -36,7 +36,7 @@ namespace Esteira.Application.Tests.Analises
         [InlineData("prd", AmbienteDeploy.Producao)]
         public async Task MapeiaEtapa(string etapa, AmbienteDeploy esperado)
         {
-            var dto = new AnalisesDaEtapaDto(null, []);
+            var dto = new AnalisesDaEtapaDto(null, [], []);
             _query.AnalisesDaEtapaAsync(30, esperado, Arg.Any<CancellationToken>()).Returns(dto);
 
             var r = await Etapa().Handle(new ObterAnalisesDaEtapaQuery(_entrega, _fluxo, etapa), Ct);
@@ -77,7 +77,7 @@ namespace Esteira.Application.Tests.Analises
         public async Task Mor()
         {
             _autorizacao.ObterAcessoAsync(7, Arg.Any<CancellationToken>()).Returns(new AcessoAplicacao(true, []));
-            _query.AnalisesDaEtapaAsync(30, AmbienteDeploy.Qa, Arg.Any<CancellationToken>()).Returns(new AnalisesDaEtapaDto(null, []));
+            _query.AnalisesDaEtapaAsync(30, AmbienteDeploy.Qa, Arg.Any<CancellationToken>()).Returns(new AnalisesDaEtapaDto(null, [], []));
 
             var r = await Etapa().Handle(new ObterAnalisesDaEtapaQuery(_entrega, _fluxo, "qa"), Ct);
 

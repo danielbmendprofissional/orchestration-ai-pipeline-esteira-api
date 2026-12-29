@@ -11,6 +11,9 @@ namespace Esteira.Application.Analises
             long fluxoId, AmbienteDeploy ambiente, EscopoAnalise escopo, long pipelineGitLabId,
             IReadOnlyList<AnaliseEntity> novas, CancellationToken cancellationToken = default);
 
+        // Análises de artefato (com Achados, sem tracking) da última pipeline que analisou o Fluxo em qa: o que a promoção não roda de novo.
+        Task<IReadOnlyList<AnaliseEntity>> ListarArtefatoDoQaAsync(long fluxoId, CancellationToken cancellationToken = default);
+
         // Cria a decisão ou sobrescreve a do mesmo Fluxo + Ambiente + Momento + pipeline.
         Task RegistrarDecisaoAsync(
             long fluxoId, AmbienteDeploy ambiente, MomentoDoGate momento, AvaliacaoDoGate avaliacao,

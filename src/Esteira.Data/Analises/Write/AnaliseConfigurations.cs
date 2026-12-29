@@ -20,6 +20,7 @@ namespace Esteira.Data.Analises.Write
             b.Property(x => x.Veredito).HasConversion(new EnumKebabConverter<VereditoAnalise>());
             b.Property(x => x.DestinoNome).HasMaxLength(AnaliseEntity.MaxDestino);
             b.Property(x => x.Fonte).HasMaxLength(64).IsRequired();
+            b.Property(x => x.HerdadaDe).HasConversion(new EnumKebabConverter<AmbienteDeploy>());
             b.Property(x => x.CustoUsd).HasPrecision(12, 4);
             // Reenvio do mesmo job substitui (nunca duplica). Destino nulo conta como igual ('') no índice.
             b.HasIndex(x => new { x.FluxoId, x.Ambiente, x.Escopo, x.Fonte, x.DestinoNome, x.PipelineGitLabId }).IsUnique().AreNullsDistinct(false);

@@ -45,7 +45,7 @@ namespace Esteira.Application.Excecoes
             foreach (var tipo in selecao.ACriar)
             {
                 var nova = ExcecaoEntity.DoLote(new NovoLoteDeExcecao(
-                    pedido.AplicacaoId, tipo.ChaveDoTipo, tipo.Titulo, tipo.Fonte, tipo.RegraId, tipo.Severidade, pedido.AmbienteAlvo,
+                    pedido.AplicacaoId, tipo.ChaveDoTipo, tipo.Titulo, tipo.Fonte, tipo.RegraId, tipo.Severidade, [pedido.AmbienteAlvo],
                     pedido.ValidaAte, pedido.Motivo, pedido.OrdenadoPor, null, pedido.FluxoId), pessoa, pedido.Em);
                 if (!nova.IsSuccess)
                     return ExcecaoErros.CorpoInvalido(nova.Errors[0].Message);

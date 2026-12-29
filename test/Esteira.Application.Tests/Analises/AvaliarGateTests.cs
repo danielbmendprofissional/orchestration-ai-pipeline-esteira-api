@@ -77,6 +77,29 @@ namespace Esteira.Application.Tests.Analises
             });
         }
 
+        private void NoQaHavia(params (string Fonte, string Severidade)[] achados)
+            => _analises.ListarArtefatoDoQaAsync(30, Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<AnaliseEntity>>(achados
+                .Select(a => AnaliseEntity.Criar(30, AmbienteDeploy.Qa, EscopoAnalise.Artefato, null, a.Fonte, TipoAnalise.Ferramenta, VereditoAnalise.Aprovado,
+                    0.5m, 500, T0, [new NovoAchado(Enum.Parse<SeveridadeAchado>(a.Severidade), "achado do qa", "r1", null, null, null)]).Value).ToList()));
+
+        [Theory, DisplayName("21: HML e production avaliam o que o qa achou com as ferramentas que não rodaram agora, marcado como herdado do qa")]
+        [InlineData("hml", AmbienteDeploy.Hml)]
+        [InlineData("production", AmbienteDeploy.Producao)]
+        public async Task Promocao_TrazOsAchadosDoQa(string env, AmbienteDeploy ambiente)
+        {
+            _fluxo.Etapa(EtapaDoFluxo.Hml).IniciarExecucao(555, T0);
+            _fluxo.Etapa(EtapaDoFluxo.Prd).IniciarExecucao(555, T0);
+            NoQaHavia(("opengrep", "Alta"), ("trivy-image", "Critica"));
+
+            var r = await Handler().ExecutarAsync(Caminho, Corpo("promocao", env, analises: [Analise("trivy-image")]), Ct);
+
+            // A Alta do opengrep bloqueia; a Crítica antiga do trivy-image não vale, porque ele rodou agora e não achou nada.
+            Esperar(r, "gate.bloqueado");
+            _gravadas.Select(a => (a.Fonte, a.Ambiente, a.HerdadaDe, a.CustoUsd, a.PipelineGitLabId)).Should().BeEquivalentTo(
+                [("trivy-image", ambiente, (AmbienteDeploy?)null, (decimal?)null, 555L), ("opengrep", ambiente, AmbienteDeploy.Qa, null, 555L)]);
+            _gravadas.Single(a => a.Fonte == "opengrep").Achados.Should().ContainSingle().Which.ChaveDoTipo.Should().Be("opengrep:r1");
+        }
+
         private static T Id<T>(T entidade, long id) where T : EntityBase
         {
             typeof(EntityBase).GetProperty(nameof(EntityBase.Id), BindingFlags.Instance | BindingFlags.Public)!.SetValue(entidade, id);

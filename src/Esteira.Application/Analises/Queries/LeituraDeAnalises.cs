@@ -19,9 +19,14 @@ namespace Esteira.Application.Analises.Queries
 
     public sealed record AnaliseDaEtapaDto(
         Guid Id, string Escopo, string Fonte, string Tipo, string Veredito, string? Destino, decimal? CustoUsd, DateTime RecebidaEm,
-        ContagemDaAnaliseDto Contagem);
+        ContagemDaAnaliseDto Contagem, string? HerdadaDe = null);
 
-    public sealed record AnalisesDaEtapaDto(DecisaoDaEtapaDto? Gate, IReadOnlyList<AnaliseDaEtapaDto> Analises);
+    // Achado que a Etapa deixou passar por uma Exceção vigente do Ambiente: a tela avisa e leva até ela.
+    public sealed record LiberadoDto(Guid ExcecaoId, string Severidade, string Titulo, int Achados);
+
+    public sealed record AnalisesDaEtapaDto(
+        DecisaoDaEtapaDto? Gate, IReadOnlyList<AnaliseDaEtapaDto> Analises,
+        [property: System.Text.Json.Serialization.JsonRequired] IReadOnlyList<LiberadoDto> Liberados);
 
     // Texto de terceiro: devolvido como texto puro.
     // E2b: `ChaveDoTipo` é o que o pedido de Exceção cita; `Coberto`/`ExcecaoId` marcam o Achado coberto por Exceção vigente do Ambiente

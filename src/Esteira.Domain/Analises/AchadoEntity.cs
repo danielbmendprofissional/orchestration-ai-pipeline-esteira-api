@@ -51,6 +51,17 @@ namespace Esteira.Domain.Analises
             });
         }
 
+        internal AchadoEntity Copiar() => new()
+        {
+            Severidade = Severidade,
+            Titulo = Titulo,
+            RegraId = RegraId,
+            Arquivo = Arquivo,
+            Linha = Linha,
+            Descricao = Descricao,
+            ChaveDoTipo = ChaveDoTipo
+        };
+
         private static string CalcularChave(string fonte, NovoAchado novo)
         {
             var complemento = string.IsNullOrWhiteSpace(novo.RegraId)

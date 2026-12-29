@@ -299,7 +299,7 @@ namespace Esteira.Integration.Tests.Analises
             }
             v1["paths"]!["/api/v1/entregas/{entregaId}/fluxos/{fluxoId}/analises/{analiseId}/achados"]!["get"]!["responses"]!.AsObject().ContainsKey("400").Should().BeTrue();
             var schemas = v1["components"]!["schemas"]!.AsObject();
-            schemas["AnalisesDaEtapaDto"]!["properties"]!.AsObject().Select(p => p.Key).Should().BeEquivalentTo(["gate", "analises"]);
+            schemas["AnalisesDaEtapaDto"]!["properties"]!.AsObject().Select(p => p.Key).Should().BeEquivalentTo(["gate", "analises", "liberados"]);
             schemas["AchadoDto"]!["properties"]!.AsObject().Select(p => p.Key)
                 .Should().BeEquivalentTo(["severidade", "titulo", "regraId", "arquivo", "linha", "descricao", "chaveDoTipo", "coberto", "excecaoId"]);
 

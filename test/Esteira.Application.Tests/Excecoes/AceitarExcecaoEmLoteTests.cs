@@ -101,6 +101,33 @@ namespace Esteira.Application.Tests.Excecoes
             e.Autoaprovacao.Should().BeFalse();
         }
 
+        [Fact, DisplayName("9: o lote vale nos Ambientes marcados, pula onde o tipo já está coberto e reavalia todos")]
+        public async Task ValeNosAmbientesMarcados()
+        {
+            _vigentes.ObterChavesCobertasAsync(AplicacaoId, AmbienteDeploy.Producao, Arg.Any<CancellationToken>())
+                .Returns(Task.FromResult<IReadOnlySet<string>>(new HashSet<string> { "opengrep:r2" }));
+
+            var r = await Handler().Handle(Ordem() with { Ambientes = ["producao", "qa"] }, Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            _gravadas.Single(e => e.ChaveDoTipo == "opengrep:r1").Ambientes.Should().Equal(AmbienteDeploy.Qa, AmbienteDeploy.Producao);
+            _gravadas.Single(e => e.ChaveDoTipo == "opengrep:r2").Ambientes.Should().Equal(AmbienteDeploy.Qa);
+            await _c.Reavaliador.Received(1).ReavaliarAsync(AplicacaoId,
+                Arg.Is<IReadOnlyCollection<AmbienteDeploy>>(a => a.Count == 2), Arg.Any<CancellationToken>());
+        }
+
+        [Theory, DisplayName("10: Ambientes sem o da Etapa, repetidos, desconhecidos ou vazios é corpo inválido")]
+        [InlineData("producao")]
+        [InlineData("qa,qa")]
+        [InlineData("qa,review")]
+        [InlineData("")]
+        public async Task AmbientesInvalidos(string lista)
+        {
+            var r = await Handler().Handle(Ordem() with { Ambientes = lista.Split(',', StringSplitOptions.RemoveEmptyEntries) }, Ct);
+
+            await NadaCriadoAsync(r, "excecao.corpo-invalido", TipoErro.Failure);
+        }
+
         [Fact, DisplayName("9: a lista da tela segue a Política: com Média 0, o Médio entra; o que já está coberto não")]
         public async Task ListaSegueAPolitica()
         {

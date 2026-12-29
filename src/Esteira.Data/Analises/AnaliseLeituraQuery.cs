@@ -60,7 +60,7 @@ namespace Esteira.Data.Analises
             if (doDeploy < doArtefato)
                 doDeploy = null;
             if (doArtefato is null && doDeploy is null)
-                return new AnalisesDaEtapaDto(null, []);
+                return new AnalisesDaEtapaDto(null, [], []);
 
             var itens = await analises
                 .Where(a => (a.Escopo == EscopoAnalise.Artefato && a.PipelineGitLabId == doArtefato)
@@ -68,7 +68,7 @@ namespace Esteira.Data.Analises
                 .OrderBy(a => a.Escopo).ThenBy(a => a.Fonte).ThenBy(a => a.DestinoNome).ThenBy(a => a.Id)
                 .Select(a => new
                 {
-                    a.PublicId, a.Escopo, a.Fonte, a.Tipo, a.Veredito, a.DestinoNome, a.CustoUsd, a.RecebidaEm,
+                    a.Id, a.PublicId, a.HerdadaDe, a.Escopo, a.Fonte, a.Tipo, a.Veredito, a.DestinoNome, a.CustoUsd, a.RecebidaEm,
                     Critica = a.Achados.Count(x => x.Severidade == SeveridadeAchado.Critica),
                     Alta = a.Achados.Count(x => x.Severidade == SeveridadeAchado.Alta),
                     Media = a.Achados.Count(x => x.Severidade == SeveridadeAchado.Media),
@@ -84,7 +84,30 @@ namespace Esteira.Data.Analises
                 Juntar(gate, resultado),
                 itens.Select(a => new AnaliseDaEtapaDto(
                     a.PublicId, EnumKebab.Texto(a.Escopo), a.Fonte, EnumKebab.Texto(a.Tipo), EnumKebab.Texto(a.Veredito),
-                    a.DestinoNome, a.CustoUsd, a.RecebidaEm, new ContagemDaAnaliseDto(a.Critica, a.Alta, a.Media, a.Baixa, a.Info))).ToList());
+                    a.DestinoNome, a.CustoUsd, a.RecebidaEm, new ContagemDaAnaliseDto(a.Critica, a.Alta, a.Media, a.Baixa, a.Info),
+                    a.HerdadaDe is { } de ? EnumKebab.Texto(de) : null)).ToList(),
+                await LiberadosAsync(itens.Select(a => a.Id).ToList(), cancellationToken));
+        }
+
+        private async Task<IReadOnlyList<LiberadoDto>> LiberadosAsync(List<long> analiseIds, CancellationToken cancellationToken)
+        {
+            // Todas as Análises são do mesmo Fluxo e Ambiente: as cobertas de uma valem para as outras.
+            var cobertas = await CobertasDaAnaliseAsync(analiseIds[0], cancellationToken);
+            if (cobertas.Count == 0)
+                return [];
+
+            var chaves = cobertas.Keys.ToList();
+            var achados = await contexto.Set<AchadoEntity>()
+                .Where(a => analiseIds.Contains(a.AnaliseId) && chaves.Contains(a.ChaveDoTipo) && a.Severidade != SeveridadeAchado.Info)
+                .Select(a => new { a.ChaveDoTipo, a.Severidade, a.Titulo })
+                .ToListAsync(cancellationToken);
+            return achados
+                .GroupBy(a => a.ChaveDoTipo)
+                .Select(g => (g.Key, Pior: g.OrderByDescending(a => a.Severidade == SeveridadeAchado.Critica ? 4 : a.Severidade == SeveridadeAchado.Alta ? 3
+                    : a.Severidade == SeveridadeAchado.Media ? 2 : 1).First(), Total: g.Count()))
+                .OrderBy(x => x.Pior.Titulo, StringComparer.Ordinal)
+                .Select(x => new LiberadoDto(cobertas[x.Key], EnumKebab.Texto(x.Pior.Severidade), x.Pior.Titulo, x.Total))
+                .ToList();
         }
 
         private async Task<DecisaoDoGateEntity?> UltimaDecisaoAsync(

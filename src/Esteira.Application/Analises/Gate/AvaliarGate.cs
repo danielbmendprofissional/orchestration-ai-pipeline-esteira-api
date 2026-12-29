@@ -123,7 +123,15 @@ namespace Esteira.Application.Analises.Gate
             if (politica is null)
                 return Result<GateResposta>.Falha(new Erro("politica.nao-encontrada", "A Aplicação não tem Política para este Ambiente.", TipoErro.Conflict));
             var cobertas = await excecoes.ObterChavesCobertasAsync(entrega.AplicacaoId, ambiente, cancellationToken);
-            var avaliacao = AvaliadorDoGate.Avaliar(Construir(fluxo.Id, ambiente, corpo, pipelineId, default)!, politica, cobertas, MomentoDoGate.Gate);
+            // HML e production avaliam também o que o qa achou no mesmo SHA com as ferramentas que não rodaram agora (a promoção só
+            // analisa a imagem). Sem isso o achado de código some depois do qa e a Política do Ambiente nunca o vê.
+            var rodaramAgora = corpo.Analises.Select(a => a.Fonte).ToHashSet(StringComparer.Ordinal);
+            IReadOnlyList<AnaliseEntity> doQa = ambiente == AmbienteDeploy.Qa ? [] : await analises.ListarArtefatoDoQaAsync(fluxo.Id, cancellationToken);
+            var herdadas = doQa.Where(a => !rodaramAgora.Contains(a.Fonte)).ToList();
+            List<AnaliseEntity> Montar(DateTime quando) =>
+                [.. Construir(fluxo.Id, ambiente, corpo, pipelineId, quando)!, .. herdadas.Select(a => a.Herdar(ambiente, pipelineId, quando))];
+
+            var avaliacao = AvaliadorDoGate.Avaliar(Montar(default), politica, cobertas, MomentoDoGate.Gate);
 
             var etapa = fluxo.Etapa(EtapaDoAmbiente(ambiente));
             var bloquear = avaliacao.Decisao == DecisaoGate.Bloqueado && opcoes?.E1bLigada == true;
@@ -133,7 +141,7 @@ namespace Esteira.Application.Analises.Gate
             for (var tentativa = 1; tentativa <= Tentativas && !gravou; tentativa++)
             {
                 var em = relogio.GetUtcNow().UtcDateTime;
-                await analises.SubstituirAsync(fluxo.Id, ambiente, EscopoAnalise.Artefato, pipelineId, Construir(fluxo.Id, ambiente, corpo, pipelineId, em)!, cancellationToken);
+                await analises.SubstituirAsync(fluxo.Id, ambiente, EscopoAnalise.Artefato, pipelineId, Montar(em), cancellationToken);
                 await analises.RegistrarDecisaoAsync(fluxo.Id, ambiente, MomentoDoGate.Gate, avaliacao, pipelineId, em, cancellationToken);
                 bloqueou = bloquear && etapa.Bloquear(avaliacao.Motivo!, em).IsSuccess;
                 AuditoriaDaDecisao.Registrar(auditoria, entrega.AplicacaoId, etapa, avaliacao, pipelineId,

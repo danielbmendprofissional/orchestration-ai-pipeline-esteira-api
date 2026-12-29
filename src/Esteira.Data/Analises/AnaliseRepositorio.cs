@@ -22,6 +22,15 @@ namespace Esteira.Data.Analises
             await contexto.Set<AnaliseEntity>().AddRangeAsync(novas, cancellationToken);
         }
 
+        public async Task<IReadOnlyList<AnaliseEntity>> ListarArtefatoDoQaAsync(long fluxoId, CancellationToken cancellationToken = default)
+        {
+            var doQa = contexto.Set<AnaliseEntity>()
+                .Where(a => a.FluxoId == fluxoId && a.Ambiente == AmbienteDeploy.Qa && a.Escopo == EscopoAnalise.Artefato);
+            var ultima = await doQa.MaxAsync(a => (long?)a.PipelineGitLabId, cancellationToken);
+            return await doQa.AsNoTracking().Include(a => a.Achados).AsSplitQuery()
+                .Where(a => a.PipelineGitLabId == ultima).OrderBy(a => a.Id).ToListAsync(cancellationToken);
+        }
+
         public async Task RegistrarDecisaoAsync(
             long fluxoId, AmbienteDeploy ambiente, MomentoDoGate momento, AvaliacaoDoGate avaliacao,
             long pipelineGitLabId, DateTime em, CancellationToken cancellationToken = default)

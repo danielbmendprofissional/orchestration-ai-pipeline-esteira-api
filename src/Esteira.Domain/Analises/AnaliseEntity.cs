@@ -29,6 +29,27 @@ namespace Esteira.Domain.Analises
         public long PipelineGitLabId { get; private set; }
         public DateTime RecebidaEm { get; private set; }
         public IReadOnlyList<AchadoEntity> Achados => _achados;
+        // Cópia trazida de outro Ambiente do mesmo Fluxo (a ferramenta não rodou neste): diz de onde veio. Nulo = rodou aqui.
+        public AmbienteDeploy? HerdadaDe { get; private set; }
+
+        // Mesmo SHA, outro Ambiente: a ferramenta de código não roda na promoção, mas o que ela achou segue valendo. Sem custo, para não somar duas vezes.
+        public AnaliseEntity Herdar(AmbienteDeploy destino, long pipelineGitLabId, DateTime em)
+        {
+            var copia = new AnaliseEntity
+            {
+                FluxoId = FluxoId,
+                Ambiente = destino,
+                Escopo = Escopo,
+                Fonte = Fonte,
+                Tipo = Tipo,
+                Veredito = Veredito,
+                PipelineGitLabId = pipelineGitLabId,
+                RecebidaEm = em,
+                HerdadaDe = HerdadaDe ?? Ambiente
+            };
+            copia._achados.AddRange(_achados.Select(a => a.Copiar()));
+            return copia;
+        }
 
         public static Result<AnaliseEntity> Criar(
             long fluxoId, AmbienteDeploy ambiente, EscopoAnalise escopo, string? destinoNome, string fonte, TipoAnalise tipo,
