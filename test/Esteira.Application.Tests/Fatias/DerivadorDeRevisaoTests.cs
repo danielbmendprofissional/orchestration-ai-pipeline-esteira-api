@@ -41,6 +41,20 @@ namespace Esteira.Application.Tests.Fatias
         private static RevisaoDaFatia Derivar(AcessoAplicacao acesso, FatiaLida fatia, params AcaoNaFatia[] acoes)
             => DerivadorDeRevisao.Derivar(acesso, App, fatia, acoes, Modelo);
 
+        [Theory]
+        [InlineData("g/loja/loja-front", null, "https://loja-front-p2.preview.exemplo.com")]
+        [InlineData("g/loja/loja-front", "web", "https://loja-web-p2.preview.exemplo.com")]
+        public void Link_do_review_usa_o_dominio_e_a_app_do_projeto_de_front(string caminho, string? appName, string esperado)
+        {
+            var app = App with { Projetos = [new ProjetoNoPainel(RepositorioFatia.Frontend, 2, caminho, 200, appName)] };
+            var fatia = Fatia(EstadoDaFatia.EmRevisao, [RepositorioFatia.Frontend], Mr(RepositorioFatia.Frontend, 8));
+
+            var r = DerivadorDeRevisao.Derivar(Acesso(PapelAplicacao.Membro), app, fatia,
+                [Acao(TipoAcaoBot.AbrirReview, EstadoAcaoBot.Confirmada, RepositorioFatia.Frontend)], "https://{dominio}-{app}-{fatia}.preview.exemplo.com");
+
+            r.Review.Link.Should().Be(esperado);
+        }
+
         [Fact]
         public void Membro_pode_abrir_review_mas_nao_decidir_e_o_motivo_e_o_papel()
         {

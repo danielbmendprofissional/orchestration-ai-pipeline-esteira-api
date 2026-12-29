@@ -1,3 +1,4 @@
+using Esteira.Application.Aplicacoes;
 using Esteira.Application.Entregas.Pipeline;
 using Esteira.Application.Interfaces.Aplicacoes;
 using Esteira.Application.Interfaces.Auditoria;
@@ -111,10 +112,7 @@ namespace Esteira.Application.Entregas.Liberacao
         // Mesma convenção do template-ci (deploy/kubernetes.yml); o Destino pode sobrepor repositório, branch e pasta.
         private (string Repositorio, string Branch, string Overlay) Local(string caminhoDoProjeto, IReadOnlyDictionary<string, string> configuracao)
         {
-            var partes = caminhoDoProjeto.Split('/', StringSplitOptions.RemoveEmptyEntries);
-            var nome = partes[^1];
-            var dominio = partes.Length > 1 ? partes[^2] : string.Empty;
-            var app = nome.StartsWith($"{dominio}-", StringComparison.Ordinal) ? nome[(dominio.Length + 1)..] : nome;
+            var (dominio, app) = NomeDaApp.De(caminhoDoProjeto, configuracao.GetValueOrDefault("APP_NAME"));
             string Valor(string chave, string padrao)
                 => configuracao.TryGetValue(chave, out var valor) && !string.IsNullOrWhiteSpace(valor) ? valor.Trim() : padrao;
 

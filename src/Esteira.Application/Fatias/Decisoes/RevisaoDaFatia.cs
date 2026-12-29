@@ -61,7 +61,7 @@ namespace Esteira.Application.Fatias.Decisoes
             var alvos = abertas.GroupBy(m => m.Repositorio).OrderBy(g => g.Key).Select(g => g.OrderBy(m => m.Iid).First())
                 .Select(m => (Mr: m, ProjetoId: app.Projetos.FirstOrDefault(p => p.Repositorio == m.Repositorio)?.Id ?? 0)).ToList();
 
-            var review = DerivarReview(fatia, daFatia, alvos, urlModelo);
+            var review = DerivarReview(app, fatia, daFatia, alvos, urlModelo);
             var decisao = DerivarDecisao(daFatia);
             var emAndamento = daFatia.Any(a => a.Tipo is TipoAcaoBot.Aprovar or TipoAcaoBot.Reprovar or TipoAcaoBot.Reabrir && a.Estado is EstadoAcaoBot.Pedida or EstadoAcaoBot.Executando);
 
@@ -112,7 +112,7 @@ namespace Esteira.Application.Fatias.Decisoes
         }
 
         private static ReviewDaFatiaDto DerivarReview(
-            FatiaLida fatia, List<AcaoNaFatia> daFatia, List<(MrDaGaveta Mr, long ProjetoId)> alvos, string? urlModelo)
+            AplicacaoNoPainel app, FatiaLida fatia, List<AcaoNaFatia> daFatia, List<(MrDaGaveta Mr, long ProjetoId)> alvos, string? urlModelo)
         {
             // Estado de cada MR-alvo pela última Ação de abrir-review que não foi cancelada.
             var estados = alvos.Select(a => daFatia
@@ -123,7 +123,7 @@ namespace Esteira.Application.Fatias.Decisoes
                 return new ReviewDaFatiaDto("nenhum", null);
 
             if (estados.All(e => e == EstadoAcaoBot.Confirmada))
-                return new ReviewDaFatiaDto("aberto", fatia.Repositorios.Contains(RepositorioFatia.Frontend) ? MontarLink(urlModelo, fatia.Codigo) : null);
+                return new ReviewDaFatiaDto("aberto", fatia.Repositorios.Contains(RepositorioFatia.Frontend) ? MontarLink(urlModelo, fatia.Codigo, app.Projetos.FirstOrDefault(p => p.Repositorio == RepositorioFatia.Frontend)) : null);
 
             return new ReviewDaFatiaDto(estados.Any(e => e == EstadoAcaoBot.Falhou) ? "falhou" : "pedido", null);
         }
@@ -138,14 +138,23 @@ namespace Esteira.Application.Fatias.Decisoes
             return decisoes.LastOrDefault()?.Estado == EstadoAcaoBot.Falhou ? "falhou" : "nenhuma";
         }
 
-        // `https` com `{fatia}`; o código entra em minúsculo e só se for letra, número ou hífen. Inválido = sem link (nunca erro).
-        private static string? MontarLink(string? modelo, string codigo)
+        // `https` com `{fatia}` e, se o modelo pedir, `{dominio}` e `{app}` do Projeto de front. O código entra em minúsculo e só se
+        // for letra, número ou hífen. Inválido = sem link (nunca erro).
+        private static string? MontarLink(string? modelo, string codigo, ProjetoNoPainel? front)
         {
             if (string.IsNullOrWhiteSpace(modelo) || !modelo.Contains("{fatia}", StringComparison.Ordinal)
                 || codigo.Length == 0 || !codigo.All(c => char.IsAsciiLetterOrDigit(c) || c == '-'))
                 return null;
 
             var url = modelo.Trim().Replace("{fatia}", codigo.ToLowerInvariant(), StringComparison.Ordinal);
+            if (front is not null)
+            {
+                var (dominio, nome) = NomeDaApp.De(front.Caminho, front.AppName);
+                url = url.Replace("{dominio}", dominio, StringComparison.Ordinal).Replace("{app}", nome, StringComparison.Ordinal);
+            }
+
+            if (url.Contains('{', StringComparison.Ordinal))
+                return null;
             return Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.Host.Length > 0 ? url : null;
         }
     }

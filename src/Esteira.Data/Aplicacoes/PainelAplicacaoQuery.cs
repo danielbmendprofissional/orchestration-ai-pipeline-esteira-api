@@ -28,10 +28,19 @@ namespace Esteira.Data.Aplicacoes
                     .ToListAsync(cancellationToken))
                 .ToLookup(p => p.AplicacaoId);
 
+            var idsDeProjeto = projetos.SelectMany(g => g).Select(p => p.Id).ToList();
+            var destinosDeQa = (await contexto.Set<DestinoEntity>()
+                    .Where(d => idsDeProjeto.Contains(d.ProjetoId) && d.Ambiente == AmbienteDeploy.Qa)
+                    .OrderBy(d => d.Ordem).ThenBy(d => d.Id)
+                    .Select(d => new { d.ProjetoId, d.Configuracao })
+                    .ToListAsync(cancellationToken))
+                .ToLookup(d => d.ProjetoId, d => d.Configuracao);
+
             return apps.Select(a => new AplicacaoNoPainel(
                 a.PublicId, a.Nome, a.Sigla, a.GrupoGitLabCaminho, a.WorkspaceGitLabId, a.WorkspaceGitLabCaminho,
                 projetos[a.Id].Select(p => new ProjetoNoPainel(
-                    p.Stack == Stack.Dotnet ? RepositorioFatia.Api : RepositorioFatia.Frontend, p.ProjetoGitLabId, p.Caminho, p.Id)).ToList(), a.PrazoLimpezaDias))
+                    p.Stack == Stack.Dotnet ? RepositorioFatia.Api : RepositorioFatia.Frontend, p.ProjetoGitLabId, p.Caminho, p.Id,
+                    destinosDeQa[p.Id].Select(c => c.GetValueOrDefault("APP_NAME")).FirstOrDefault(v => !string.IsNullOrWhiteSpace(v)))).ToList(), a.PrazoLimpezaDias))
                 .ToList();
         }
     }
