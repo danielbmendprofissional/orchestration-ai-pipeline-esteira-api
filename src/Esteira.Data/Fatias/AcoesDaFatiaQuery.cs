@@ -24,7 +24,7 @@ namespace Esteira.Data.Fatias
                 join pe in contexto.Set<PessoaEntity>() on a.PedidaPorPessoaId equals pe.Id
                 where aplicacoes.Contains(app.PublicId)
                 orderby a.PedidaEm, a.Id
-                select new { App = app.PublicId, a.PublicId, a.FatiaCodigo, a.Tipo, a.Estado, a.ProjetoId, p.Stack, a.MrIid, pe.Nome, a.PedidaEm, a.AtualizadaEm, a.CodigoErro, a.Comentario })
+                select new { App = app.PublicId, a.PublicId, a.FatiaCodigo, a.Tipo, a.Estado, a.ProjetoId, p.Stack, a.MrIid, pe.Nome, a.PedidaEm, a.AtualizadaEm, a.CodigoErro, a.Comentario, a.PipelineId })
                 .ToListAsync(cancellationToken);
 
             return linhas.GroupBy(l => l.App).ToDictionary(
@@ -32,7 +32,7 @@ namespace Esteira.Data.Fatias
                 g => (IReadOnlyList<AcaoNaFatia>)g.Select(l => new AcaoNaFatia(
                     l.PublicId, l.FatiaCodigo, l.Tipo, l.Estado, l.ProjetoId,
                     l.Stack == Stack.Dotnet ? RepositorioFatia.Api : l.Stack == Stack.Angular ? RepositorioFatia.Frontend : null,
-                    l.MrIid, l.Nome, l.PedidaEm, l.AtualizadaEm, l.CodigoErro, l.Comentario)).ToList());
+                    l.MrIid, l.Nome, l.PedidaEm, l.AtualizadaEm, l.CodigoErro, l.Comentario, l.PipelineId)).ToList());
         }
     }
 }

@@ -178,6 +178,12 @@ namespace Esteira.Application.Fatias.Decisoes
         public RevisaoDaFatia? Montar(AplicacaoNoPainel app, FatiaLida fatia)
             => _ligado && _porAplicacao.TryGetValue(app.Id, out var x) ? DerivadorDeRevisao.Derivar(x.Acesso, app, fatia, x.Acoes, _urlModelo) : null;
 
+        // A pipeline do review pedido por último nesta Fatia (só o Projeto Angular cria uma).
+        public AcaoNaFatia? UltimoReviewComPipeline(AplicacaoNoPainel app, string codigo)
+            => _ligado && _porAplicacao.TryGetValue(app.Id, out var x)
+                ? x.Acoes.LastOrDefault(a => a.Tipo == TipoAcaoBot.AbrirReview && a.PipelineId is not null && string.Equals(a.FatiaCodigo, codigo, StringComparison.OrdinalIgnoreCase))
+                : null;
+
         internal static ContextoDeRevisao Ligado(string? urlModelo, Dictionary<Guid, (AcessoAplicacao, IReadOnlyList<AcaoNaFatia>)> porAplicacao)
             => new(urlModelo, porAplicacao, true);
     }

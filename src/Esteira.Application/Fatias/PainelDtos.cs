@@ -11,7 +11,13 @@ namespace Esteira.Application.Fatias
         bool Flag = true, IReadOnlyList<string>? DependeDe = null, Guid? EntregaId = null,
         LiberacaoDoPainelDto? Liberacao = null, PermissoesDaLiberacaoDto? Permissoes = null,
         bool Contract = false, ExclusaoDaFatiaDto? Exclusao = null,
-        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Aviso = null);
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Aviso = null,
+        // Só nas Fatias Em revisão: as MRs abertas com o CI de cada uma, e a pipeline do review pedido (a mais nova).
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<MrEmRevisaoDto>? Mrs = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? PipelineDoReview = null);
+
+    // `Ci`: o status da pipeline da MR como o GitLab devolve (nulo = sem pipeline).
+    public sealed record MrEmRevisaoDto(string Repositorio, long Iid, string? Link, string? Ci);
 
     // E8: a Fatia excluída enquanto Pronta (`FatiaExcluida`); só com `Features:E8` ligada. `IssueDeLimpeza` nulo = o GitLab falhou ao criar.
     // `PodePedirLimpeza` (JSON `podePedirLimpeza`): sem issue, com workspace cadastrado e a pessoa com `ExcluirFatia` (a linha Excluída tem `podeExcluir=false`).

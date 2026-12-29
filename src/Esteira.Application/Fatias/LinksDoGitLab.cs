@@ -34,6 +34,9 @@ namespace Esteira.Application.Fatias
         public string? Mr(string? projeto, long iid)
             => iid > 0 ? Montar(projeto, "merge_requests", iid.ToString()) : null;
 
+        public string? Pipeline(string? projeto, long id)
+            => id > 0 ? Montar(projeto, "pipelines", id.ToString(System.Globalization.CultureInfo.InvariantCulture)) : null;
+
         public string? Commit(string? projeto, string? sha)
             => sha is not null && ShaSeguro().IsMatch(sha) ? Montar(projeto, "commit", sha) : null;
 

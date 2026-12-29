@@ -73,6 +73,28 @@ namespace Esteira.Application.Tests.Fatias
             => new ObterGavetaHandler(_apps, _painel, _usuario, new LinksDoGitLab("https://gitlab.exemplo.com"), revisao)
                 .Handle(new ObterGavetaQuery(App.Id, "P2"), Ct);
 
+        // Tela de Reviews: a aba `em-revisao` traz as MRs com o CI e a pipeline do review pedido.
+        [Fact]
+        public async Task Aba_em_revisao_traz_as_MRs_abertas_e_a_pipeline_do_review()
+        {
+            _acoes.ListarAsync(Arg.Any<IReadOnlyList<Guid>>(), Arg.Any<CancellationToken>()).Returns(new Dictionary<Guid, IReadOnlyList<AcaoNaFatia>>
+            {
+                [App.Id] =
+                [
+                    new AcaoNaFatia(Guid.NewGuid(), "P2", TipoAcaoBot.AbrirReview, EstadoAcaoBot.Pedida, 1, RepositorioFatia.Api, 3, "Ana",
+                        DateTime.UtcNow, DateTime.UtcNow, null, null, PipelineId: 77),
+                ],
+            });
+
+            var r = await new ListarFatiasHandler(_apps, _painel, _usuario, Revisao(true), links: new LinksDoGitLab("https://gitlab.exemplo.com"))
+                .Handle(new ListarFatiasQuery(new PaginacaoDto { TamanhoPagina = 100 }, "em-revisao", null, null, null), Ct);
+
+            var linha = r.Value.Itens.Should().ContainSingle().Subject;
+            linha.Mrs.Should().ContainSingle().Which.Should().Be(
+                new MrEmRevisaoDto("api", 3, "https://gitlab.exemplo.com/g/alfa/api/-/merge_requests/3", "success"));
+            linha.PipelineDoReview.Should().Be("https://gitlab.exemplo.com/g/alfa/api/-/pipelines/77");
+        }
+
         [Fact]
         public async Task Lista_com_flag_ligada_traz_acoes_review_e_decisao_da_linha()
         {

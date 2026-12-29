@@ -20,7 +20,7 @@ namespace Esteira.Application.Fatias.Consultas
     public static class PainelErros
     {
         public static readonly Erro AbaInvalida = new(
-            "painel.aba-invalida", "A aba deve ser 'andamento', 'prontas', 'em-entrega' ou 'todas'.", TipoErro.Validation);
+            "painel.aba-invalida", "A aba deve ser 'andamento', 'em-revisao', 'prontas', 'em-entrega' ou 'todas'.", TipoErro.Validation);
 
         public static readonly Erro ProjetoInvalido = new(
             "painel.projeto-invalido", "O projeto deve ser 'api' ou 'frontend'.", TipoErro.Validation);
@@ -52,7 +52,7 @@ namespace Esteira.Application.Fatias.Consultas
 
     public sealed class ListarFatiasHandler(
         IPainelAplicacaoQuery aplicacoes, IPainelDeFatias painel, IUsuarioAtual usuario, RevisaoDoPainel? revisao = null, SobreposicaoDaLiberacao? liberacoes = null,
-        IEntregasDasFatiasQuery? entregas = null, Esteira.Application.Entregas.IOpcoesDaEntrega? opcoes = null)
+        IEntregasDasFatiasQuery? entregas = null, Esteira.Application.Entregas.IOpcoesDaEntrega? opcoes = null, LinksDoGitLab? links = null)
         : IRequestHandler<ListarFatiasQuery, Result<PainelListaDto>>
     {
         private static readonly string[] Ordenaveis = ["aplicacao", "codigo", "titulo", "estado", "risco"];
@@ -63,7 +63,7 @@ namespace Esteira.Application.Fatias.Consultas
 
             var aba = string.IsNullOrWhiteSpace(request.Aba) ? "andamento" : request.Aba.Trim().ToLowerInvariant();
             var e7b = liberacoes?.Ligada ?? false;
-            if (aba is not ("andamento" or "prontas" or "em-entrega" or "todas") && !(e7b && aba is "aguardando" or "liberadas"))
+            if (aba is not ("andamento" or "em-revisao" or "prontas" or "em-entrega" or "todas") && !(e7b && aba is "aguardando" or "liberadas"))
                 erros.Add(PainelErros.AbaInvalida);
 
             RepositorioFatia? projeto = null;
@@ -137,7 +137,10 @@ namespace Esteira.Application.Fatias.Consultas
                     if (!DaAba(aba, estado, naEntrega))
                         continue;
 
-                    linhas.Add((Linha(app, f, contextoRevisao.Montar(app, f), estado, liberacao, permissoes, entregaId == Guid.Empty ? null : entregaId, exclusao), app.Nome, atual, estado));
+                    var linha = Linha(app, f, contextoRevisao.Montar(app, f), estado, liberacao, permissoes, entregaId == Guid.Empty ? null : entregaId, exclusao);
+                    if (estado == EstadoDaFatia.EmRevisao)
+                        linha = ComRevisao(linha, app, f, contextoRevisao);
+                    linhas.Add((linha, app.Nome, atual, estado));
                 }
             }
 
@@ -165,11 +168,25 @@ namespace Esteira.Application.Fatias.Consultas
             return visiveis.Where(a => pedidas.Contains(a.Id));
         }
 
+        private FatiaDoPainelDto ComRevisao(FatiaDoPainelDto linha, AplicacaoNoPainel app, FatiaLida f, ContextoDeRevisao contexto)
+        {
+            var mrs = (f.Detalhe?.Mrs ?? [])
+                .Where(m => string.Equals(m.Estado, "opened", StringComparison.OrdinalIgnoreCase))
+                .OrderBy(m => m.Repositorio).ThenBy(m => m.Iid)
+                .Select(m => new MrEmRevisaoDto(PainelErros.Texto(m.Repositorio), m.Iid, links?.Mr(app.CaminhoDe(m.Repositorio), m.Iid), m.StatusPipeline))
+                .ToList();
+            var review = contexto.UltimoReviewComPipeline(app, f.Codigo);
+            var pipeline = review?.Repositorio is { } r ? links?.Pipeline(app.CaminhoDe(r), review.PipelineId!.Value) : null;
+            return linha with { Mrs = mrs, PipelineDoReview = pipeline };
+        }
+
+        // `em-revisao` é a lista da tela de Reviews: fora das contagens das abas do Painel.
         private static readonly string[] Abas = ["andamento", "prontas", "em-entrega", "aguardando", "liberadas", "todas"];
 
         // Na Entrega aberta a Fatia deixa de estar Pronta para outra e passa à aba Em Entrega, até chegar à produção.
         private static bool DaAba(string aba, EstadoDaFatia estado, bool naEntrega) => aba switch
         {
+            "em-revisao" => estado == EstadoDaFatia.EmRevisao,
             "prontas" => estado == EstadoDaFatia.ProntaParaEntrega && !naEntrega,
             "em-entrega" => naEntrega && estado is not (EstadoDaFatia.AguardandoLiberacao or EstadoDaFatia.Liberada or EstadoDaFatia.Excluida),
             "aguardando" => estado == EstadoDaFatia.AguardandoLiberacao,
