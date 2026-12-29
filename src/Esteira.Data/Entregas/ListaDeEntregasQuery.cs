@@ -84,16 +84,23 @@ namespace Esteira.Data.Entregas
             return consulta;
         }
 
-        private static IQueryable<EntregaEntity> DoGrupo(IQueryable<EntregaEntity> consulta, string grupo)
-            => grupo switch
+        // Em rollback (Fluxo revertido com o rollback do Projeto aberto) ainda pede ação: a encerrada volta para Abertas.
+        private IQueryable<EntregaEntity> DoGrupo(IQueryable<EntregaEntity> consulta, string grupo)
+        {
+            var rollbacks = contexto.Set<RollbackDoProjetoEntity>();
+            return grupo switch
             {
-                GruposDeEntrega.Abertas => consulta.Where(e => e.Situacao == SituacaoEntrega.Aberta),
+                GruposDeEntrega.Abertas => consulta.Where(e => e.Situacao == SituacaoEntrega.Aberta
+                    || (e.Situacao == SituacaoEntrega.Encerrada
+                        && e.Fluxos.Any(f => f.RevertidoEm != null && rollbacks.Any(r => r.ProjetoId == f.ProjetoId && r.EncerradoEm == null)))),
                 GruposDeEntrega.Concluidas => consulta.Where(e => e.Situacao == SituacaoEntrega.Encerrada
-                    && !(e.Fluxos.Any() && e.Fluxos.All(f => f.SuperadoEm != null))),
+                    && !(e.Fluxos.Any() && e.Fluxos.All(f => f.SuperadoEm != null))
+                    && !e.Fluxos.Any(f => f.RevertidoEm != null && rollbacks.Any(r => r.ProjetoId == f.ProjetoId && r.EncerradoEm == null))),
                 GruposDeEntrega.Canceladas => consulta.Where(e => e.Situacao == SituacaoEntrega.Cancelada
                     || (e.Situacao == SituacaoEntrega.Encerrada && e.Fluxos.Any() && e.Fluxos.All(f => f.SuperadoEm != null))),
                 _ => consulta
             };
+        }
 
         // As Entregas da página, na ordem dela, lidas em lote.
         private async Task<IReadOnlyList<EntregaDaLista>> CarregarAsync(List<long> ids, CancellationToken ct)

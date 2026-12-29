@@ -77,6 +77,7 @@ namespace Esteira.Integration.Tests.Entregas
                 var revertido = comRollback.Fluxos[0];
                 Publicar(revertido);
                 Definir(revertido, nameof(FluxoEntity.RevertidoEm), T0.AddHours(1));
+                Definir(comRollback, nameof(EntregaEntity.Situacao), SituacaoEntrega.Encerrada);
                 ctx.Add(RollbackDoProjetoEntity.Pedir(
                     revertido.ProjetoId, emRollback.Entrega.Id, revertido.Id, revertido.Id, new string('b', 40),
                     "motivo do rollback", "sub-p", "Publicador", T0.AddHours(1)).Value);
@@ -102,6 +103,12 @@ namespace Esteira.Integration.Tests.Entregas
             itens.Select(i => i["estado"]!.GetValue<string>()).Should().Equal("concluida", "em-andamento", "em-rollback");
             itens.Select(i => i["fluxos"]![0]!["estado"]!.GetValue<string>()).Should().Equal("em-andamento", "em-fila", "em-rollback");
             itens.Select(i => i["liberacao"]!.GetValue<string>()).Should().Equal("liberada", "nao-iniciada", "nao-iniciada");
+
+            // Em rollback ainda pede ação: fica em Abertas, mesmo com a Entrega já encerrada.
+            async Task<List<Guid>> DoGrupoAsync(string grupo)
+                => (await GetAsync($"/api/v1/entregas?grupo={grupo}&{filtro}", sessao)).AsArray().Select(i => i!["id"]!.GetValue<Guid>()).ToList();
+            (await DoGrupoAsync("abertas")).Should().BeEquivalentTo([emFila.Entrega.PublicId, emRollback.Entrega.PublicId]);
+            (await DoGrupoAsync("concluidas")).Should().Equal(concluida.Entrega.PublicId);
         }
 
         private static (string? Estado, string? VezDe, string Fluxos) Resumo(JsonNode entrega)
