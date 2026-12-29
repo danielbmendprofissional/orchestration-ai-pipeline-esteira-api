@@ -16,9 +16,13 @@ namespace Esteira.Application.Entregas.Queries.Obter
         public static bool ProjetoEmRollback(IReadOnlyList<RollbackDoProjetoEntity> rollbacks, long projetoId)
             => rollbacks.Any(r => r.ProjetoId == projetoId && r.Aberto);
 
-        // Fluxos revertidos cujo Projeto ainda está em rollback (alimenta o estado em-rollback da Entrega).
+        // Rollback do Projeto ainda rodando ou falho: é o "em rollback" que a tela mostra. Concluído, a trava do Projeto segue até a
+        // correção (`ProjetoEmRollback`), mas a Entrega já está concluída com rollback.
+        public static bool RollbackPendente(IReadOnlyList<RollbackDoProjetoEntity> rollbacks, long projetoId)
+            => rollbacks.Any(r => r.ProjetoId == projetoId && r.Aberto && r.Estado != EstadoDoRollback.Concluido);
+
         public static IReadOnlyCollection<long> FluxosEmRollback(EntregaEntity entrega, IReadOnlyList<RollbackDoProjetoEntity> rollbacks)
-            => [.. entrega.Fluxos.Where(f => f.Revertido && ProjetoEmRollback(rollbacks, f.ProjetoId)).Select(f => f.Id)];
+            => [.. entrega.Fluxos.Where(f => f.Revertido && RollbackPendente(rollbacks, f.ProjetoId)).Select(f => f.Id)];
 
         public static CancelamentoDoFluxoDto? Cancelamento(FluxoEntity fluxo)
             => fluxo is { Cancelado: true, DestinoDoCodigo: { } destino }

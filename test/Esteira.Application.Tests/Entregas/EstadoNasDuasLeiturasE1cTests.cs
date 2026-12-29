@@ -74,13 +74,18 @@ namespace Esteira.Application.Tests.Entregas
             _liberacoes.Add(l);
         }
 
-        private void Revertido(bool aberto)
+        private void Revertido(bool aberto, bool concluido = false)
         {
             Publicada();
             Definir(_fluxo, nameof(FluxoEntity.RevertidoEm), (DateTime?)T0);
             var rollback = RollbackDoProjetoEntity.Pedir(ProjetoId, EntregaId, FluxoId, 29, new string('b', 40), "motivo do rollback", "s", "N", T0).Value;
             if (!aberto)
                 Definir(rollback, nameof(RollbackDoProjetoEntity.EncerradoEm), (DateTime?)T0);
+            if (concluido)
+            {
+                rollback.Iniciar(T0).IsSuccess.Should().BeTrue();
+                rollback.Concluir(T0).IsSuccess.Should().BeTrue();
+            }
             _rollbacks.Add(rollback);
         }
 
@@ -189,15 +194,23 @@ namespace Esteira.Application.Tests.Entregas
         }
 
         [Theory, DisplayName("Critério 8: rollback aberto é em-rollback (só com E4 e E6)")]
-        [InlineData(true, true, true, "em-rollback")]
-        [InlineData(true, false, true, "em-andamento")]
-        [InlineData(false, true, true, "em-andamento")]
-        [InlineData(true, true, false, "em-andamento")]
-        public async Task EmRollback(bool e4, bool e6, bool aberto, string estado)
+        [InlineData(true, true, true, "em-rollback", "em-rollback")]
+        [InlineData(true, false, true, "em-andamento", "em-andamento")]
+        [InlineData(false, true, true, "em-andamento", "em-andamento")]
+        [InlineData(true, true, false, "revertida", "em-andamento")]
+        public async Task EmRollback(bool e4, bool e6, bool aberto, string estado, string estadoDoFluxo)
         {
             Revertido(aberto);
 
-            await IguaisAsync(estado, null, estado, new Opcoes(E4Ligada: e4, E6Ligada: e6, E7Ligada: false));
+            await IguaisAsync(estado, null, estadoDoFluxo, new Opcoes(E4Ligada: e4, E6Ligada: e6, E7Ligada: false));
+        }
+
+        [Fact, DisplayName("Rollback concluído: a Entrega é concluída com rollback, mesmo com a trava do Projeto aberta")]
+        public async Task RollbackConcluido()
+        {
+            Revertido(aberto: true, concluido: true);
+
+            await IguaisAsync("revertida", null, "em-andamento", new Opcoes(E4Ligada: true, E6Ligada: true, E7Ligada: false));
         }
 
         [Theory, DisplayName("Critério 8: o item diz que o Fluxo foi cancelado (só com E6), como a leitura da Entrega")]

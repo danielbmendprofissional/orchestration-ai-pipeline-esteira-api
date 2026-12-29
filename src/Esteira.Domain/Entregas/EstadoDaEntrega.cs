@@ -2,7 +2,7 @@ namespace Esteira.Domain.Entregas
 {
     // Exposto em kebab-case. Os demais estados da ADR-0023 entram com E3, E4, E6 e E7.
     // E7: PublicadaAguardandoLiberacao e Concluida só existem com a Liberação ligada (EntregaEntity.EstadoComLiberacao).
-    public enum EstadoEntrega { BloqueadaOuFalha, AguardandoAprovacao, EmAndamento, Superada, PublicadaAguardandoLiberacao, Concluida, EmRollback }
+    public enum EstadoEntrega { BloqueadaOuFalha, AguardandoAprovacao, EmAndamento, Superada, PublicadaAguardandoLiberacao, Concluida, EmRollback, Revertida }
 
     public enum VezDe { AprovadorTecnico, Publicador, AprovadorDeNegocio }
 
@@ -37,7 +37,7 @@ namespace Esteira.Domain.Entregas
     // Estado da Entrega (ADR-0023): o primeiro que valer, na ordem da ADR. Calculado, nunca gravado.
     public sealed record EstadoDaEntrega(EstadoEntrega Estado, VezDe? VezDe)
     {
-        // E6: em-rollback é o primeiro da ordem (ADR-0023): algum Fluxo revertido cujo Id está em `fluxosEmRollback` (Projeto ainda em rollback).
+        // E6: em-rollback é o primeiro da ordem (ADR-0023): algum Fluxo revertido cujo Id está em `fluxosEmRollback` (rollback ainda não concluído).
         // E4: Superada quando todos os Fluxos estão Superados; senão, só os Fluxos vivos (nem Superado nem cancelado) contam.
         public static EstadoDaEntrega Calcular(IReadOnlyCollection<FluxoEntity> fluxos, IReadOnlyCollection<long>? fluxosEmRollback = null)
         {
@@ -45,6 +45,9 @@ namespace Esteira.Domain.Entregas
                 return new EstadoDaEntrega(EstadoEntrega.EmRollback, null);
             if (fluxos.Count > 0 && fluxos.All(f => f.Superado))
                 return new EstadoDaEntrega(EstadoEntrega.Superada, null);
+            // Rollback concluído: a Entrega está concluída com rollback, se não sobra Fluxo vivo a caminho da produção.
+            if (fluxosEmRollback is not null && fluxos.Any(f => f.Revertido) && fluxos.Where(f => f.Vivo && !f.Revertido).All(f => f.Etapa(EtapaDoFluxo.Prd).Estado == EstadoEtapa.Concluido))
+                return new EstadoDaEntrega(EstadoEntrega.Revertida, null);
 
             return Calcular(fluxos.Where(f => f.Vivo).SelectMany(f => f.Etapas));
         }

@@ -109,6 +109,18 @@ namespace Esteira.Integration.Tests.Entregas
                 => (await GetAsync($"/api/v1/entregas?grupo={grupo}&{filtro}", sessao)).AsArray().Select(i => i!["id"]!.GetValue<Guid>()).ToList();
             (await DoGrupoAsync("abertas")).Should().BeEquivalentTo([emFila.Entrega.PublicId, emRollback.Entrega.PublicId]);
             (await DoGrupoAsync("concluidas")).Should().Equal(concluida.Entrega.PublicId);
+
+            // Rollback concluído: sai de Abertas e vai para Concluídas.
+            await using (var ctx = ContextoDoCadastro.Novo(_infra))
+            {
+                var rollback = await ctx.Set<RollbackDoProjetoEntity>().SingleAsync(r => r.EntregaId == emRollback.Entrega.Id, Ct);
+                rollback.Iniciar(T0).IsSuccess.Should().BeTrue();
+                rollback.Concluir(T0.AddHours(2)).IsSuccess.Should().BeTrue();
+                await ctx.SaveChangesAsync(Ct);
+            }
+
+            (await DoGrupoAsync("abertas")).Should().Equal(emFila.Entrega.PublicId);
+            (await DoGrupoAsync("concluidas")).Should().BeEquivalentTo([concluida.Entrega.PublicId, emRollback.Entrega.PublicId]);
         }
 
         private static (string? Estado, string? VezDe, string Fluxos) Resumo(JsonNode entrega)

@@ -84,7 +84,7 @@ namespace Esteira.Data.Entregas
             return consulta;
         }
 
-        // Em rollback (Fluxo revertido com o rollback do Projeto aberto) ainda pede ação: a encerrada volta para Abertas.
+        // Rollback rodando ou falho ainda pede ação: a encerrada volta para Abertas. Concluído, ela fica em Concluídas.
         private IQueryable<EntregaEntity> DoGrupo(IQueryable<EntregaEntity> consulta, string grupo)
         {
             var rollbacks = contexto.Set<RollbackDoProjetoEntity>();
@@ -92,10 +92,10 @@ namespace Esteira.Data.Entregas
             {
                 GruposDeEntrega.Abertas => consulta.Where(e => e.Situacao == SituacaoEntrega.Aberta
                     || (e.Situacao == SituacaoEntrega.Encerrada
-                        && e.Fluxos.Any(f => f.RevertidoEm != null && rollbacks.Any(r => r.ProjetoId == f.ProjetoId && r.EncerradoEm == null)))),
+                        && e.Fluxos.Any(f => f.RevertidoEm != null && rollbacks.Any(r => r.ProjetoId == f.ProjetoId && r.EncerradoEm == null && r.Estado != EstadoDoRollback.Concluido)))),
                 GruposDeEntrega.Concluidas => consulta.Where(e => e.Situacao == SituacaoEntrega.Encerrada
                     && !(e.Fluxos.Any() && e.Fluxos.All(f => f.SuperadoEm != null))
-                    && !e.Fluxos.Any(f => f.RevertidoEm != null && rollbacks.Any(r => r.ProjetoId == f.ProjetoId && r.EncerradoEm == null))),
+                    && !e.Fluxos.Any(f => f.RevertidoEm != null && rollbacks.Any(r => r.ProjetoId == f.ProjetoId && r.EncerradoEm == null && r.Estado != EstadoDoRollback.Concluido))),
                 GruposDeEntrega.Canceladas => consulta.Where(e => e.Situacao == SituacaoEntrega.Cancelada
                     || (e.Situacao == SituacaoEntrega.Encerrada && e.Fluxos.Any() && e.Fluxos.All(f => f.SuperadoEm != null))),
                 _ => consulta

@@ -16,7 +16,8 @@ namespace Esteira.Application.Entregas.Queries
         public EstadoDaEntrega DaEntrega(
             EntregaEntity entrega, IReadOnlyList<RollbackDoProjetoEntity> rollbacks, IReadOnlyList<LiberacaoDaFatiaEntity> liberacoes)
         {
-            var emRollback = E6 ? LeituraDoCancelamentoERollback.FluxosEmRollback(entrega, rollbacks) : [];
+            // `null` sem E6: o rollback não entra na conta (nem como "concluída com rollback").
+            var emRollback = E6 ? LeituraDoCancelamentoERollback.FluxosEmRollback(entrega, rollbacks) : null;
             // Só as Fatias escolhidas na decisão contam (Liberar depois não entra no estado da Entrega).
             return E7
                 ? entrega.EstadoComLiberacao([.. liberacoes.Where(l => l.DecididaEm is not null && !l.LiberadaDepois).Select(l => l.Estado)], emRollback)
@@ -26,6 +27,6 @@ namespace Esteira.Application.Entregas.Queries
         // `naFila`: há entrada na fila para o Fluxo (só conta com a E4 e o Fluxo vivo).
         public EstadoDoFluxo DoFluxo(FluxoEntity fluxo, bool naFila, IReadOnlyList<RollbackDoProjetoEntity> rollbacks)
             => EstadoDoFluxo.Calcular(fluxo, emFila: E4 && fluxo.Vivo && naFila,
-                projetoEmRollback: E6 && LeituraDoCancelamentoERollback.ProjetoEmRollback(rollbacks, fluxo.ProjetoId));
+                projetoEmRollback: E6 && LeituraDoCancelamentoERollback.RollbackPendente(rollbacks, fluxo.ProjetoId));
     }
 }

@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Esteira.Data.Aplicacoes
 {
-    public sealed class AplicacaoQuery(EsteiraReadContext contexto) : IAplicacaoQuery
+    public sealed class AplicacaoQuery(EsteiraReadContext contexto, Esteira.Application.Eventos.IOpcoesDoWebhook webhook) : IAplicacaoQuery
     {
         private static readonly OrdenacaoPadrao<AplicacaoListaDto> Padrao =
             OrdenacaoPadrao<AplicacaoListaDto>.Por(a => a.Nome).Depois(a => a.Id);
@@ -72,7 +72,9 @@ namespace Esteira.Data.Aplicacoes
             var publicIds = projetos.ToDictionary(p => p.Id, p => p.PublicId);
             var nomes = projetos.ToDictionary(p => p.Id, p => p.Nome);
             var dependencias = (await contexto.Set<DependenciaProjetoEntity>().Where(d => ids.Contains(d.ProjetoId)).ToListAsync(cancellationToken)).ToLookup(d => d.ProjetoId);
-            var webhooks = (await contexto.Set<Esteira.Domain.Eventos.WebhookProjetoEntity>().Where(w => ids.Contains(w.ProjetoId)).ToListAsync(cancellationToken)).ToDictionary(w => w.ProjetoId);
+            // Instalação sem webhook (o GitLab não alcança a API): o status vem da consulta, e um registro antigo `falhou` não diz nada.
+            var semWebhook = string.IsNullOrWhiteSpace(webhook.Segredo) || string.IsNullOrWhiteSpace(webhook.UrlPublica);
+            var webhooks = semWebhook ? [] : (await contexto.Set<Esteira.Domain.Eventos.WebhookProjetoEntity>().Where(w => ids.Contains(w.ProjetoId)).ToListAsync(cancellationToken)).ToDictionary(w => w.ProjetoId);
 
             return new AplicacaoDetalheDto
             {
