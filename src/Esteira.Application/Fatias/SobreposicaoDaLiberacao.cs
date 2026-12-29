@@ -6,6 +6,7 @@ using Esteira.Application.Entregas.Queries.Abertura;
 using Esteira.Application.Fatias.Consultas;
 using Esteira.Application.Interfaces.Aplicacoes;
 using Esteira.Application.Interfaces.Fatias;
+using Esteira.Application.Entregas.Queries.Obter;
 using Esteira.Domain.Entregas;
 
 namespace Esteira.Application.Fatias
@@ -23,9 +24,11 @@ namespace Esteira.Application.Fatias
         private readonly Dictionary<Guid, DaAplicacao> _porAplicacao;
         private readonly bool _ligado;
         private readonly bool _e8b;
+        private readonly IUrlDoGitLab? _gitlab;
 
-        internal LiberacoesDoPainel(DateTime agora, Dictionary<Guid, DaAplicacao> porAplicacao, bool ligado, bool e8b = false)
+        internal LiberacoesDoPainel(DateTime agora, Dictionary<Guid, DaAplicacao> porAplicacao, bool ligado, bool e8b = false, IUrlDoGitLab? gitlab = null)
         {
+            _gitlab = gitlab;
             _agora = agora;
             _porAplicacao = porAplicacao;
             _ligado = ligado;
@@ -104,7 +107,8 @@ namespace Esteira.Application.Fatias
                 l.DecididaPorNome is null ? null : PainelErros.Cortar(l.DecididaPorNome),
                 l.ExcluidaPorNome is null ? null : PainelErros.Cortar(l.ExcluidaPorNome),
                 l.MotivoExclusao is null ? null : PainelErros.Cortar(l.MotivoExclusao, 2000),
-                l.EntregaId);
+                l.EntregaId,
+                PipelineUrl: _gitlab is null ? null : LinkDaPipeline.Montar(_gitlab, l.ProjetoCaminho, l.PipelineId));
             // E8b: Fatia aguardando passa a levar `vencida` (idade da publicação > prazo da Aplicação) e `prazoDias`.
             if (_e8b && l.Estado == EstadoLiberacao.Aguardando)
                 dto = dto with { Vencida = dto.IdadeDias > app.PrazoLimpezaDias, PrazoDias = app.PrazoLimpezaDias };
@@ -118,7 +122,8 @@ namespace Esteira.Application.Fatias
     }
 
     public sealed class SobreposicaoDaLiberacao(
-        IOpcoesDaOrquestracao opcoes, ILiberacoesDoPainelQuery query, IAcessoAplicacaoQuery acesso, IAutorizacaoAplicacao autorizacao, TimeProvider relogio, IOpcoesDaEntrega? opcoesDaEntrega = null)
+        IOpcoesDaOrquestracao opcoes, ILiberacoesDoPainelQuery query, IAcessoAplicacaoQuery acesso, IAutorizacaoAplicacao autorizacao, TimeProvider relogio, IOpcoesDaEntrega? opcoesDaEntrega = null,
+        IUrlDoGitLab? gitlab = null)
     {
         public bool Ligada => opcoes.E7bLigada;
 
@@ -146,7 +151,7 @@ namespace Esteira.Application.Fatias
                 porAplicacao[app.Id] = new LiberacoesDoPainel.DaAplicacao(permissao, porCodigo, porExclusao);
             }
 
-            return new LiberacoesDoPainel(relogio.GetUtcNow().UtcDateTime, porAplicacao, true, e8b: opcoesDaEntrega?.E8bLigada == true && exclusoes is not null);
+            return new LiberacoesDoPainel(relogio.GetUtcNow().UtcDateTime, porAplicacao, true, e8b: opcoesDaEntrega?.E8bLigada == true && exclusoes is not null, gitlab: gitlab);
         }
     }
 }

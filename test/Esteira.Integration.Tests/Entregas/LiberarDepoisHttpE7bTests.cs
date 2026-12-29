@@ -12,6 +12,7 @@ using Esteira.Integration.Tests.Infraestrutura;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Esteira.Data.Fatias;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using static Esteira.Integration.Tests.Excecoes.ExcecoesHttp;
@@ -142,6 +143,19 @@ namespace Esteira.Integration.Tests.Entregas
             var flag = flags.Should().ContainSingle().Subject;
             (flag.Ligado, flag.Estado).Should().Be((true, EstadoDoFlag.Aplicando));
             acoes.Should().ContainSingle(a => a.Tipo == TipoAcaoBot.AplicarFlags).And.NotContain(a => a.Tipo == TipoAcaoBot.Liberar);
+
+            // O Painel leva a pipeline da ação para a Fatia em "liberando".
+            await using (var ctx = ContextoDoCadastro.Novo(_infra))
+            {
+                (await ctx.Set<AcaoBotEntity>().SingleAsync(a => a.AplicacaoId == c.Base.Id, Ct)).RegistrarPipeline(987);
+                await ctx.SaveChangesAsync(Ct);
+            }
+            await using (var leitura = ContextoDoCadastro.NovoLeitura(_infra))
+            {
+                var painel = await new LiberacoesDoPainelQuery(leitura).ListarAsync([c.Base.AplicacaoId], Ct);
+                var linha = painel[c.Base.AplicacaoId].Single(l => l.CodigoFatia == "B2");
+                (linha.PipelineId, linha.ProjetoCaminho).Should().Be((987L, c.Base.Pipeline.Projeto.Caminho));
+            }
 
             var outra = await EnviarAsync(_ligada, HttpMethod.Post, Liberar(c), sessao, new { });
             outra.StatusCode.Should().Be(HttpStatusCode.Conflict);

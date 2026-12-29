@@ -41,9 +41,12 @@ namespace Esteira.Application.Entregas.Aprovacoes
             if (!e3Ligada)
                 return new PermissoesDoFluxoDto(false, false, false, false, false, podeSubstituir, podeReexecutar);
 
-            // Superado, cancelado ou revertido não aceita decisão humana (Substituir e Reexecutar já recusam por conta própria).
+            var seraAutoaprovacao = acesso.EhMor && (leitorAbriu || leitorPediu);
+
+            // Superado, cancelado ou revertido não aceita decisão humana (Substituir e Reexecutar já recusam por conta própria). O aviso de
+            // autoaprovação continua valendo: liberar depois uma Fatia deste Fluxo ainda pede o motivo de quem abriu.
             if (!fluxo.Operavel)
-                return new PermissoesDoFluxoDto(false, false, false, false, false, podeSubstituir, podeReexecutar);
+                return new PermissoesDoFluxoDto(false, false, false, false, seraAutoaprovacao, podeSubstituir, podeReexecutar);
 
             var naoDecide = leitorAbriu && !acesso.EhMor;
             // E3c: quem pediu o hotfix também não aprova o QA nem o HML (a confirmação da produção segue só com "quem abriu").
@@ -60,7 +63,7 @@ namespace Esteira.Application.Entregas.Aprovacoes
                 PodeReprovar: papelDeAprovar && algumaAguardando,
                 PodeConfirmarProducao: podeConfirmar,
                 PodeUsarAtalho: podeAtalho,
-                SeraAutoaprovacao: acesso.EhMor && (leitorAbriu || leitorPediu),
+                SeraAutoaprovacao: seraAutoaprovacao,
                 PodeSubstituir: podeSubstituir,
                 PodeReexecutar: podeReexecutar);
         }

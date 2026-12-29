@@ -87,6 +87,17 @@ namespace Esteira.Application.Tests.Entregas
             (t.PodeAprovar, t.PodeReprovar, t.SeraAutoaprovacao).Should().Be((false, true, false));
         }
 
+        [Fact, DisplayName("Fluxo revertido não aceita decisão, mas quem abriu segue avisado da autoaprovação (liberar depois)")]
+        public void RevertidoMantemOAvisoDeAutoaprovacao()
+        {
+            var f = Fluxo(EstadoEtapa.Concluido, EstadoEtapa.Concluido, EstadoEtapa.NaoIniciado);
+            typeof(FluxoEntity).GetProperty(nameof(FluxoEntity.RevertidoEm))!.SetValue(f, T0);
+
+            var t = Calc(f, Mor, abriu: true);
+
+            (t.PodeAprovar, t.PodeReprovar, t.PodeConfirmarProducao, t.PodeUsarAtalho, t.SeraAutoaprovacao).Should().Be((false, false, false, false, true));
+        }
+
         [Fact, DisplayName("16: MOR que abriu aprova como autoaprovação; MOR que não abriu, sem autoaprovação")]
         public void MorAutoaprovacao()
         {

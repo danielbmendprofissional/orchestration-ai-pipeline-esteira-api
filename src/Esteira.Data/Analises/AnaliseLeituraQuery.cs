@@ -51,12 +51,20 @@ namespace Esteira.Data.Analises
         public async Task<AnalisesDaEtapaDto> AnalisesDaEtapaAsync(long fluxoId, AmbienteDeploy ambiente, CancellationToken cancellationToken = default)
         {
             var analises = contexto.Set<AnaliseEntity>().Where(a => a.FluxoId == fluxoId && a.Ambiente == ambiente);
-            var ultima = await analises.MaxAsync(a => (long?)a.PipelineGitLabId, cancellationToken);
-            if (ultima is null)
+            // O gate (Artefato) e o deploy (smoke, DAST) rodam em pipelines diferentes: cada escopo tem a sua última.
+            var doArtefato = await analises.Where(a => a.Escopo == EscopoAnalise.Artefato)
+                .MaxAsync(a => (long?)a.PipelineGitLabId, cancellationToken);
+            var doDeploy = await analises.Where(a => a.Escopo == EscopoAnalise.Deploy)
+                .MaxAsync(a => (long?)a.PipelineGitLabId, cancellationToken);
+            // Deploy anterior ao último Artefato analisado é de uma tentativa passada.
+            if (doDeploy < doArtefato)
+                doDeploy = null;
+            if (doArtefato is null && doDeploy is null)
                 return new AnalisesDaEtapaDto(null, []);
 
             var itens = await analises
-                .Where(a => a.PipelineGitLabId == ultima)
+                .Where(a => (a.Escopo == EscopoAnalise.Artefato && a.PipelineGitLabId == doArtefato)
+                    || (a.Escopo == EscopoAnalise.Deploy && a.PipelineGitLabId == doDeploy))
                 .OrderBy(a => a.Escopo).ThenBy(a => a.Fonte).ThenBy(a => a.DestinoNome).ThenBy(a => a.Id)
                 .Select(a => new
                 {
@@ -69,20 +77,37 @@ namespace Esteira.Data.Analises
                 })
                 .ToListAsync(cancellationToken);
 
-            var decisao = await contexto.Set<DecisaoDoGateEntity>()
-                .Where(d => d.FluxoId == fluxoId && d.Ambiente == ambiente && d.PipelineGitLabId == ultima)
-                .OrderByDescending(d => d.DecididaEm).ThenByDescending(d => d.Id)
-                .FirstOrDefaultAsync(cancellationToken);
+            var gate = await UltimaDecisaoAsync(fluxoId, ambiente, MomentoDoGate.Gate, doArtefato, cancellationToken);
+            var resultado = await UltimaDecisaoAsync(fluxoId, ambiente, MomentoDoGate.Resultado, doDeploy, cancellationToken);
 
             return new AnalisesDaEtapaDto(
-                decisao is null
-                    ? null
-                    : new DecisaoDaEtapaDto(
-                        EnumKebab.Texto(decisao.Momento), EnumKebab.Texto(decisao.Decisao), decisao.Motivo,
-                        new ContagemDto(decisao.Critica, decisao.Alta, decisao.Media, decisao.Baixa), decisao.DecididaEm),
+                Juntar(gate, resultado),
                 itens.Select(a => new AnaliseDaEtapaDto(
                     a.PublicId, EnumKebab.Texto(a.Escopo), a.Fonte, EnumKebab.Texto(a.Tipo), EnumKebab.Texto(a.Veredito),
                     a.DestinoNome, a.CustoUsd, a.RecebidaEm, new ContagemDaAnaliseDto(a.Critica, a.Alta, a.Media, a.Baixa, a.Info))).ToList());
+        }
+
+        private async Task<DecisaoDoGateEntity?> UltimaDecisaoAsync(
+            long fluxoId, AmbienteDeploy ambiente, MomentoDoGate momento, long? pipeline, CancellationToken cancellationToken)
+            => pipeline is null
+                ? null
+                : await contexto.Set<DecisaoDoGateEntity>()
+                    .Where(d => d.FluxoId == fluxoId && d.Ambiente == ambiente && d.Momento == momento && d.PipelineGitLabId == pipeline)
+                    .OrderByDescending(d => d.DecididaEm).ThenByDescending(d => d.Id)
+                    .FirstOrDefaultAsync(cancellationToken);
+
+        // Um só gate na tela: vale a decisão mais severa (empate: a do Artefato) e a contagem soma as duas, que avaliam Análises distintas.
+        private static DecisaoDaEtapaDto? Juntar(DecisaoDoGateEntity? gate, DecisaoDoGateEntity? resultado)
+        {
+            var vale = gate is null || resultado?.Decisao > gate.Decisao ? resultado : gate;
+            return vale is null
+                ? null
+                : new DecisaoDaEtapaDto(
+                    EnumKebab.Texto(vale.Momento), EnumKebab.Texto(vale.Decisao), vale.Motivo,
+                    new ContagemDto(
+                        (gate?.Critica ?? 0) + (resultado?.Critica ?? 0), (gate?.Alta ?? 0) + (resultado?.Alta ?? 0),
+                        (gate?.Media ?? 0) + (resultado?.Media ?? 0), (gate?.Baixa ?? 0) + (resultado?.Baixa ?? 0)),
+                    vale.DecididaEm);
         }
 
         public async Task<long?> LocalizarAnaliseAsync(long fluxoId, Guid analisePublicId, CancellationToken cancellationToken = default)

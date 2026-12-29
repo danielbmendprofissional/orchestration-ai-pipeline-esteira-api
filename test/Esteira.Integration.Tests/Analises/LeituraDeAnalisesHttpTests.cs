@@ -66,10 +66,14 @@ namespace Esteira.Integration.Tests.Analises
             return (c, sub);
         }
 
-        private async Task<AnaliseEntity> GravarAsync(
+        private Task<AnaliseEntity> GravarAsync(
             CenarioDeEntrega c, string fonte, long pipeline, params (SeveridadeAchado Sev, string Titulo)[] achados)
+            => GravarAsync(c, fonte, pipeline, EscopoAnalise.Artefato, achados);
+
+        private async Task<AnaliseEntity> GravarAsync(
+            CenarioDeEntrega c, string fonte, long pipeline, EscopoAnalise escopo, params (SeveridadeAchado Sev, string Titulo)[] achados)
         {
-            var a = AnaliseEntity.Criar(c.Fluxo().Id, AmbienteDeploy.Qa, EscopoAnalise.Artefato, null, fonte, TipoAnalise.Ferramenta,
+            var a = AnaliseEntity.Criar(c.Fluxo().Id, AmbienteDeploy.Qa, escopo, escopo == EscopoAnalise.Deploy ? "api" : null, fonte, TipoAnalise.Ferramenta,
                 VereditoAnalise.Reprovado, null, pipeline, T0.AddMinutes(pipeline),
                 achados.Select(x => new NovoAchado(x.Sev, x.Titulo, null, "a.cs", 1, "<script>alert(1)</script>")).ToList()).Value;
             await using var ctx = ContextoDoCadastro.Novo(_infra);
@@ -151,6 +155,44 @@ namespace Esteira.Integration.Tests.Analises
             og["contagem"]!["alta"]!.GetValue<int>().Should().Be(2);
             og["contagem"]!["info"]!.GetValue<int>().Should().Be(1);
             og["id"]!.GetValue<Guid>().Should().NotBeEmpty();
+        }
+
+        [Fact, DisplayName("A pipeline do deploy não esconde as Análises do Artefato: o gate junta as duas decisões")]
+        public async Task ArtefatoEDeployEmPipelinesDiferentes()
+        {
+            var (c, sub) = await CenarioAsync();
+            await GravarAsync(c, "smoke", 1, EscopoAnalise.Deploy);
+            await GravarAsync(c, "trivy-image", 3, (SeveridadeAchado.Alta, "a"));
+            await GravarAsync(c, "zap", 4, EscopoAnalise.Deploy, (SeveridadeAchado.Media, "m"));
+            await using (var ctx = ContextoDoCadastro.Novo(_infra))
+            {
+                ctx.Add(DecisaoDoGateEntity.Criar(c.Fluxo().Id, AmbienteDeploy.Qa, MomentoDoGate.Gate,
+                    new AvaliacaoDoGate(DecisaoGate.Avisou, new ContagemDeSeveridade(0, 1, 0, 0), null), 3, T0));
+                ctx.Add(DecisaoDoGateEntity.Criar(c.Fluxo().Id, AmbienteDeploy.Qa, MomentoDoGate.Resultado,
+                    new AvaliacaoDoGate(DecisaoGate.Liberado, new ContagemDeSeveridade(0, 0, 1, 0), null), 4, T0.AddMinutes(1)));
+                await ctx.SaveChangesAsync(Ct);
+            }
+
+            var r = await GetAsync(_ligada, Etapa(c), await SessaoAsync(_ligada, sub));
+
+            var corpo = JsonNode.Parse(await r.Content.ReadAsStringAsync(Ct))!;
+            corpo["analises"]!.AsArray().Select(a => a!["fonte"]!.GetValue<string>()).Should().BeEquivalentTo(["trivy-image", "zap"]);
+            corpo["gate"]!["decisao"]!.GetValue<string>().Should().Be("avisou");
+            corpo["gate"]!["contagem"]!["alta"]!.GetValue<int>().Should().Be(1);
+            corpo["gate"]!["contagem"]!["media"]!.GetValue<int>().Should().Be(1);
+        }
+
+        [Fact, DisplayName("Nova tentativa não mostra o resultado do deploy anterior")]
+        public async Task DeployAntigoNaoAparece()
+        {
+            var (c, sub) = await CenarioAsync();
+            await GravarAsync(c, "smoke", 1, EscopoAnalise.Deploy);
+            await GravarAsync(c, "trivy-image", 2, (SeveridadeAchado.Alta, "a"));
+
+            var r = await GetAsync(_ligada, Etapa(c), await SessaoAsync(_ligada, sub));
+
+            var corpo = JsonNode.Parse(await r.Content.ReadAsStringAsync(Ct))!;
+            corpo["analises"]!.AsArray().Select(a => a!["fonte"]!.GetValue<string>()).Should().Equal("trivy-image");
         }
 
         [Fact, DisplayName("Critério 12: Etapa de outro Ambiente não enxerga as Análises do qa")]

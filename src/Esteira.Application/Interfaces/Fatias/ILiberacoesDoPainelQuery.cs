@@ -6,7 +6,9 @@ namespace Esteira.Application.Interfaces.Fatias
     public sealed record LiberacaoNoPainel(
         string CodigoFatia, EstadoLiberacao Estado, bool SemFlag, DateTime CriadaEm, bool LiberadaDepois,
         string? DecididaPorNome, string? ExcluidaPorNome, string? MotivoExclusao, Guid EntregaId, bool EntregaDecidida,
-        DateTime? ExcluidaEm = null, long? IssueDeLimpezaNumero = null);
+        DateTime? ExcluidaEm = null, long? IssueDeLimpezaNumero = null,
+        // A pipeline da última liberação pedida (só em liberando ou falha-ao-liberar).
+        string? ProjetoCaminho = null, long? PipelineId = null);
 
     // E8: a `FatiaExcluida` (Fatia excluída enquanto Pronta) como o Painel a lê.
     public sealed record ExclusaoNoPainel(
