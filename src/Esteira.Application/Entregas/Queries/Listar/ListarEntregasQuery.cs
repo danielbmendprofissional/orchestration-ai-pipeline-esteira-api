@@ -150,7 +150,7 @@ namespace Esteira.Application.Entregas.Queries.Listar
                 new IdNomeDto(projeto?.PublicId ?? Guid.Empty, projeto?.Nome ?? string.Empty),
                 EnumKebab.Texto(estado.Estado),
                 fluxo.Versao,
-                fluxo.Etapas.OrderBy(e => e.Etapa).Select(e => new EtapaNaListaDto(EnumKebab.Texto(e.Etapa), EnumKebab.Texto(e.Estado))).ToList(),
+                EtapasNaLeitura.Visiveis(fluxo, projeto).Select(e => new EtapaNaListaDto(EnumKebab.Texto(e.Etapa), EnumKebab.Texto(e.Estado))).ToList(),
                 cancelado);
     }
 }

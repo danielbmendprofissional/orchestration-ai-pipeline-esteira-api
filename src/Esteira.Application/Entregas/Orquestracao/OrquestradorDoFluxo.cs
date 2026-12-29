@@ -10,6 +10,8 @@ using Esteira.Domain.Entregas;
 using Esteira.Domain.Fatias;
 using MassTransit;
 
+using Esteira.Application.Entregas.Queries;
+
 namespace Esteira.Application.Entregas.Orquestracao
 {
     // E4.3. Não conhece o EF: a violação de unicidade da reserva vira `ambiente.ocupado` no repositório e a perda da corrida da
@@ -34,7 +36,7 @@ namespace Esteira.Application.Entregas.Orquestracao
             if (await projetos.ObterAmbienteAsync(fluxo.ProjetoId, AmbienteDeploy.Hml, cancellationToken) is { Habilitado: false })
             {
                 var agora = relogio.GetUtcNow().UtcDateTime;
-                var pulada = fluxo.Etapa(EtapaDoFluxo.Hml).Pular("Esteira", "HML desligado no cadastro do Projeto", agora);
+                var pulada = fluxo.Etapa(EtapaDoFluxo.Hml).Pular("Esteira", EtapasNaLeitura.MotivoDoHmlDesligado, agora);
                 if (!pulada.IsSuccess)
                     return pulada;
 

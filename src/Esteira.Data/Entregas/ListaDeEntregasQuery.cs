@@ -129,7 +129,8 @@ namespace Esteira.Data.Entregas
 
             var projetoIds = entregas.Values.SelectMany(e => e.Fluxos).Select(f => f.ProjetoId).Distinct().ToList();
             var projetos = await contexto.Set<ProjetoEntity>().Where(p => projetoIds.Contains(p.Id))
-                .Select(p => new ProjetoDoFluxo(p.Id, p.PublicId, p.Nome, p.Caminho, p.DaPropriaEsteira))
+                .Select(p => new ProjetoDoFluxo(p.Id, p.PublicId, p.Nome, p.Caminho, p.DaPropriaEsteira,
+                    contexto.Set<AmbienteProjetoEntity>().Any(a => a.ProjetoId == p.Id && a.Ambiente == AmbienteDeploy.Hml && !a.Habilitado)))
                 .ToListAsync(ct);
 
             // O que o estado de cada item usa, em lote para a página (mesmos dados que a leitura da Entrega).

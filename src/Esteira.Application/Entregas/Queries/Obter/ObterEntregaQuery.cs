@@ -26,7 +26,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
         string? Base { get; }
     }
 
-    public sealed record ProjetoDoFluxo(long Id, Guid PublicId, string Nome, string Caminho, bool DaPropriaEsteira = false);
+    public sealed record ProjetoDoFluxo(long Id, Guid PublicId, string Nome, string Caminho, bool DaPropriaEsteira = false, bool HmlDesligado = false);
 
     // A Entrega (com Fluxos, Fatias e Etapas) e os nomes que a resposta precisa; AplicacaoId vem de Entrega.AplicacaoId.
     public sealed record EntregaParaLeitura(
@@ -200,7 +200,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
                     EnumKebab.Texto(f.TipoMudanca),
                     f.Sha,
                     f.Fatias.Select(x => new FatiaDaEntregaDto(x.CodigoFatia, x.ComFlag, x.ComFlag && FlagLigadoNoQa(o, f), LiberacaoDaFatia(dadosE7, x.CodigoFatia), e6 ? x.ComContract : null)).ToList(),
-                    f.Etapas.OrderBy(e => e.Etapa).Select(e => new EtapaDto(
+                    EtapasNaLeitura.Visiveis(f, projeto).Select(e => new EtapaDto(
                         EnumKebab.Texto(e.Etapa),
                         EnumKebab.Texto(e.Estado),
                         e.CodigoFalha,

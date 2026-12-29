@@ -32,11 +32,16 @@ namespace Esteira.Data.Entregas
                     .Where(f => ids.Contains(f.ProjetoId) && f.Versao != null).Select(f => new { f.ProjetoId, Versao = f.Versao! }).ToListAsync(cancellationToken))
                 .ToLookup(f => f.ProjetoId, f => f.Versao);
 
+            var semHml = (await contexto.Set<AmbienteProjetoEntity>()
+                    .Where(a => ids.Contains(a.ProjetoId) && a.Ambiente == AmbienteDeploy.Hml && !a.Habilitado)
+                    .Select(a => a.ProjetoId).ToListAsync(cancellationToken))
+                .ToHashSet();
+
             return projetos.Select(p => new ProjetoDaAbertura(
                 p.PublicId, p.Nome,
                 p.Stack switch { Stack.Dotnet => RepositorioFatia.Api, Stack.Angular => RepositorioFatia.Frontend, _ => null },
                 dependencias[p.Id].Where(publicos.ContainsKey).Select(d => publicos[d]).ToList(),
-                versoes[p.Id].ToList())).ToList();
+                versoes[p.Id].ToList(), semHml.Contains(p.Id))).ToList();
         }
 
         public async Task<IReadOnlyList<Guid>> ListarProjetosEmRollbackAsync(Guid aplicacaoPublicId, CancellationToken cancellationToken = default)

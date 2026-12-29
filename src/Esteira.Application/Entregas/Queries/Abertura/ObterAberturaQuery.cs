@@ -12,7 +12,8 @@ namespace Esteira.Application.Entregas.Queries.Abertura
 {
     // E1a.2: Projeto de código ativo da Aplicação como a Abertura o lê. `Repositorio` = api | frontend pela stack (null = Projeto que não
     // recebe Fatia); `Versoes` = as versões `X.Y.Z` já atribuídas aos Fluxos do Projeto (a maior é a em produção).
-    public sealed record ProjetoDaAbertura(Guid Id, string Nome, RepositorioFatia? Repositorio, IReadOnlyList<Guid> DependeDe, IReadOnlyList<string> Versoes);
+    public sealed record ProjetoDaAbertura(Guid Id, string Nome, RepositorioFatia? Repositorio, IReadOnlyList<Guid> DependeDe, IReadOnlyList<string> Versoes,
+        bool HmlDesligado = false);
 
     // Leitura (EsteiraReadContext), por PublicId da Aplicação.
     public interface IAberturaQuery
@@ -30,7 +31,7 @@ namespace Esteira.Application.Entregas.Queries.Abertura
     }
 
 
-    public sealed record ProjetoDaAberturaDto(Guid Id, string Nome, string? Repositorio, string? VersaoEmProducao, IReadOnlyList<Guid> DependeDe, bool EmRollback = false);
+    public sealed record ProjetoDaAberturaDto(Guid Id, string Nome, string? Repositorio, string? VersaoEmProducao, IReadOnlyList<Guid> DependeDe, bool EmRollback = false, bool TemHml = true);
 
     // `Projetos`: Projetos do cadastro que a Fatia toca (Repositório do mapa -> Projeto da mesma stack). `EntregaId` preenchido = `EmEntrega`.
     public sealed record FatiaDaAberturaDto(
@@ -117,7 +118,7 @@ namespace Esteira.Application.Entregas.Queries.Abertura
             return Result<AberturaDto>.Sucesso(new AberturaDto(
                 app.Id,
                 projetos.Select(p => new ProjetoDaAberturaDto(
-                    p.Id, p.Nome, p.Repositorio is { } r ? PainelErros.Texto(r) : null, MaiorVersao(p.Versoes), p.DependeDe, emRollback.Contains(p.Id))).ToList(),
+                    p.Id, p.Nome, p.Repositorio is { } r ? PainelErros.Texto(r) : null, MaiorVersao(p.Versoes), p.DependeDe, emRollback.Contains(p.Id), !p.HmlDesligado)).ToList(),
                 fatias,
                 new PermissoesDaAberturaDto(permissao.Pode(OperacaoAplicacao.AbrirEntrega)),
                 new AvisosDaAberturaDto(VaoJunto(prontas, emEntrega, porRepositorio), Limpezas(resultado.Fatias, porRepositorio, exclusoes),

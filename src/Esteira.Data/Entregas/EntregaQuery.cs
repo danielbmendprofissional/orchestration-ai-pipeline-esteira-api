@@ -33,7 +33,8 @@ namespace Esteira.Data.Entregas
             var ids = entrega.Fluxos.Select(f => f.ProjetoId).ToList();
             var projetos = await contexto.Set<ProjetoEntity>()
                 .Where(p => ids.Contains(p.Id))
-                .Select(p => new ProjetoDoFluxo(p.Id, p.PublicId, p.Nome, p.Caminho, p.DaPropriaEsteira))
+                .Select(p => new ProjetoDoFluxo(p.Id, p.PublicId, p.Nome, p.Caminho, p.DaPropriaEsteira,
+                    contexto.Set<AmbienteProjetoEntity>().Any(a => a.ProjetoId == p.Id && a.Ambiente == AmbienteDeploy.Hml && !a.Habilitado)))
                 .ToListAsync(cancellationToken);
 
             var orquestracao = await LerOrquestracaoAsync(entrega, ids, cancellationToken);
