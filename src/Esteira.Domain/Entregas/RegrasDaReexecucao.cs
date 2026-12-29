@@ -8,11 +8,11 @@ namespace Esteira.Domain.Entregas
     {
         // Chave da Ação `reexecutar` da tentativa atual, a que pode travar o segundo clique. Nula quando não há o que consultar.
         public static string? ChaveDaTentativaAtual(long aplicacaoId, FluxoEntity fluxo, EtapaFluxoEntity etapa)
-            => etapa.Estado == EstadoEtapa.Falhou && etapa.TentativasDeDisparo > 0 && AmbienteDa(etapa.Etapa) is { } ambiente
+            => etapa.PodeSerReexecutada && etapa.TentativasDeDisparo > 0 && AmbienteDa(etapa.Etapa) is { } ambiente
                 ? AcaoBotEntity.MontarChaveDeFluxo(aplicacaoId, fluxo.Id, TipoAcaoBot.Reexecutar, ambiente, etapa.TentativasDeDisparo)
                 : null;
 
-        // O estado `falhou` é conferido à parte (EtapaFluxoEntity.Reexecutar recusa os outros).
+        // O estado é conferido à parte (EtapaFluxoEntity.PodeSerReexecutada).
         public static bool Recusa(
             FluxoEntity fluxo, EtapaFluxoEntity etapa, bool daPropriaEsteira, AcaoBotEntity? tentativaAtual, DateTime agora, TimeSpan prazo)
         {
@@ -23,7 +23,7 @@ namespace Esteira.Domain.Entregas
             // Reexecução em curso: outra chamada criaria um segundo deploy simultâneo. Confirmada também conta enquanto a nova pipeline não
             // chegou à Etapa (o esteira-abrir leva a Etapa a `executando` com o id dela), mas só até o prazo (a pipeline nova que falha antes
             // disso solta pelo webhook).
-            return etapa.Estado == EstadoEtapa.Falhou
+            return etapa.PodeSerReexecutada
                 && (tentativaAtual is { Estado: EstadoAcaoBot.Pedida or EstadoAcaoBot.Executando }
                     || tentativaAtual is { Estado: EstadoAcaoBot.Confirmada, PipelineId: { } nova } && nova != etapa.PipelineGitLabId
                         && agora - tentativaAtual.AtualizadaEm < prazo);

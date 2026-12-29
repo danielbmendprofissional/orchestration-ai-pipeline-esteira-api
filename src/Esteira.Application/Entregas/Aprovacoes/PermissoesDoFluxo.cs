@@ -3,7 +3,7 @@ using Esteira.Domain.Entregas;
 
 namespace Esteira.Application.Entregas.Aprovacoes
 {
-    // E4: PodeSubstituir (Fluxo na fila do hml, Publicador ou MOR) e PodeReexecutar (alguma Etapa falhou que a pessoa pode reexecutar).
+    // E4: PodeSubstituir (Fluxo na fila do hml, Publicador ou MOR) e PodeReexecutar (alguma Etapa falhou ou barrada no gate que a pessoa pode reexecutar).
     // Só valem com Features:E4 ligada; padrão false mantém o contrato da E3.
     public sealed record PermissoesDoFluxoDto(
         bool PodeAprovar, bool PodeReprovar, bool PodeConfirmarProducao, bool PodeUsarAtalho, bool SeraAutoaprovacao,
@@ -76,7 +76,7 @@ namespace Esteira.Application.Entregas.Aprovacoes
         // `recusada` (quem não mostra o botão) vale só o que o Fluxo e a Etapa dizem.
         public static bool PodeReexecutar(
             FluxoEntity fluxo, EtapaFluxoEntity etapa, AcessoAplicacao acesso, Func<EtapaFluxoEntity, bool>? recusada = null)
-            => etapa.Estado == EstadoEtapa.Falhou && acesso.Pode(OperacaoDeReexecutar(etapa.Etapa))
+            => etapa.PodeSerReexecutada && acesso.Pode(OperacaoDeReexecutar(etapa.Etapa))
                 && !(recusada?.Invoke(etapa) ?? RegrasDaReexecucao.Recusa(fluxo, etapa, false, null, default, default));
 
         // Mesma regra da rota Substituir: Fluxo vivo na fila do hml e Publicador (ou MOR).

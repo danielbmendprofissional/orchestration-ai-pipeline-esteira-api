@@ -1,3 +1,4 @@
+using Esteira.Domain.Analises;
 using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Common.Base;
 using Esteira.Domain.Common.Resultados;
@@ -166,11 +167,15 @@ namespace Esteira.Domain.Entregas
             return Result.Sucesso();
         }
 
-        // E4: Reexecutar só vale com a Etapa falhou. Sobe a contagem e não muda o Estado (quem leva a executando é o esteira-abrir).
+        // Falhou, ou barrada pelo gate antes do deploy: nos dois casos só uma pipeline nova tira a Etapa dali.
+        public bool PodeSerReexecutada => Estado == EstadoEtapa.Falhou
+            || (Estado == EstadoEtapa.Bloqueada && CodigoFalha is MotivosDoGate.Bloqueado or MotivosDoGate.AnaliseComErro);
+
+        // E4: Reexecutar só vale com a Etapa falhou ou barrada no gate. Sobe a contagem e não muda o Estado (quem leva a executando é o esteira-abrir).
         public Result Reexecutar(DateTime em)
         {
-            if (Estado != EstadoEtapa.Falhou)
-                return Result.Falha(new Erro("etapa.reexecucao-invalida", "Só uma Etapa que falhou pode ser reexecutada.", TipoErro.Conflict));
+            if (!PodeSerReexecutada)
+                return Result.Falha(new Erro("etapa.reexecucao-invalida", "Só uma Etapa que falhou ou que o gate barrou pode ser reexecutada.", TipoErro.Conflict));
 
             TentativasDeDisparo++;
             AtualizadaEm = em;

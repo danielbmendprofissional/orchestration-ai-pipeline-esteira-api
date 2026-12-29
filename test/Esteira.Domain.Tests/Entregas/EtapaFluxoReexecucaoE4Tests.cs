@@ -5,7 +5,7 @@ using Esteira.Domain.Entregas;
 
 namespace Esteira.Domain.Tests.Entregas
 {
-    // E4.1 (Dados): Etapa.TentativasDeDisparo sobe a cada Reexecutar e só vale com a Etapa falhou.
+    // E4.1 (Dados): Etapa.TentativasDeDisparo sobe a cada Reexecutar e só vale com a Etapa falhou ou barrada no gate.
     [Trait("Fatia", "E4")]
     public class EtapaFluxoReexecucaoE4Tests
     {
@@ -33,6 +33,21 @@ namespace Esteira.Domain.Tests.Entregas
             qa.Reexecutar(T0.AddMinutes(4)).IsSuccess.Should().BeTrue();
 
             qa.TentativasDeDisparo.Should().Be(2);
+        }
+
+        [Theory]
+        [InlineData("gate.bloqueado", true)]
+        [InlineData("gate.analise-com-erro", true)]
+        [InlineData("resultado.bloqueado", false)]
+        public void Bloqueada_so_reexecuta_quando_o_gate_barrou_antes_do_deploy(string motivo, bool aceita)
+        {
+            var qa = Qa();
+            qa.IniciarExecucao(1, T0.AddMinutes(1));
+            qa.Bloquear(motivo, T0.AddMinutes(2));
+
+            qa.Reexecutar(T0.AddMinutes(3)).IsSuccess.Should().Be(aceita);
+
+            qa.TentativasDeDisparo.Should().Be(aceita ? 1 : 0);
         }
 
         [Fact, DisplayName("Reexecutar fora de falhou é recusado com etapa.reexecucao-invalida e não sobe a contagem")]
