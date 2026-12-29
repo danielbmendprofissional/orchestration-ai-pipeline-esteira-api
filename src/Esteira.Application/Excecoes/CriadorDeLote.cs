@@ -9,7 +9,7 @@ using Esteira.Domain.Excecoes;
 
 namespace Esteira.Application.Excecoes
 {
-    // Um lote pedido por outro caso de uso (o Atalho, E3.3): os Achados saem da última pipeline do `AmbienteDaEtapa`; Política, vigentes e Exceção
+    // Um lote pedido por outro caso de uso (o Atalho, E3.3): os Achados saem da última pipeline (gate ou deploy) do `AmbienteDaEtapa`; Política, vigentes e Exceção
     // são do `AmbienteAlvo`. A validade, o nome e o motivo já chegam validados (ver `ExcecaoEntity.ValidarOrdemDeLote`).
     public sealed record NovoLoteDoAtalho(
         long AplicacaoId, long FluxoId, AmbienteDeploy AmbienteDaEtapa, AmbienteDeploy AmbienteAlvo, string OrdenadoPor, string Motivo, DateOnly ValidaAte, DateTime Em);
@@ -30,11 +30,11 @@ namespace Esteira.Application.Excecoes
             await lote.TravarAsync(pedido.AplicacaoId, pedido.AmbienteAlvo, cancellationToken);
             var cobertas = await vigentes.ObterChavesCobertasAsync(pedido.AplicacaoId, pedido.AmbienteAlvo, cancellationToken);
             var politica = await aplicacoes.ObterPoliticaAsync(pedido.AplicacaoId, ParaPolitica(pedido.AmbienteAlvo), cancellationToken);
-            var ultimo = await reavaliacao.ObterUltimoDeployAsync(pedido.FluxoId, pedido.AmbienteDaEtapa, cancellationToken);
+            var analises = await reavaliacao.ListarAnalisesDoBloqueioAsync(pedido.FluxoId, pedido.AmbienteDaEtapa, cancellationToken);
 
-            var selecao = politica is null || ultimo is null
+            var selecao = politica is null
                 ? new SelecaoDoLote([], 0)
-                : LoteDeExcecoes.Selecionar(ultimo.Analises, politica, cobertas);
+                : LoteDeExcecoes.Selecionar(analises, politica, cobertas);
             if (selecao.TotalDeTipos == 0)
                 return Result<int>.Sucesso(0);
             if (selecao.TotalDeTipos > LoteDeExcecoes.MaxTipos)

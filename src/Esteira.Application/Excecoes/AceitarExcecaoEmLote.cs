@@ -52,13 +52,7 @@ namespace Esteira.Application.Excecoes
                 return ExcecaoErros.CorpoInvalido(ordem.Errors[0].Message);
 
             // 2. Etapa (só qa, hml e prd têm Ambiente) e acesso: inexistente e sem papel respondem o mesmo 404.
-            (EtapaDoFluxo, AmbienteDeploy)? alvo = request.Etapa switch
-            {
-                "qa" => (EtapaDoFluxo.Qa, AmbienteDeploy.Qa),
-                "hml" => (EtapaDoFluxo.Hml, AmbienteDeploy.Hml),
-                "prd" => (EtapaDoFluxo.Prd, AmbienteDeploy.Producao),
-                _ => null
-            };
+            var alvo = AlvoDoLote.Da(request.Etapa);
             if (alvo is null)
                 return EntregaErros.NaoEncontrada;
             var (etapa, ambiente) = alvo.Value;
@@ -85,11 +79,11 @@ namespace Esteira.Application.Excecoes
                 await lote.TravarAsync(localizada.AplicacaoId, ambiente, cancellationToken);
                 var cobertas = await vigentes.ObterChavesCobertasAsync(localizada.AplicacaoId, ambiente, cancellationToken);
                 var politica = await aplicacoes.ObterPoliticaAsync(localizada.AplicacaoId, ParaPolitica(ambiente), cancellationToken);
-                var ultimo = await reavaliacao.ObterUltimoDeployAsync(localizada.FluxoId, ambiente, cancellationToken);
+                var analises = await reavaliacao.ListarAnalisesDoBloqueioAsync(localizada.FluxoId, ambiente, cancellationToken);
 
-                var selecao = politica is null || ultimo is null
+                var selecao = politica is null
                     ? new SelecaoDoLote([], 0)
-                    : LoteDeExcecoes.Selecionar(ultimo.Analises, politica, cobertas);
+                    : LoteDeExcecoes.Selecionar(analises, politica, cobertas);
                 if (selecao.TotalDeTipos == 0)
                 {
                     await uow.RollbackAsync();
@@ -148,11 +142,61 @@ namespace Esteira.Application.Excecoes
             return Result<ResultadoDoLote>.Sucesso(new ResultadoDoLote(criadas.Count, jaCobertas, liberada));
         }
 
-        private static AmbientePolitica ParaPolitica(AmbienteDeploy a) => a switch
+        private static AmbientePolitica ParaPolitica(AmbienteDeploy a) => AlvoDoLote.Politica(a);
+    }
+
+    internal static class AlvoDoLote
+    {
+        public static (EtapaDoFluxo, AmbienteDeploy)? Da(string etapa) => etapa switch
+        {
+            "qa" => (EtapaDoFluxo.Qa, AmbienteDeploy.Qa),
+            "hml" => (EtapaDoFluxo.Hml, AmbienteDeploy.Hml),
+            "prd" => (EtapaDoFluxo.Prd, AmbienteDeploy.Producao),
+            _ => null
+        };
+
+        public static AmbientePolitica Politica(AmbienteDeploy a) => a switch
         {
             AmbienteDeploy.Qa => AmbientePolitica.Qa,
             AmbienteDeploy.Hml => AmbientePolitica.Hml,
             _ => AmbientePolitica.Producao
         };
+    }
+
+    public sealed record ListarTiposDoLoteQuery(Guid EntregaId, Guid FluxoId, string Etapa) : IRequest<Result<IReadOnlyList<TipoDoLoteDto>>>;
+
+    public sealed record TipoDoLoteDto(string ChaveDoTipo, string Severidade, string Titulo, string? RegraId);
+
+    // O que o lote criaria agora: a mesma seleção do POST, sem gravar. A tela só mostra; a regra da Política fica aqui.
+    public sealed class ListarTiposDoLoteHandler(
+        IAutorizacaoAplicacao autorizacao, ILoteDeExcecoesRepositorio lote, IReavaliacaoRepositorio reavaliacao,
+        IAplicacaoRepositorio aplicacoes, IExcecoesVigentesQuery vigentes)
+        : IRequestHandler<ListarTiposDoLoteQuery, Result<IReadOnlyList<TipoDoLoteDto>>>
+    {
+        public async Task<Result<IReadOnlyList<TipoDoLoteDto>>> Handle(ListarTiposDoLoteQuery request, CancellationToken cancellationToken)
+        {
+            var alvo = AlvoDoLote.Da(request.Etapa);
+            if (alvo is null)
+                return EntregaErros.NaoEncontrada;
+            var (etapa, ambiente) = alvo.Value;
+
+            var localizada = await lote.LocalizarEtapaAsync(request.EntregaId, request.FluxoId, etapa, cancellationToken);
+            if (localizada is null)
+                return EntregaErros.NaoEncontrada;
+            var acesso = await autorizacao.ObterAcessoAsync(localizada.AplicacaoId, cancellationToken);
+            if (!acesso.Pode(OperacaoAplicacao.Ver))
+                return EntregaErros.NaoEncontrada;
+            if (!acesso.Pode(OperacaoAplicacao.AceitarExcecaoEmLote))
+                return ExcecaoErros.SemPermissao;
+
+            var politica = await aplicacoes.ObterPoliticaAsync(localizada.AplicacaoId, AlvoDoLote.Politica(ambiente), cancellationToken);
+            if (politica is null)
+                return Result<IReadOnlyList<TipoDoLoteDto>>.Sucesso([]);
+            var analises = await reavaliacao.ListarAnalisesDoBloqueioAsync(localizada.FluxoId, ambiente, cancellationToken);
+            var cobertas = await vigentes.ObterChavesCobertasAsync(localizada.AplicacaoId, ambiente, cancellationToken);
+
+            return Result<IReadOnlyList<TipoDoLoteDto>>.Sucesso(LoteDeExcecoes.Selecionar(analises, politica, cobertas).ACriar
+                .Select(t => new TipoDoLoteDto(t.ChaveDoTipo, EnumKebab.Texto(t.Severidade), t.Titulo, t.RegraId)).ToList());
+        }
     }
 }

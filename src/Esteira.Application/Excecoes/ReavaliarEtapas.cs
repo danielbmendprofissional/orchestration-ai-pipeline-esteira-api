@@ -26,6 +26,9 @@ namespace Esteira.Application.Excecoes
 
         // Nulo = nenhuma Análise de deploy no Ambiente.
         Task<UltimoDeploy?> ObterUltimoDeployAsync(long fluxoId, AmbienteDeploy ambiente, CancellationToken cancellationToken = default);
+
+        // As Análises que barraram a Etapa: as da última pipeline, seja a do gate (antes do deploy) ou a do deploy. Base do lote.
+        Task<IReadOnlyList<AnaliseEntity>> ListarAnalisesDoBloqueioAsync(long fluxoId, AmbienteDeploy ambiente, CancellationToken cancellationToken = default);
     }
 
     // "Reavaliar a Etapa" (spec 04-excecoes.md): chamada depois do commit que ativa Exceção (aprovar ou lote).

@@ -49,8 +49,8 @@ namespace Esteira.Application.Tests.Excecoes
         {
             var analise = AnaliseEntity.Criar(FluxoId, AmbienteDeploy.Qa, EscopoAnalise.Deploy, "k8s-a", "opengrep", TipoAnalise.Ferramenta,
                 VereditoAnalise.Reprovado, null, Pipeline, Agora, achados.Select(a => new NovoAchado(a.Sev, "titulo", a.Regra, null, null, null)).ToList()).Value;
-            _reavaliacao.ObterUltimoDeployAsync(FluxoId, AmbienteDeploy.Qa, Arg.Any<CancellationToken>())
-                .Returns(new UltimoDeploy(Pipeline, [analise], null));
+            _reavaliacao.ListarAnalisesDoBloqueioAsync(FluxoId, AmbienteDeploy.Qa, Arg.Any<CancellationToken>())
+                .Returns(Task.FromResult<IReadOnlyList<AnaliseEntity>>([analise]));
         }
 
         private void Cobertas(params string[] chaves)
@@ -99,6 +99,20 @@ namespace Esteira.Application.Tests.Excecoes
             e.DecididaPorSub.Should().Be("sub-pub");
             e.DecididaPorNome.Should().Be("Paula");
             e.Autoaprovacao.Should().BeFalse();
+        }
+
+        [Fact, DisplayName("9: a lista da tela segue a Política: com Média 0, o Médio entra; o que já está coberto não")]
+        public async Task ListaSegueAPolitica()
+        {
+            var politica = PoliticaSeveridadeEntity.Padrao(AplicacaoId, AmbientePolitica.Qa);
+            politica.Alterar(0, 0, 0, null, ModoPolitica.Bloqueia).IsSuccess.Should().BeTrue();
+            _aplicacoes.ObterPoliticaAsync(AplicacaoId, AmbientePolitica.Qa, Arg.Any<CancellationToken>()).Returns(politica);
+            Cobertas("opengrep:r1");
+
+            var r = await new ListarTiposDoLoteHandler(_c.Autorizacao, _lote, _reavaliacao, _aplicacoes, _vigentes)
+                .Handle(new ListarTiposDoLoteQuery(_entrega, _fluxo, "qa"), Ct);
+
+            r.Value.Select(t => (t.ChaveDoTipo, t.Severidade)).Should().Equal(("opengrep:r2", "alta"), ("opengrep:r3", "media"));
         }
 
         [Fact, DisplayName("9: MOR aceita o lote sem papel na Aplicação")]
@@ -212,10 +226,11 @@ namespace Esteira.Application.Tests.Excecoes
             await _c.Uow.Received(1).RollbackAsync();
         }
 
-        [Fact, DisplayName("10: sem nenhuma Análise de deploy no Ambiente também é lote-sem-bloqueantes")]
+        [Fact, DisplayName("10: sem nenhuma Análise no Ambiente também é lote-sem-bloqueantes")]
         public async Task SemAnalise()
         {
-            _reavaliacao.ObterUltimoDeployAsync(FluxoId, AmbienteDeploy.Qa, Arg.Any<CancellationToken>()).Returns((UltimoDeploy?)null);
+            _reavaliacao.ListarAnalisesDoBloqueioAsync(FluxoId, AmbienteDeploy.Qa, Arg.Any<CancellationToken>())
+                .Returns(Task.FromResult<IReadOnlyList<AnaliseEntity>>([]));
 
             await NadaCriadoAsync(await Handler().Handle(Ordem(), Ct), "excecao.lote-sem-bloqueantes", TipoErro.Failure);
         }

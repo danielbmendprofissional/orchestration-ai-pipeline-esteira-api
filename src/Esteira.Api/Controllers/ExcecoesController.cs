@@ -62,6 +62,16 @@ namespace Esteira.Api.Controllers
             return await mediator.Send(new AceitarExcecaoEmLoteCommand(entregaId, fluxoId, etapa, corpo.OrdenadoPor, corpo.Motivo, validaAte), cancellationToken);
         }
 
+        // Os tipos que o lote cobriria agora (mesma permissão do POST).
+        [HttpGet("~/api/v1/entregas/{entregaId:guid}/fluxos/{fluxoId:guid}/etapas/{etapa}/excecoes-em-lote")]
+        [ProducesResponseType<IReadOnlyList<TipoDoLoteDto>>(StatusCodes.Status200OK)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        public async Task<Result<IReadOnlyList<TipoDoLoteDto>>> TiposDoLote(
+            Guid entregaId, Guid fluxoId, string etapa, CancellationToken cancellationToken)
+            => await mediator.Send(new ListarTiposDoLoteQuery(entregaId, fluxoId, etapa), cancellationToken);
+
         [HttpGet]
         [ProducesResponseType<IReadOnlyList<ExcecaoDto>>(StatusCodes.Status200OK)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status400BadRequest)]

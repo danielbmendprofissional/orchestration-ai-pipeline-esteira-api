@@ -55,6 +55,36 @@ namespace Esteira.Integration.Tests.Excecoes
 
         private sealed record Result(bool Ok, int Criadas, int JaCobertas);
 
+        // O gate grava Análise de Artefato e barra antes do deploy: o lote tem de enxergá-la.
+        [Fact, DisplayName("9: o lote usa as Análises da última pipeline, a do gate (antes do deploy) ou a do deploy")]
+        public async Task AnalisesDoBloqueio()
+        {
+            var c = await new ExcecoesHttp(infra).CriarAsync();
+            var fluxoId = c.Pipeline.Fluxo.Id;
+            async Task Gravar(EscopoAnalise escopo, long pipeline)
+            {
+                await using var escrita = ContextoDoCadastro.Novo(infra);
+                escrita.Add(AnaliseEntity.Criar(fluxoId, AmbienteDeploy.Qa, escopo, null, "opengrep", TipoAnalise.Ferramenta, VereditoAnalise.Reprovado,
+                    null, pipeline, ExcecoesHttp.Agora, [new NovoAchado(SeveridadeAchado.Media, "titulo", "r1", null, null, null)]).Value);
+                await escrita.SaveChangesAsync(Ct);
+            }
+            async Task<IEnumerable<(EscopoAnalise, long, int)>> Ler()
+            {
+                await using var ctx = ContextoDoCadastro.Novo(infra);
+                var lidas = await new ReavaliacaoRepositorio(ctx).ListarAnalisesDoBloqueioAsync(fluxoId, AmbienteDeploy.Qa, Ct);
+                return lidas.Select(a => (a.Escopo, a.PipelineGitLabId, a.Achados.Count)).ToList();
+            }
+
+            await Gravar(EscopoAnalise.Artefato, 5000);
+            (await Ler()).Should().Equal((EscopoAnalise.Artefato, 5000L, 1));
+
+            await Gravar(EscopoAnalise.Deploy, 5001);
+            (await Ler()).Should().Equal((EscopoAnalise.Deploy, 5001L, 1));
+
+            await Gravar(EscopoAnalise.Artefato, 6000);
+            (await Ler()).Should().Equal((EscopoAnalise.Artefato, 6000L, 1));
+        }
+
         [Fact, DisplayName("Corrida real: dois lotes simultâneos na mesma Etapa não duplicam tipo vigente; um cria, o outro vê tudo já coberto")]
         public async Task DoisLotesSimultaneos()
         {

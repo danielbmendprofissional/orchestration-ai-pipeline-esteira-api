@@ -45,6 +45,23 @@ namespace Esteira.Data.Excecoes
                 : new AvaliacaoDoGate(decisao.Decisao, new ContagemDeSeveridade(decisao.Critica, decisao.Alta, decisao.Media, decisao.Baixa), decisao.Motivo));
         }
 
+        public async Task<IReadOnlyList<AnaliseEntity>> ListarAnalisesDoBloqueioAsync(
+            long fluxoId, AmbienteDeploy ambiente, CancellationToken cancellationToken = default)
+        {
+            var analises = contexto.Set<AnaliseEntity>().Where(a => a.FluxoId == fluxoId && a.Ambiente == ambiente);
+            var doArtefato = await analises.Where(a => a.Escopo == EscopoAnalise.Artefato)
+                .MaxAsync(a => (long?)a.PipelineGitLabId, cancellationToken);
+            var doDeploy = await analises.Where(a => a.Escopo == EscopoAnalise.Deploy)
+                .MaxAsync(a => (long?)a.PipelineGitLabId, cancellationToken);
+            // Deploy anterior ao último Artefato analisado é de uma tentativa passada (a mesma regra da tela de análises).
+            var (escopo, pipeline) = doDeploy is null || doDeploy < doArtefato
+                ? (EscopoAnalise.Artefato, doArtefato)
+                : (EscopoAnalise.Deploy, doDeploy);
+
+            return await analises.AsNoTracking().Include(a => a.Achados).AsSplitQuery()
+                .Where(a => a.Escopo == escopo && a.PipelineGitLabId == pipeline).OrderBy(a => a.Id).ToListAsync(cancellationToken);
+        }
+
         private static AmbienteDeploy? AmbienteDaEtapa(EtapaDoFluxo etapa) => etapa switch
         {
             EtapaDoFluxo.Qa => AmbienteDeploy.Qa,
