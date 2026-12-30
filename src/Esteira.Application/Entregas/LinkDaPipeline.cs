@@ -18,5 +18,9 @@ namespace Esteira.Application.Entregas
                 sb.Append('/').Append(Uri.EscapeDataString(segmento));
             return sb.Append("/-/pipelines/").Append(pipelineId.Value).ToString();
         }
+
+        // Falha antes de a pipeline existir: o link leva à lista de pipelines do Projeto.
+        public static string? Lista(IUrlDoGitLab gitlab, string? caminho)
+            => Montar(gitlab, caminho, 0) is { } url ? url[..^2] : null;
     }
 }

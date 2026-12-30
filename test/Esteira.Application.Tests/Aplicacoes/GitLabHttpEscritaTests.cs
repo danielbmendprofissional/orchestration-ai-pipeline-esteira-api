@@ -289,15 +289,15 @@ namespace Esteira.Application.Tests.Aplicacoes
             r.Errors.Should().ContainSingle().Which.Code.Should().Be("gitlab.indisponivel");
         }
 
-        [Fact, DisplayName("Endpoint de token/pipeline com 4xx definitivo cai no erro mais próximo (gitlab.indisponivel) — ver Suposições")]
-        public async Task CriarPipeline_4xx_Indisponivel()
+        [Fact, DisplayName("Disparo recusado pelo GitLab (400) tem código próprio e não é tratado como indisponibilidade")]
+        public async Task CriarPipeline_400_Recusada()
         {
             var (gitlab, _, _) = Criar(_ => Json(HttpStatusCode.BadRequest, """{"message":"bad"}"""));
 
             var r = await gitlab.CriarPipelinePorTriggerAsync(
                 "valuto", 10, TokenDeTrigger, "feature/x", new Dictionary<string, string>(), Ct);
 
-            r.Errors.Should().ContainSingle().Which.Code.Should().Be("gitlab.indisponivel");
+            r.Errors.Should().ContainSingle().Which.Code.Should().Be("gitlab.pipeline-recusada");
         }
 
         [Fact, DisplayName("Sem token do grupo: gitlab.bot-nao-configurado, sem chamar o GitLab")]

@@ -51,6 +51,10 @@ namespace Esteira.AcL.GitLab
         private static readonly Erro Indisponivel = new(
             "gitlab.indisponivel", "Não foi possível consultar o GitLab agora. Tente novamente.", TipoErro.Failure);
 
+        // 400 no disparo: o GitLab entendeu e recusou (variáveis sem permissão, `.gitlab-ci.yml` inválido); tentar de novo não muda.
+        private static readonly Erro PipelineRecusada = new(
+            "gitlab.pipeline-recusada", "O GitLab recusou criar a pipeline.", TipoErro.Failure);
+
         private static readonly Erro SemPermissao = new(
             "gitlab.sem-permissao", "O bot do GitLab não tem permissão para esta operação.", TipoErro.Forbidden);
 
@@ -451,7 +455,10 @@ namespace Esteira.AcL.GitLab
 
             using var mensagem = resposta.Mensagem!;
             if (!mensagem.IsSuccessStatusCode)
-                return Result<long>.Falha(ErroDeEscritaDoProjeto(mensagem.StatusCode));
+            {
+                var erro = ErroDeEscritaDoProjeto(mensagem.StatusCode);
+                return Result<long>.Falha(mensagem.StatusCode == HttpStatusCode.BadRequest ? PipelineRecusada : erro);
+            }
 
             return await LerJsonAsync(mensagem, raiz => raiz.GetProperty("id").GetInt64(), cancellationToken);
         }

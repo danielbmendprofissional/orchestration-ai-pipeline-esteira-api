@@ -163,7 +163,11 @@ namespace Esteira.Data.Entregas
             var reversoes = await contexto.Set<AcaoBotEntity>()
                 .Where(a => a.Tipo == TipoAcaoBot.Reverter && a.FluxoId != null && fluxoIds.Contains(a.FluxoId.Value)).ToListAsync(ct);
 
-            return new OrquestracaoDaLeitura(fila, ocupacoes, deploys, publicIds, qaDosSuperadores, versoes, rotulos, reexecucoes, reversoes);
+            var disparosFalhos = await contexto.Set<AcaoBotEntity>()
+                .Where(a => (a.Tipo == TipoAcaoBot.DispararFluxo || a.Tipo == TipoAcaoBot.Promover || a.Tipo == TipoAcaoBot.Reexecutar)
+                    && a.Estado == EstadoAcaoBot.Falhou && a.FluxoId != null && fluxoIds.Contains(a.FluxoId.Value)).ToListAsync(ct);
+
+            return new OrquestracaoDaLeitura(fila, ocupacoes, deploys, publicIds, qaDosSuperadores, versoes, rotulos, reexecucoes, reversoes, disparosFalhos);
         }
     }
 }

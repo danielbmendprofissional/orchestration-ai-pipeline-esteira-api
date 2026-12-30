@@ -62,7 +62,9 @@ namespace Esteira.Application.Entregas.Queries.Obter
         // X6 (critério 8): as Ações `reexecutar` dos Fluxos da Entrega, para a leitura aplicar a trava de segundo clique da rota.
         IReadOnlyList<AcaoBotEntity>? Reexecucoes = null,
         // As Ações `reverter` dos Fluxos da Entrega: guardam a pipeline de cada rollback.
-        IReadOnlyList<AcaoBotEntity>? Reversoes = null);
+        IReadOnlyList<AcaoBotEntity>? Reversoes = null,
+        // As Ações de disparo que falharam: dizem à tela por que a Etapa falhou antes de existir pipeline.
+        IReadOnlyList<AcaoBotEntity>? DisparosFalhos = null);
 
     // E4.8: o qa de quem superou outro Fluxo (pode ser de outra Entrega): estado e se algum Deploy dele já concluiu.
     public sealed record QaDoSuperador(EstadoEtapa Estado, bool TemDeployConcluido);
@@ -203,9 +205,10 @@ namespace Esteira.Application.Entregas.Queries.Obter
                     EtapasNaLeitura.Visiveis(f, projeto).Select(e => new EtapaDto(
                         EnumKebab.Texto(e.Etapa),
                         EnumKebab.Texto(e.Estado),
-                        e.CodigoFalha,
+                        MotivoDaFalha(o, f.Id, e),
                         e.Estado == EstadoEtapa.Pulada ? new PuladaDto(e.PuladaPor, e.PuladaMotivo) : null,
-                        MontarUrl(projeto?.Caminho, e.PipelineGitLabId),
+                        MontarUrl(projeto?.Caminho, e.PipelineGitLabId)
+                            ?? (e.Estado == EstadoEtapa.Falhou ? LinkDaPipeline.Lista(gitlab, projeto?.Caminho) : null),
                         e.AtualizadaEm,
                         e.DecididaPorNome,
                         e.DecididaEm,
@@ -310,6 +313,23 @@ namespace Esteira.Application.Entregas.Queries.Obter
 
             var estado = EstadoDoRotulo.Calcular(fluxo, UltimaAcaoDeRotulo(o, fluxo), flagLigada: true);
             return new VersaoDoFluxoDto(fluxo.Versao, prevista, provisoria, new RotuloDaVersaoDto(EnumKebab.Texto(estado), fluxo.RotuladoEm));
+        }
+
+        // `acao-bot.falhou` é genérico: a tela recebe o código de erro do disparo mais recente daquele Fluxo e Ambiente.
+        private static string? MotivoDaFalha(OrquestracaoDaLeitura? o, long fluxoId, EtapaFluxoEntity etapa)
+        {
+            if (etapa.CodigoFalha != EtapaFluxoEntity.CodigoFalhaDeDisparo)
+                return etapa.CodigoFalha;
+
+            AmbienteDeploy? ambiente = etapa.Etapa switch
+            {
+                EtapaDoFluxo.Qa => AmbienteDeploy.Qa,
+                EtapaDoFluxo.Hml => AmbienteDeploy.Hml,
+                EtapaDoFluxo.Prd => AmbienteDeploy.Producao,
+                _ => null,
+            };
+            return o?.DisparosFalhos?.Where(a => a.FluxoId == fluxoId && a.Ambiente == ambiente).OrderByDescending(a => a.Id).FirstOrDefault()?.CodigoErro
+                ?? etapa.CodigoFalha;
         }
 
         private static IReadOnlyList<DeployDto> DeploysDaEtapa(OrquestracaoDaLeitura? o, EtapaFluxoEntity etapa)
