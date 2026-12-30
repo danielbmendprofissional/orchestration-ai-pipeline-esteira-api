@@ -21,6 +21,13 @@ namespace Esteira.Api.Controllers
         public async Task<Result<AberturaDto>> Obter(Guid id, CancellationToken cancellationToken)
             => await mediator.Send(new ObterAberturaQuery(id), cancellationToken);
 
+        [HttpGet("main")]
+        [ProducesResponseType<IReadOnlyList<MainDoProjetoDto>>(StatusCodes.Status200OK)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        public async Task<Result<IReadOnlyList<MainDoProjetoDto>>> ObterMain(Guid id, CancellationToken cancellationToken)
+            => await mediator.Send(new ObterMainQuery(id), cancellationToken);
+
         // O cliente manda só códigos de Fatia; `ComFlag`, estado e Projetos tocados vêm do servidor.
         public sealed record FluxoDaAberturaRequest(Guid ProjetoId, string? TipoMudanca, List<string>? Fatias);
 

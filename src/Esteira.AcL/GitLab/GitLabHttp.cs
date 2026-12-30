@@ -575,6 +575,23 @@ namespace Esteira.AcL.GitLab
             }));
         }
 
+        public async Task<Result<PipelineGitLabDto?>> ObterUltimaPipelineAsync(
+            string grupoCaminho, long projetoId, string referencia, CancellationToken cancellationToken = default)
+        {
+            var url = $"api/v4/projects/{projetoId}/pipelines?ref={Uri.EscapeDataString(referencia)}&order_by=id&sort=desc&per_page=1";
+            var resposta = await ExecutarAsync(grupoCaminho, HttpMethod.Get, url, null, cancellationToken);
+            if (resposta.Erro is not null)
+                return Result<PipelineGitLabDto?>.Falha(resposta.Erro);
+
+            using var mensagem = resposta.Mensagem!;
+            if (!mensagem.IsSuccessStatusCode)
+                return Result<PipelineGitLabDto?>.Falha(ErroDeEscritaDoProjeto(mensagem.StatusCode));
+
+            return await LerJsonAsync(mensagem, raiz =>
+                raiz.ValueKind == JsonValueKind.Array && raiz.GetArrayLength() > 0 ? (PipelineGitLabDto?)MapearPipeline(raiz[0]) : null,
+                cancellationToken);
+        }
+
         // E3c.5: `merge_base` dos dois SHAs; o commit está contido quando a base é ele mesmo. 404 = sem base comum (não contém).
         public async Task<Result<bool>> ContemCommitAsync(
             string grupoCaminho, long projetoId, string shaDoCommit, string shaDeReferencia, CancellationToken cancellationToken = default)

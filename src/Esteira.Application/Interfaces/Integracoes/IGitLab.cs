@@ -137,6 +137,11 @@ namespace Esteira.Application.Interfaces.Integracoes
         Task<Result<string>> ObterUltimoShaVerdeAsync(
             string grupoCaminho, long projetoId, string referencia, CancellationToken cancellationToken = default);
 
+        // A pipeline mais recente da referência, de qualquer status; sucesso com null = não há nenhuma.
+        Task<Result<PipelineGitLabDto?>> ObterUltimaPipelineAsync(
+            string grupoCaminho, long projetoId, string referencia, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result<PipelineGitLabDto?>.Sucesso(null));
+
         // Cria a tag no SHA. Idempotente: tag que já aponta para o mesmo SHA é sucesso; em outro SHA -> gitlab.tag-ja-existe (Conflict).
         Task<Result> CriarTagAsync(
             string grupoCaminho, long projetoId, string nome, string sha, CancellationToken cancellationToken = default);
