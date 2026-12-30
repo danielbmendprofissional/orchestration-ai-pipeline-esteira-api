@@ -149,6 +149,12 @@ namespace Esteira.Data.Entregas
 
             var comFila = filas.Select(f => (f.ProjetoId, f.Ambiente)).ToHashSet();
 
+            // HML que o Projeto não tem não vai na resposta (ADR-0023).
+            var semHml = (await contexto.Set<AmbienteProjetoEntity>()
+                    .Where(a => ids.Contains(a.ProjetoId) && a.Ambiente == AmbienteDeploy.Hml && !a.Habilitado)
+                    .Select(a => a.ProjetoId).ToListAsync(ct))
+                .ToHashSet();
+
             AmbienteDoPainelDto Ambiente(long projetoId, AmbienteDeploy ambiente, string? versaoLivre)
             {
                 var ocupacao = ocupacoes.FirstOrDefault(o => o.ProjetoId == projetoId && o.Ambiente == ambiente);
@@ -167,7 +173,7 @@ namespace Esteira.Data.Entregas
 
             return projetos.Select(p => new ProjetoDoPainelDto(
                 new IdNomeDto(p.PublicId, p.Nome), new IdNomeDto(p.AplicacaoPublicId, p.AplicacaoNome),
-                Qa(p.Id), Ambiente(p.Id, AmbienteDeploy.Hml, null), Ambiente(p.Id, AmbienteDeploy.Producao, p.Versao))).ToList();
+                Qa(p.Id), semHml.Contains(p.Id) ? null : Ambiente(p.Id, AmbienteDeploy.Hml, null), Ambiente(p.Id, AmbienteDeploy.Producao, p.Versao))).ToList();
         }
 
         private static async Task<IReadOnlyList<int>> PublicacoesAsync(

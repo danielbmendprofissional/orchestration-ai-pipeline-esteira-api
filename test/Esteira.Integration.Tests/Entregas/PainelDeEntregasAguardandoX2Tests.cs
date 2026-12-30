@@ -89,6 +89,19 @@ namespace Esteira.Integration.Tests.Entregas
             indicadores.ContainsKey("abertas").Should().BeTrue();
         }
 
+        [Fact, DisplayName("O cartão segue o filtro de Aplicação da tela")]
+        public async Task SegueOFiltro()
+        {
+            var (c, aprovador) = await CenarioComDecisaoAsync();
+            var api = Com(e3b: true);
+
+            async Task<int> TotalAsync(Guid aplicacao)
+                => (await LerAsync(api, $"{Painel}?aplicacaoId={aplicacao}", aprovador))["indicadores"]!["aguardandoVoce"]!["total"]!.GetValue<int>();
+
+            (await TotalAsync(c.Aplicacao.PublicId)).Should().Be(1);
+            (await TotalAsync(Guid.NewGuid())).Should().Be(0);
+        }
+
         public async ValueTask DisposeAsync() => await ResiduoX2.EncerrarAsync(_infra, Prefixo);
     }
 }

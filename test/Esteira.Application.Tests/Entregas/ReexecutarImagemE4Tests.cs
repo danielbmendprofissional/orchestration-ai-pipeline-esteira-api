@@ -135,7 +135,7 @@ namespace Esteira.Application.Tests.Entregas
 
             r.IsSuccess.Should().BeTrue();
             _pedidas.Should().ContainSingle().Which.Comentario.Should().Be(reaproveita ? "reaproveitar-imagem" : "reconstruir-imagem");
-            VerbosAuditados(reaproveita ? "reaproveitando a imagem" : "reconstruindo a imagem");
+            VerbosAuditados(reaproveita ? "só publicando de novo" : "rodando o fluxo inteiro de novo");
         }
 
         [Fact, DisplayName("27: qa com a chave ligada mas build quebrado (Sha da abertura, sem deploy concluído): reconstrói (fluxo)")]
@@ -148,7 +148,7 @@ namespace Esteira.Application.Tests.Entregas
             (await Orquestrador(reaproveitarNoQa: true).ReexecutarAsync(Contexto, _fluxo, e, Ct)).IsSuccess.Should().BeTrue();
 
             _pedidas.Should().ContainSingle().Which.Comentario.Should().Be("reconstruir-imagem");
-            VerbosAuditados("reconstruindo a imagem");
+            VerbosAuditados("rodando o fluxo inteiro de novo");
         }
 
         [Fact, DisplayName("27: prd depois do Atalho (qa e hml puladas, build falhou) com Sha preenchido e sem evidência: reconstrói (fluxo)")]
@@ -175,7 +175,7 @@ namespace Esteira.Application.Tests.Entregas
             (await Orquestrador(reaproveitarNoQa: true).ReexecutarAsync(Contexto, _fluxo, e, Ct)).IsSuccess.Should().BeTrue();
 
             _pedidas.Should().ContainSingle().Which.Comentario.Should().Be("reconstruir-imagem");
-            VerbosAuditados("reconstruindo a imagem");
+            VerbosAuditados("rodando o fluxo inteiro de novo");
         }
 
         [Theory, DisplayName("27: reconstruir: true só para Aprovador técnico ou MOR (Publicador sem esse papel recebe 403); sem reconstruir o Publicador passa")]

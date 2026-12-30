@@ -40,7 +40,8 @@ namespace Esteira.Application.Entregas.Queries.Painel
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? EntregaNome,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Versao);
 
-    public sealed record ProjetoDoPainelDto(IdNomeDto Projeto, IdNomeDto Aplicacao, AmbienteDoPainelDto Qa, AmbienteDoPainelDto Hml, AmbienteDoPainelDto Prd);
+    public sealed record ProjetoDoPainelDto(IdNomeDto Projeto, IdNomeDto Aplicacao, AmbienteDoPainelDto Qa,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AmbienteDoPainelDto? Hml, AmbienteDoPainelDto Prd);
 
     public sealed record PainelDeEntregasDto(
         IndicadoresDoPainelDto Indicadores,
@@ -108,7 +109,7 @@ namespace Esteira.Application.Entregas.Queries.Painel
             var segundas = JanelaDoPainel.Segundas(relogio.GetUtcNow().UtcDateTime);
             var dados = await query.LerAsync(request.AplicacaoIds ?? [], segundas, usuario.Id, usuario.EhMor, cancellationToken);
             var semanas = segundas.Select(s => s.ToString("yyyy-MM-dd")).ToList();
-            var aguardando = e3b.Ligada ? await AguardandoVoceAsync(cancellationToken) : null;
+            var aguardando = e3b.Ligada ? await AguardandoVoceAsync(request.AplicacaoIds ?? [], cancellationToken) : null;
 
             return Result<PainelDeEntregasDto>.Sucesso(new PainelDeEntregasDto(
                 new IndicadoresDoPainelDto(
@@ -122,10 +123,11 @@ namespace Esteira.Application.Entregas.Queries.Painel
                 dados.Ambientes));
         }
 
-        private async Task<AguardandoVoceDto> AguardandoVoceAsync(CancellationToken cancellationToken)
+        // O cartão segue o filtro de Aplicação da tela, como os outros.
+        private async Task<AguardandoVoceDto> AguardandoVoceAsync(IReadOnlyList<Guid> aplicacoes, CancellationToken cancellationToken)
         {
             var itens = await caixa.MontarAsync(usuario.Id, usuario.EhMor, null, cancellationToken);
-            var decisoes = itens.Where(i => i.Secao == "decisoes").ToList();
+            var decisoes = itens.Where(i => i.Secao == "decisoes" && (aplicacoes.Count == 0 || aplicacoes.Contains(i.Aplicacao.Id))).ToList();
             var porTipo = decisoes.GroupBy(i => i.Tipo).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => new AguardandoPorTipoDto(g.Key, g.Count())).ToList();
             return new AguardandoVoceDto(decisoes.Count, porTipo);
         }

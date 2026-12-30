@@ -5,7 +5,7 @@ Achados das rodadas 8 a 15 do `/code-review` que **não** foram corrigidos antes
 ## Antes de ligar `Features:E4` em qualquer ambiente
 
 - [x] **Registrar no contrato de configuração** (`docs/agents/infra-local.md` ou `docs/mudancas-infra.md`, no workspace) as chaves `Orquestracao:ReaproveitarArtefatoNoQa` (padrão `false`, depende do template-ci#2), `Orquestracao:PrazoDaReexecucaoMinutos` (padrão 15) e `Orquestracao:IntervaloDaReconciliacaoSegundos` (padrão 300). A `CLAUDE.md` do repositório exige chave nova no contrato. — feito na X6.
-- [ ] **template-ci#2:** o processo `promocao` aceitar `PIPELINE_ENV=qa`; só depois ligar `Orquestracao:ReaproveitarArtefatoNoQa`. Até lá o Reexecutar do `qa` reconstrói a imagem.
+- [x] **template-ci#2:** resolvido de outro jeito em 30/12/2026. O `build-image` não constrói de novo a imagem que já existe para o SHA, então o Reexecutar do `qa` roda o `fluxo` com os scans e usa a mesma imagem. `Orquestracao:ReaproveitarArtefatoNoQa` **fica desligada**: aceitar `promocao` no `qa` pularia os scans de código.
 - [x] **Tela da E4c (a propor no mapa):** mostrar Em fila, Superado, Substituir (com motivo), Reexecutar (com "reconstruindo a imagem"), Deploy por Destino e o aviso `flagLigadoNoQaAteOProximoDeploy` (a API já devolve os dados). — entregue (spec 07, tela do fluxo orquestrado) (conferido em 2026-12-26).
 
 ## Nits da rodada 8 (spec e código da E4.1–E4.6)
@@ -24,8 +24,8 @@ Achados das rodadas 8 a 15 do `/code-review` que **não** foram corrigidos antes
 - [x] `UnitOfWork.Descartar` solta **toda** `OutboxMessage` pendente do contexto, não só a da Ação dada; passar a mensagem a descartar ou garantir no chamador que não há outra pendente. — feito na X6.
 - [x] Quando o erro transitório vence o definitivo no cancelamento das duas pipelines, o definitivo guardado não é logado; fazer `LogWarning` antes de devolver a `Transitoria`. — feito na X6.
 - [x] Unificar `gitlab.projeto-nao-encontrado` (adaptador) e `acao-bot.projeto-nao-encontrado` (executor) num código só. — feito na X6.
-- [ ] Confirmar numa instância real do GitLab o corpo do 404 do `POST .../cancel` para pipeline inexistente (hoje: só "Project Not Found" é erro de projeto; qualquer outro 404 é "não cancelável").
-- [ ] Teste de integração com PostgreSQL real do caminho `ConcorrenciaOtimistaException` na corrida da chave do cancelamento, e da corrida do cancelamento com o outbox real do MassTransit.
+- [x] Confirmado em 30/12/2026 no gitlab.com: `404 Not found`, tratado como "não cancelável". O corpo do 404 do `POST .../cancel` para pipeline inexistente (hoje: só "Project Not Found" é erro de projeto; qualquer outro 404 é "não cancelável").
+- [x] Já coberto por `CancelamentoCorridaX6Tests` (a corrida da chave vira violação de unicidade). Teste de integração com PostgreSQL real do caminho `ConcorrenciaOtimistaException` na corrida da chave do cancelamento, e da corrida do cancelamento com o outbox real do MassTransit.
 
 ## Limitações conhecidas (aceitas)
 

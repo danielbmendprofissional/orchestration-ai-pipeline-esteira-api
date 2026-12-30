@@ -119,6 +119,23 @@ namespace Esteira.Integration.Tests.Entregas
             hml["entregaId"]!.GetValue<Guid>().Should().Be(entrega);
         }
 
+        [Fact, DisplayName("ADR-0023: HML desligado no Projeto não vai na resposta")]
+        public async Task SemHml()
+        {
+            var c = await CenarioDoPainelX2.CriarAsync(_infra, Prefixo);
+            var projeto = await c.NovoProjetoAsync("sem-hml-api");
+            await using (var ctx = ContextoDoCadastro.Novo(_infra))
+            {
+                ctx.Add(AmbienteProjetoEntity.Criar(projeto.Id, AmbienteDeploy.Hml, habilitado: false).Value);
+                await ctx.SaveChangesAsync(TestContext.Current.CancellationToken);
+            }
+
+            var linha = Linha(await PainelAsync(c), "sem-hml-api").AsObject();
+
+            linha.ContainsKey("hml").Should().BeFalse();
+            linha.ContainsKey("prd").Should().BeTrue();
+        }
+
         [Fact, DisplayName("Critério 12: Ambiente ocupado com outro Fluxo esperando na fila vem em-fila, com a Entrega que o ocupa")]
         public async Task EmFila()
         {

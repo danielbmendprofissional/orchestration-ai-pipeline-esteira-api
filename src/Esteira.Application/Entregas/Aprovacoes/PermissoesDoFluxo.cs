@@ -13,6 +13,8 @@ namespace Esteira.Application.Entregas.Aprovacoes
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? PodeLiberar = null,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? PodeDesligar = null,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? PodeReaplicar = null,
+        // Excluir as Fatias não liberadas (Aprovador de negócio ou MOR); só com Features:E7.
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? PodeExcluir = null,
         // E6.5: só com Features:E6 (omitidos quando nulos). `MotivoDeNaoPoder`: botão (`cancelar`, `reverter`, `voltarEntrega`) -> código do erro que a rota devolveria.
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? PodeCancelar = null,
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? PodeReverter = null,

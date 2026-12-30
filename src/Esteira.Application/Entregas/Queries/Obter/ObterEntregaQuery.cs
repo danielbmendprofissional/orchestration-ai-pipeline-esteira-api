@@ -280,7 +280,8 @@ namespace Esteira.Application.Entregas.Queries.Obter
                 {
                     PodeLiberar = RegrasDaLiberacao.PodeLiberar(fluxo, estado, acesso, abriu),
                     PodeDesligar = RegrasDaLiberacao.PodeDesligar(fluxo, acesso, dados.Fatias, dados.Flags),
-                    PodeReaplicar = RegrasDaLiberacao.PodeReaplicar(fluxo, acesso, dados.Fatias, dados.Flags)
+                    PodeReaplicar = RegrasDaLiberacao.PodeReaplicar(fluxo, acesso, dados.Fatias, dados.Flags),
+                    PodeExcluir = acesso.Pode(OperacaoAplicacao.ExcluirFatia)
                 };
 
         private static LiberacaoDaFatiaDto? LiberacaoDaFatia(LiberacaoDaLeitura? dados, string codigo)

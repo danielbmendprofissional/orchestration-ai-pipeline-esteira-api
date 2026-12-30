@@ -370,7 +370,8 @@ namespace Esteira.Application.Entregas.Orquestracao
             };
             // E4.8: reaproveita a imagem (processo `promocao`) só com evidência de que ela existe: o qa do Fluxo chegou ao deploy
             // (aguardando-aprovacao/concluido) ou tem Deploy concluído. O Sha não prova (nasce na abertura, antes de qualquer build).
-            // No qa só com a chave ligada (template-ci#2). `reconstruir` força o processo `fluxo`.
+            // No qa o `fluxo` roda sempre (com os scans). `reconstruir` força o `fluxo` nos outros Ambientes.
+            // Nenhum dos dois constrói a imagem de novo: o template reaproveita a do mesmo SHA.
             var reaproveita = !reconstruir && (ambiente != AmbienteDeploy.Qa || opcoes.ReaproveitarArtefatoNoQa)
                 && await TemImagemAsync(fluxo, cancellationToken);
             var acao = AcaoBotEntity.CriarDeFluxo(
@@ -383,7 +384,7 @@ namespace Esteira.Application.Entregas.Orquestracao
             await publicador.Publish(
                 new AcaoBotPedida(acao.Value.PublicId, EnumKebab.Texto(TipoAcaoBot.Reexecutar), string.Empty, acao.Value.ChaveIdempotencia), cancellationToken);
             Auditar(contexto, fluxo, ambiente,
-                $"reexecutou (tentativa {etapa.TentativasDeDisparo}), {(reaproveita ? "reaproveitando a imagem" : "reconstruindo a imagem")}");
+                $"reexecutou (tentativa {etapa.TentativasDeDisparo}), {(reaproveita ? "só publicando de novo" : "rodando o fluxo inteiro de novo")}");
             return Result.Sucesso();
         }
 
