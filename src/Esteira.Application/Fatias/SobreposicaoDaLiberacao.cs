@@ -95,13 +95,13 @@ namespace Esteira.Application.Fatias
 
             var estado = l.Estado switch
             {
-                EstadoLiberacao.Aguardando => EstadoDaFatia.AguardandoLiberacao,
+                EstadoLiberacao.Aguardando or EstadoLiberacao.LiberadaEmParte => EstadoDaFatia.AguardandoLiberacao,
                 EstadoLiberacao.Excluida => EstadoDaFatia.Excluida,
                 _ => EstadoDaFatia.Liberada,
             };
 
             // Sem a decisão da Liberação da Entrega de origem (E7), a Fatia é candidata a ela: o estado fica, mas sem liberar/excluir aqui.
-            var aguardando = l.Estado == EstadoLiberacao.Aguardando && !l.SemFlag && l.EntregaDecidida;
+            var aguardando = l.Estado is EstadoLiberacao.Aguardando or EstadoLiberacao.LiberadaEmParte && !l.SemFlag && l.EntregaDecidida;
             var dto = new LiberacaoDoPainelDto(
                 EnumKebab.Texto(l.Estado), Math.Max(0, (int)(_agora - l.CriadaEm).TotalDays), l.LiberadaDepois,
                 l.DecididaPorNome is null ? null : PainelErros.Cortar(l.DecididaPorNome),
@@ -110,13 +110,13 @@ namespace Esteira.Application.Fatias
                 l.EntregaId,
                 PipelineUrl: _gitlab is null ? null : LinkDaPipeline.Montar(_gitlab, l.ProjetoCaminho, l.PipelineId));
             // E8b: Fatia aguardando passa a levar `vencida` (idade da publicação > prazo da Aplicação) e `prazoDias`.
-            if (_e8b && l.Estado == EstadoLiberacao.Aguardando)
+            if (_e8b && l.Estado is EstadoLiberacao.Aguardando or EstadoLiberacao.LiberadaEmParte)
                 dto = dto with { Vencida = dto.IdadeDias > app.PrazoLimpezaDias, PrazoDias = app.PrazoLimpezaDias };
             // Em `falha-ao-liberar`, `podeLiberar` habilita os gestos de falha (Reexecutar/Reaplicar/Desligar), gateados por LiberarFatia (como as rotas da E7); Excluir exige aguardando.
             var comFalha = l.Estado == EstadoLiberacao.FalhaAoLiberar && !l.SemFlag && l.EntregaDecidida;
             var permissoes = new PermissoesDaLiberacaoDto(
                 (aguardando || comFalha) && dados.Acesso.Pode(OperacaoAplicacao.LiberarFatia),
-                aguardando && dados.Acesso.Pode(OperacaoAplicacao.ExcluirFatia));
+                aguardando && l.Estado == EstadoLiberacao.Aguardando && dados.Acesso.Pode(OperacaoAplicacao.ExcluirFatia));
             return (estado, dto, permissoes, null);
         }
     }

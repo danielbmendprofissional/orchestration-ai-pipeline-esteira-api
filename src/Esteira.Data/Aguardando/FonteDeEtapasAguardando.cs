@@ -30,8 +30,14 @@ namespace Esteira.Data.Aguardando
                 return [];
 
             var projetoIds = entregas.SelectMany(e => e.Fluxos).Select(f => f.ProjetoId).Distinct().ToList();
-            var projetos = await contexto.Set<ProjetoEntity>().Where(p => projetoIds.Contains(p.Id))
-                .Select(p => new { p.Id, p.Nome }).ToDictionaryAsync(p => p.Id, p => p.Nome, cancellationToken);
+            var entidades = await contexto.Set<ProjetoEntity>().Where(p => projetoIds.Contains(p.Id)).ToListAsync(cancellationToken);
+            var projetos = entidades.ToDictionary(p => p.Id, p => p.Nome);
+            // ADR-0028: a decisão do front só vira item depois da decisão da API.
+            var cadastradas = (await contexto.Set<DependenciaProjetoEntity>().Where(d => projetoIds.Contains(d.ProjetoId))
+                    .Select(d => new { d.ProjetoId, d.DependeDeProjetoId }).ToListAsync(cancellationToken))
+                .Select(d => (d.ProjetoId, d.DependeDeProjetoId));
+            var arestas = entidades.GroupBy(p => p.AplicacaoId)
+                .SelectMany(g => OrdemDosProjetos.Arestas(g, cadastradas.Where(a => g.Any(p => p.Id == a.ProjetoId)))).ToList();
 
             var pedidoIds = entregas.Where(e => e.PedidoDeHotfixId is not null).Select(e => e.PedidoDeHotfixId!.Value).ToList();
             var pedidoPor = await contexto.Set<PedidoDeHotfixEntity>().Where(p => pedidoIds.Contains(p.Id))
@@ -49,7 +55,8 @@ namespace Esteira.Data.Aguardando
 
                 foreach (var etapa in new[] { EtapaDoFluxo.Qa, EtapaDoFluxo.Hml, EtapaDoFluxo.Prd })
                 {
-                    var fluxos = entrega.Fluxos.Where(f => f.Operavel && Aguardando(f.Etapa(etapa))).ToList();
+                    var fluxos = entrega.Fluxos.Where(f => f.Operavel && Aguardando(f.Etapa(etapa))
+                        && OrdemDaEntrega.EsperaParaDecidir(f, etapa, entrega.Fluxos, arestas) is null).ToList();
                     if (fluxos.Count == 0)
                         continue;
 

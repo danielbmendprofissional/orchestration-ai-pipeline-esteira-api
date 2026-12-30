@@ -26,7 +26,11 @@ namespace Esteira.Application.Interfaces.Aplicacoes
         Task<IReadOnlyList<ProjetoEntity>> ProjetosDaAplicacaoAsync(long aplicacaoId, CancellationToken cancellationToken = default);
 
         // Todas as arestas da Aplicação (rastreadas: o handler remove as que saem).
+        // A ordem que vale (ADR-0028): a da Stack mais a cadastrada. As da Stack não existem no banco.
         Task<IReadOnlyList<DependenciaProjetoEntity>> DependenciasDaAplicacaoAsync(long aplicacaoId, CancellationToken cancellationToken = default);
+
+        // Só o que o humano marcou em `Depende de`: é o que o cadastro lê e substitui.
+        Task<IReadOnlyList<DependenciaProjetoEntity>> DependenciasCadastradasAsync(long aplicacaoId, CancellationToken cancellationToken = default);
 
         Task AdicionarDependenciaAsync(DependenciaProjetoEntity dependencia, CancellationToken cancellationToken = default);
 

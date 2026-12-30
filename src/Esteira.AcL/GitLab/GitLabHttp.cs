@@ -262,6 +262,26 @@ namespace Esteira.AcL.GitLab
             }, cancellationToken);
         }
 
+        public async Task<Result<string?>> ObterPapelDasVariaveisAsync(
+            string grupoCaminho, long projetoId, CancellationToken cancellationToken = default)
+        {
+            var resposta = await EnviarAsync(grupoCaminho, $"api/v4/projects/{projetoId}", cancellationToken);
+            if (resposta.Erro is not null)
+                return Result<string?>.Falha(resposta.Erro);
+
+            using var mensagem = resposta.Mensagem!;
+            if (!mensagem.IsSuccessStatusCode)
+                return Result<string?>.Sucesso(null);
+
+            return await LerAsync<string?>(mensagem, async corpo =>
+            {
+                using var doc = await JsonDocument.ParseAsync(corpo, cancellationToken: cancellationToken);
+                return Result<string?>.Sucesso(
+                    doc.RootElement.TryGetProperty("ci_pipeline_variables_minimum_override_role", out var papel) && papel.ValueKind == JsonValueKind.String
+                        ? papel.GetString() : null);
+            }, cancellationToken);
+        }
+
         // ---- Escrita como Ação do bot (P2b) ----
 
         public async Task<Result<MergeRequestDaAcaoGitLabDto>> ObterMergeRequestAsync(

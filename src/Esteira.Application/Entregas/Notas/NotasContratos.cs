@@ -6,7 +6,7 @@ namespace Esteira.Application.Entregas.Notas
 {
     public static class NotasErros
     {
-        public static readonly Erro FluxoSemHml = new("notas.fluxo-sem-hml", "A Etapa hml deste Fluxo ainda não começou.", TipoErro.Conflict);
+        public static readonly Erro FluxoNaoComecou = new("notas.fluxo-nao-comecou", "O QA deste Fluxo ainda não começou.", TipoErro.Conflict);
         public static readonly Erro FluxoSuperado = new("notas.fluxo-superado", "O Fluxo foi Superado; as Notas não aceitam escrita.", TipoErro.Conflict);
         public static readonly Erro NaoEncontrada = new("notas.nao-encontrada", "Nota não encontrada.", TipoErro.NotFound);
         public static readonly Erro ConflitoDeEdicao = new(
@@ -19,14 +19,19 @@ namespace Esteira.Application.Entregas.Notas
     // Regras de estado compartilhadas pela leitura, pela geração e (E5.3) pela edição.
     public static class RegrasDasNotas
     {
-        // A Etapa hml começou: já saiu de nao-iniciado e não foi pulada (o Atalho nunca a inicia).
-        public static bool HmlComecou(FluxoEntity fluxo) => fluxo.Etapa(EtapaDoFluxo.Hml).Estado is not (EstadoEtapa.NaoIniciado or EstadoEtapa.Pulada);
+        // As Notas nascem quando o Fluxo começa: o qa; com o Atalho, que pula o qa, a produção confirmada. Vale com e sem HML.
+        public static bool Comecou(FluxoEntity fluxo)
+        {
+            var prd = fluxo.Etapa(EtapaDoFluxo.Prd);
+            return new[] { EtapaDoFluxo.Qa, EtapaDoFluxo.Hml }.Any(e => fluxo.Etapa(e).Estado is not (EstadoEtapa.NaoIniciado or EstadoEtapa.Pulada))
+                || prd.ConfirmadaEm is not null || prd.Estado is not (EstadoEtapa.NaoIniciado or EstadoEtapa.AguardandoAprovacao or EstadoEtapa.Pulada);
+        }
 
         // Fluxo Superado: notas.fluxo-superado; cancelado: fluxo.cancelado (mesmo erro das decisões).
         public static Erro RecusaDeEscrita(FluxoEntity fluxo) => fluxo.Superado ? NotasErros.FluxoSuperado : Orquestracao.OrquestracaoErros.FluxoCancelado;
 
         public static string Estado(FluxoEntity fluxo)
-            => fluxo.TipoMudanca == TipoMudanca.Patch || !HmlComecou(fluxo) ? "indisponivel" : fluxo.NotasGeradasEm is null ? "pendente" : "pronta";
+            => fluxo.TipoMudanca == TipoMudanca.Patch || !Comecou(fluxo) ? "indisponivel" : fluxo.NotasGeradasEm is null ? "pendente" : "pronta";
     }
 
     public sealed record NotaDto(string CodigoFatia, string Titulo, string Texto, string Origem, string? EditadaPor, DateTime? EditadaEm, int Versao);

@@ -116,7 +116,11 @@ namespace Esteira.Application.Entregas.Queries.Obter
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CancelamentoDoFluxoDto? Cancelamento = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RollbackDoFluxoDto? Rollback = null,
         // E6 review: o que o rollback deste Fluxo publicado devolveria (SHA e versão do Fluxo anterior); nulo (omitido) sem alvo ou sem Features:E6.
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AlvoDoRollbackDto? AlvoDoRollback = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AlvoDoRollbackDto? AlvoDoRollback = null,
+        // ADR-0028: nome do Projeto que este Fluxo está esperando (a API); omitido quando não espera ninguém.
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AguardaProjeto = null,
+        // ADR-0028: ids dos Projetos de que o deste Fluxo depende (o front depende da API); omitido quando não depende de ninguém.
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<Guid>? DependeDe = null);
 
     public sealed record AlvoDoRollbackDto(string Sha, string? Versao);
 
@@ -196,6 +200,15 @@ namespace Esteira.Application.Entregas.Queries.Obter
                     var tentativaAtual = chave is null ? null : o?.Reexecucoes?.FirstOrDefault(a => a.ChaveIdempotencia == chave);
                     return RegrasDaReexecucao.Recusa(f, e, projeto?.DaPropriaEsteira == true, tentativaAtual, agora, prazo);
                 }
+                // ADR-0028: quem este Fluxo espera, para disparar o qa ou para a decisão que está aberta nele.
+                var arestas = leitura.Dependencias ?? [];
+                var aberta = f.Etapas.FirstOrDefault(e => e.Estado == EstadoEtapa.AguardandoAprovacao && e.ConfirmadaEm is null);
+                var esperaDecidir = aberta is null ? null : OrdemDaEntrega.EsperaParaDecidir(f, aberta.Etapa, entrega.Fluxos, arestas);
+                var espera = esperaDecidir
+                    ?? (f.Vivo && f.Etapa(EtapaDoFluxo.Qa).Estado == EstadoEtapa.NaoIniciado ? OrdemDaEntrega.EsperaParaDisparar(f, entrega.Fluxos, arestas) : null);
+                var permissoes = PermissoesDoFluxo.Calcular(f, acesso, abriu, e3, e4, naFilaDoHml: naFila?.Ambiente == AmbienteDeploy.Hml, leitorPediu: pediu, reexecucaoRecusada: ReexecucaoRecusada);
+                if (esperaDecidir is not null)
+                    permissoes = permissoes with { PodeAprovar = false, PodeConfirmarProducao = false };
                 return new FluxoDaEntregaDto(
                     f.PublicId,
                     new IdNomeDto(projeto?.PublicId ?? Guid.Empty, projeto?.Nome ?? string.Empty),
@@ -220,7 +233,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
                         e4 && PermissoesDoFluxo.PodeReexecutar(f, e, acesso, ReexecucaoRecusada))).ToList(),
                     PermissoesDoCancelamentoERollback(
                         PermissoesDaLiberacao(
-                            PermissoesDaVersao(PermissoesDoFluxo.Calcular(f, acesso, abriu, e3, e4, naFilaDoHml: naFila?.Ambiente == AmbienteDeploy.Hml, leitorPediu: pediu, reexecucaoRecusada: ReexecucaoRecusada), e4b, entrega, f, acesso, o, agora, prazo),
+                            PermissoesDaVersao(permissoes, e4b, entrega, f, acesso, o, agora, prazo),
                             dadosE7, estado, f, acesso, abriu),
                         e6, entrega, f, acesso, contextoE6),
                     EnumKebab.Texto(estadoDoFluxo.Estado),
@@ -231,7 +244,10 @@ namespace Esteira.Application.Entregas.Queries.Obter
                     FlagsDeProducao(dadosE7, f),
                     e6 ? LeituraDoCancelamentoERollback.Cancelamento(f) : null,
                     e6 ? LeituraDoCancelamentoERollback.Rollback(f, rollbacks, MontarUrl(projeto?.Caminho, PipelineDoRollback(o, f.Id))) : null,
-                    e6 ? LeituraDoCancelamentoERollback.Alvo(f, contextoE6) : null);
+                    e6 ? LeituraDoCancelamentoERollback.Alvo(f, contextoE6) : null,
+                    espera is { } outro ? projetos.GetValueOrDefault(outro)?.Nome ?? string.Empty : null,
+                    arestas.Where(a => a.ProjetoId == f.ProjetoId && projetos.ContainsKey(a.DependeDeProjetoId))
+                        .Select(a => projetos[a.DependeDeProjetoId]!.PublicId).ToList() is { Count: > 0 } dependeDe ? dependeDe : null);
             }).ToList();
 
             return Result<EntregaDto>.Sucesso(new EntregaDto(

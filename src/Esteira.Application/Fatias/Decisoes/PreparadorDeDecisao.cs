@@ -25,6 +25,11 @@ namespace Esteira.Application.Fatias.Decisoes
             "Há MR aberta sem pipeline verde: " + string.Join(", ", mrs.Select(m => $"{PainelErros.Texto(m.Repositorio)} !{m.Iid}")) + ".",
             TipoErro.Conflict);
 
+        public static Erro RepositorioSemCadastro(IEnumerable<RepositorioFatia> faltam) => new(
+            "fatia.repositorio-sem-cadastro",
+            $"A Fatia pede o repositório {string.Join(" e ", faltam.Select(PainelErros.Texto))}, que a aplicação não tem cadastrado. Cadastre o projeto antes de aprovar.",
+            TipoErro.Conflict);
+
         public static readonly Erro DecisaoEmAndamento = new(
             "fatia.decisao-em-andamento", "Já há uma decisão (aprovar, reprovar ou reabrir) desta Fatia em andamento.", TipoErro.Conflict);
 

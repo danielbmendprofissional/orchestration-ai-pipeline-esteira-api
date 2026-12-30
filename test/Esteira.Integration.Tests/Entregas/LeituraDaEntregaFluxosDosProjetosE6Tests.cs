@@ -66,7 +66,8 @@ namespace Esteira.Integration.Tests.Entregas
             var r = (await new EntregaQuery(leitura, Opcoes(false)).ObterAsync(observada.PublicId, Ct))!;
 
             r.FluxosDosProjetos.Should().BeNull();
-            r.Dependencias.Should().BeNull();
+            // A ordem entre Projetos (ADR-0028) vale com ou sem a E6.
+            r.Dependencias.Should().BeEmpty();
         }
 
         [Fact, DisplayName("2: com a E6 ligada carrega só o Fluxo da Entrega e o alvo, sem o histórico mais antigo nem o nunca publicado")]

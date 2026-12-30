@@ -83,6 +83,22 @@ namespace Esteira.Api.Controllers
         public async Task<IActionResult> AbrirReview(Guid id, string codigo, CancellationToken cancellationToken)
             => Aceito(await mediator.Send(new AbrirReviewCommand(id, codigo), cancellationToken));
 
+        // Flag `Features:P2`: prorroga o preview (roda de novo o pipeline de preview com a validade pedida, 1 a 365 dias).
+        [HttpPost("aplicacoes/{id:guid}/fatias/{codigo}/preview/prorrogar")]
+        [FeatureFlag("P2")]
+        [ProducesResponseType<PreviewProrrogadoDto>(StatusCodes.Status202Accepted)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        public async Task<IActionResult> ProrrogarPreview(Guid id, string codigo, [FromBody] ProrrogarPreviewRequest? corpo, CancellationToken cancellationToken)
+        {
+            var resultado = await mediator.Send(new ProrrogarPreviewCommand(id, codigo, corpo?.Dias ?? 0), cancellationToken);
+            return resultado.IsSuccess ? Accepted(resultado.Value) : new ObjectResult(resultado);
+        }
+
+        public sealed record ProrrogarPreviewRequest(int Dias);
+
         [HttpPost("aplicacoes/{id:guid}/fatias/{codigo}/aprovar")]
         [FeatureFlag("P2")]
         [ProducesResponseType<AcoesPedidasDto>(StatusCodes.Status202Accepted)]

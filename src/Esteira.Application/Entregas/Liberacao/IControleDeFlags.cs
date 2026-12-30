@@ -5,7 +5,11 @@ using Esteira.Domain.Fatias;
 namespace Esteira.Application.Entregas.Liberacao
 {
     // Quem decide: a Aplicação da Entrega, a Pessoa (Id interno), o sub/nome da sessão e se é MOR.
-    public sealed record ContextoDaLiberacao(long AplicacaoId, long PessoaId, string Sub, string Nome, bool EhMor, string? MotivoAutoaprovacao = null);
+    public sealed record ContextoDaLiberacao(long AplicacaoId, long PessoaId, string Sub, string Nome, bool EhMor, string? MotivoAutoaprovacao = null,
+        IReadOnlyList<ProjetoRetido>? Retidos = null, Guid? SoNoProjeto = null);
+
+    // ADR-0029: o front que não liga nesta decisão (a Fatia fica "Liberada em parte").
+    public sealed record ProjetoRetido(string Fatia, Guid ProjetoId);
 
     // E7 (spec 09-liberacao-e-flags.md, "Backend"): controle do flag de produção. Chamado dentro da transação de quem decide, nunca do
     // controller. Desligar, reaplicar e o fim da pipeline entram nas tickets seguintes.

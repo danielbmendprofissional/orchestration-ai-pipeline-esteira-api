@@ -180,7 +180,10 @@ namespace Esteira.Application.Entregas.Commands.Abrir
             {
                 // A Ação aponta para o Fluxo: o Id vem do banco, dentro desta mesma transação (o Commit do behavior fecha tudo).
                 await uow.SaveChangesAsync();
-                foreach (var (fluxo, projeto) in disparos)
+                // ADR-0028: o front espera a API desta Entrega; o LiberadorDoQaDependente dispara quando o deploy dela no qa termina.
+                var ordem = await projetos.DependenciasDaAplicacaoAsync(aplicacao.Id, cancellationToken) ?? [];
+                var tocadosAgora = disparos.Select(d => d.Projeto.Id).ToHashSet();
+                foreach (var (fluxo, projeto) in disparos.Where(d => !ordem.Any(a => a.ProjetoId == d.Projeto.Id && tocadosAgora.Contains(a.DependeDeProjetoId))))
                 {
                     var acao = AcaoBotEntity.CriarDeFluxo(
                         aplicacao.Id, projeto.Id, fluxo.Id, TipoAcaoBot.DispararFluxo, AmbienteDeploy.Qa,

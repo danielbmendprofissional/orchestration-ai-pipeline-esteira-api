@@ -55,6 +55,17 @@ namespace Esteira.Application.Entregas.Liberacao
             if (linhas.Count == 0)
                 return Result.Falha(FlagErros.NaoEstaLigada(codigo));
 
+            // ADR-0029: desligar só num Projeto (o front) deixa a API ligada.
+            var restaLigado = false;
+            if (contexto.SoNoProjeto is { } soNele)
+            {
+                var id = (await projetos!.ProjetosDaAplicacaoAsync(contexto.AplicacaoId, cancellationToken)).FirstOrDefault(p => p.PublicId == soNele)?.Id;
+                restaLigado = linhas.Any(l => l.Linha.ProjetoId != id);
+                linhas = linhas.Where(l => l.Linha.ProjetoId == id).ToList();
+                if (linhas.Count == 0)
+                    return Result.Falha(FlagErros.NaoEstaLigada(codigo));
+            }
+
             foreach (var (_, linha) in linhas)
             {
                 var livre = linha.PodeComandar();
@@ -78,7 +89,7 @@ namespace Esteira.Application.Entregas.Liberacao
                     return desligada;
             }
 
-            var voltou = liberacao.Desligar();
+            var voltou = liberacao.Desligar(restaLigado);
             if (!voltou.IsSuccess)
                 return voltou;
 

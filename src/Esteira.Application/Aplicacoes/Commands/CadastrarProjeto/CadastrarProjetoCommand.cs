@@ -66,6 +66,11 @@ namespace Esteira.Application.Aplicacoes.Commands.CadastrarProjeto
             if (await projetos.ProjetoGitLabCadastradoAsync(gitlabId, cancellationToken))
                 return ProjetoErros.Duplicado;
 
+            // A Esteira dispara a pipeline com variáveis como bot (Maintainer): "ninguém" e "Owner" barram o disparo.
+            var papel = await gitlab.ObterPapelDasVariaveisAsync(aplicacao.GrupoGitLabCaminho, gitlabId, cancellationToken);
+            if (papel is { IsSuccess: true, Value: "no_one_allowed" or "owner" })
+                return ProjetoErros.VariaveisDaPipelineRestritas;
+
             EnumKebab.TentarLer<Stack>(request.Stack, out var stack);
             var projeto = ProjetoEntity.Criar(aplicacaoId.Value, gitlabId, projetoDoGitLab.Caminho, projetoDoGitLab.Nome, stack);
             await projetos.AdicionarAsync(projeto, cancellationToken);

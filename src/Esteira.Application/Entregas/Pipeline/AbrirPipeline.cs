@@ -302,8 +302,9 @@ namespace Esteira.Application.Entregas.Pipeline
             if (gravou && mudancas.Count > 0)
                 await PublicarAsync(entrega, fluxo, mudancas, cancellationToken);
 
-            // E5: a Etapa hml começou e já está gravada. As Notas saem agora, fora da transação (leem o GitLab); falha de leitura não trava o Fluxo.
-            if (promocao && ambiente == AmbienteDeploy.Hml)
+            // E5: a Etapa começou e já está gravada. As Notas saem agora (no primeiro esteira-abrir do Fluxo, com ou sem HML), fora da
+            // transação (leem o GitLab); falha de leitura não trava o Fluxo.
+            if ((fluxoProcesso || promocao) && fluxo.NotasGeradasEm is null)
                 await GerarNotasAsync(entrega, fluxo, cancellationToken);
 
             // 9. Resposta.

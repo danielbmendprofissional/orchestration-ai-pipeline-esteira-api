@@ -67,6 +67,10 @@ namespace Esteira.Application.Interfaces.Integracoes
         // Sucesso com null = o projeto não existe (404) ou o bot não o enxerga (403).
         Task<Result<ProjetoDoGrupoGitLabDto?>> ObterProjetoAsync(string grupoCaminho, long projetoId, CancellationToken cancellationToken = default);
 
+        // `Minimum role to use pipeline variables` do projeto; null = o GitLab não informou (o cadastro não trava por isso).
+        Task<Result<string?>> ObterPapelDasVariaveisAsync(string grupoCaminho, long projetoId, CancellationToken cancellationToken = default)
+            => Task.FromResult(Result<string?>.Sucesso(null));
+
         // ---- Escrita como Ação do bot (P2b, ADR-0010) ----
 
         // GET na MR por iid: estado, branch de origem, SHA da cabeça e status da pipeline da cabeça.

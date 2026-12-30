@@ -14,6 +14,10 @@ namespace Esteira.Application.Aplicacoes
 
         public static readonly Erro ForaDoGrupo = new("projeto.fora-do-grupo", "Este projeto não pertence ao grupo do GitLab da Aplicação.", TipoErro.Failure);
 
+        public static readonly Erro VariaveisDaPipelineRestritas = new("projeto.variaveis-restritas",
+            "No GitLab deste projeto, mude Settings > CI/CD > Variables > Minimum role to use pipeline variables para Maintainer: com o valor atual a Esteira não consegue rodar a pipeline.",
+            TipoErro.Failure);
+
         public static readonly Erro Duplicado = new("projeto.duplicado", "Este projeto já está cadastrado.", TipoErro.Conflict);
 
         public static readonly Erro AmbienteNaoEncontrado = new("ambiente.nao-encontrado", "Ambiente não encontrado no Projeto.", TipoErro.NotFound);

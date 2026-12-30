@@ -44,6 +44,7 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
         private readonly List<(string Entidade, object? Depois, DadosDoRegistro Dados)> _auditado = [];
         private readonly List<FlagDoAmbienteEntity> _flagsDoBanco = [];
         private long _proximoIdAcao = 500;
+        private readonly Guid _apiPublico, _frontPublico;
 
         public DecidirLiberacaoE7Tests()
         {
@@ -60,6 +61,8 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
             Id(_entrega.Fluxos[1], 31);
             foreach (var f in _entrega.Fluxos)
                 typeof(FluxoEntity).GetProperty(nameof(FluxoEntity.EntregaId))!.SetValue(f, EntregaId);
+
+            (_apiPublico, _frontPublico) = (api.PublicId, front.PublicId);
 
             _opcoes.E7Ligada.Returns(true);
             _projetos.ProjetosDaAplicacaoAsync(AppId, Arg.Any<CancellationToken>()).Returns([api, front]);
@@ -133,6 +136,46 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
             => new(_opcoes, _liberacoes, new Relogio(), _projetos, _acoes, _notas, _uow, _auditoria, _publicador);
 
         private Task<Result> Decidir(params string[] fatias) => Controle().DecidirLiberacaoAsync(_entrega, fatias, Contexto(), Ct);
+
+        private Task<Result> Reter(string fatia, Guid projeto, params string[] fatias)
+            => Controle().DecidirLiberacaoAsync(_entrega, fatias, Contexto() with { Retidos = [new ProjetoRetido(fatia, projeto)] }, Ct);
+
+        [Fact, DisplayName("ADR-0029: só na API, o flag do front nasce desligado, sem Ação para ele")]
+        public async Task FrontFicaParaDepois()
+        {
+            Publicar();
+
+            (await Reter("B2", _frontPublico, "B2")).IsSuccess.Should().BeTrue();
+
+            _flagsAdicionados.Should().ContainSingle(f => f.ProjetoId == Front && !f.Ligado && f.Estado == EstadoDoFlag.Aplicado);
+            _flagsAdicionados.Should().ContainSingle(f => f.ProjetoId == Api && f.Ligado);
+            _acoesAdicionadas.Should().ContainSingle().Which.ProjetoId.Should().Be(Api);
+        }
+
+        [Fact, DisplayName("ADR-0029: não dá para liberar só o front")]
+        public async Task SoOFrontNaoPode()
+        {
+            Publicar();
+
+            (await Reter("B2", _apiPublico, "B2")).Errors.Single().Code.Should().Be("liberacao.so-o-front-pode-ficar");
+
+            NadaGravado();
+        }
+
+        [Fact, DisplayName("ADR-0029: Liberada em parte libera depois o resto, mas não exclui; desligar tudo volta a aguardar")]
+        public void EstadosDaLiberadaEmParte()
+        {
+            var l = LiberacaoDaFatiaEntity.Criar(AppId, EntregaId, "B2", false, T0);
+            l.Decidir("sub", "Beto", T0).IsSuccess.Should().BeTrue();
+
+            l.MarcarLiberada(T0, emParte: true).IsSuccess.Should().BeTrue();
+
+            l.Estado.Should().Be(EstadoLiberacao.LiberadaEmParte);
+            l.PodeExcluir().IsSuccess.Should().BeFalse();
+            l.PodeLiberarDepois().IsSuccess.Should().BeTrue();
+            l.Desligar().IsSuccess.Should().BeTrue();
+            l.Estado.Should().Be(EstadoLiberacao.Aguardando);
+        }
 
         private void NadaGravado()
         {

@@ -55,7 +55,7 @@ namespace Esteira.Data.Aguardando
             var prazos = caixa.Aplicacoes.ToDictionary(a => a.Id, a => a.PrazoLimpezaDias);
             var ids = apps.Keys.ToList();
             var aguardando = await contexto.Set<LiberacaoDaFatiaEntity>()
-                .Where(l => ids.Contains(l.AplicacaoId) && l.Estado == EstadoLiberacao.Aguardando && !l.SemFlag)
+                .Where(l => ids.Contains(l.AplicacaoId) && (l.Estado == EstadoLiberacao.Aguardando || l.Estado == EstadoLiberacao.LiberadaEmParte) && !l.SemFlag)
                 .ToListAsync(ct);
 
             return aguardando

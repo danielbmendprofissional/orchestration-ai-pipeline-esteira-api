@@ -104,11 +104,11 @@ namespace Esteira.Application.Tests.Entregas.Notas
             await _gerador.DidNotReceiveWithAnyArgs().GerarAsync(default, default!, default);
         }
 
-        [Fact, DisplayName("1: só o hml gera: qa e production não disparam a geração")]
-        public async Task SoOHml()
+        [Fact, DisplayName("1: o qa já gera, porque há aplicação sem HML")]
+        public async Task OQaGera()
         {
             (await Handler().ExecutarAsync(Entrada("fluxo", "qa"), Ct)).IsSuccess.Should().BeTrue();
-            await _gerador.DidNotReceiveWithAnyArgs().GerarAsync(default, default!, default);
+            await _gerador.ReceivedWithAnyArgs(1).GerarAsync(default, default!, default);
         }
 
         [Fact, DisplayName("1: Projeto da própria Esteira fica fora do esquema: nada é gerado")]

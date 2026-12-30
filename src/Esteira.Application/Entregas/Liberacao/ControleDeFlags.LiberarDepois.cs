@@ -47,6 +47,16 @@ namespace Esteira.Application.Entregas.Liberacao
                 .Select(f => (Fluxo: f, Alvo: new AlvoDeFlag(codigo, f.ProjetoId)))
                 .ToList();
 
+            // ADR-0029: na Liberada em parte, só liga o que ficou para depois.
+            if (liberacao.Estado == EstadoLiberacao.LiberadaEmParte)
+            {
+                var pendentes = new List<(FluxoEntity Fluxo, AlvoDeFlag Alvo)>();
+                foreach (var item in alvos)
+                    if (await liberacoes.ObterFlagAsync(item.Alvo.ProjetoId, codigo, cancellationToken) is not { Ligado: true })
+                        pendentes.Add(item);
+                alvos = pendentes;
+            }
+
             var existentes = new Dictionary<long, FlagDoAmbienteEntity>();
             foreach (var (_, alvo) in alvos)
                 if (await liberacoes.ObterFlagAsync(alvo.ProjetoId, codigo, cancellationToken) is { } linha)

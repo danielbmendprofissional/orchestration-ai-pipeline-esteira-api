@@ -7,6 +7,14 @@ namespace Esteira.Data.Entregas
 {
     public sealed class ConsultasDaOrquestracao(EsteiraContext contexto) : IConsultasDaOrquestracao
     {
+        public async Task<IReadOnlyList<EntregaEntity>> ListarEntregasAbertasComQaNaoIniciadoAsync(CancellationToken cancellationToken = default)
+            => await contexto.Set<EntregaEntity>()
+                .Include(e => e.Fluxos).ThenInclude(f => f.Etapas)
+                .Where(e => e.Situacao == SituacaoEntrega.Aberta && e.Fluxos.Count > 1
+                    && e.Fluxos.Any(f => f.Etapas.Any(x => x.Etapa == EtapaDoFluxo.Qa && x.Estado == EstadoEtapa.NaoIniciado)))
+                .AsSplitQuery()
+                .ToListAsync(cancellationToken);
+
         public async Task<IReadOnlyList<EntregaEntity>> ListarEntregasAbertasComFluxosAnterioresAsync(long projetoId, long ateFluxoId, CancellationToken cancellationToken = default)
             => await contexto.Set<EntregaEntity>()
                 .Include(e => e.Fluxos).ThenInclude(f => f.Etapas)

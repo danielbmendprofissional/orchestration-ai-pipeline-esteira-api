@@ -28,6 +28,10 @@ namespace Esteira.Messaging
 
                     await escopo.ServiceProvider.GetRequiredService<ConsultaDePipelines>().ExecutarAsync(stoppingToken);
                     await ConferirPendentesAsync(escopo.ServiceProvider, stoppingToken);
+                    using var dependentes = escopos.CreateScope();
+                    var liberador = dependentes.ServiceProvider.GetService<Application.Entregas.Orquestracao.LiberadorDoQaDependente>();
+                    if (liberador is not null)
+                        await liberador.ExecutarAsync(stoppingToken);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {

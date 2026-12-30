@@ -85,7 +85,7 @@ namespace Esteira.Integration.Tests.Entregas
             return await ctx.Set<NotaDeEntregaEntity>().AsNoTracking().Where(n => n.FluxoId == c.Pipeline.Fluxo.Id).OrderBy(n => n.Id).ToListAsync(Ct);
         }
 
-        [Fact, DisplayName("15: GET antes de o hml começar: indisponivel, sem Notas e sem botões")]
+        [Fact, DisplayName("15: GET antes de o Fluxo começar: indisponivel, sem Notas e sem botões")]
         public async Task Indisponivel()
         {
             var c = await CenaAsync(hmlComecou: false);
@@ -177,7 +177,7 @@ namespace Esteira.Integration.Tests.Entregas
             leitura["estado"]!.GetValue<string>().Should().Be("pendente");
         }
 
-        [Fact, DisplayName("4: Gerar antes de o hml começar recusa 409 notas.fluxo-sem-hml e não lê o GitLab")]
+        [Fact, DisplayName("4: Gerar antes de o Fluxo começar recusa 409 notas.fluxo-nao-comecou e não lê o GitLab")]
         public async Task GerarSemHml()
         {
             var c = await CenaAsync(hmlComecou: false);
@@ -185,7 +185,7 @@ namespace Esteira.Integration.Tests.Entregas
             var r = await EnviarAsync(_ligada, HttpMethod.Post, Base(c) + "/gerar", await SessaoAsync(_ligada, c.Membro));
 
             r.StatusCode.Should().Be(HttpStatusCode.Conflict);
-            (await CodigoAsync(r)).Should().Be("notas.fluxo-sem-hml");
+            (await CodigoAsync(r)).Should().Be("notas.fluxo-nao-comecou");
             await _gitlab.DidNotReceiveWithAnyArgs().ObterArquivoAsync(default!, default, default!, default!, default);
         }
 

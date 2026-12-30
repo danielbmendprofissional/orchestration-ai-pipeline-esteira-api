@@ -7,7 +7,7 @@ using Esteira.Domain.Fatias;
 
 namespace Esteira.Application.Fatias.Decisoes
 {
-    // `Motivo` quando `Pode` é falso: papel | sem-mr-aberta | sem-mr-fechada | ci-nao-verde | decisao-em-andamento | review-ja-pedido.
+    // `Motivo` quando `Pode` é falso: papel | sem-mr-aberta | sem-mr-fechada | ci-nao-verde | decisao-em-andamento | review-ja-pedido | repositorio-sem-cadastro.
     public sealed record PermissaoDaAcaoDto(bool Pode, string? Motivo);
 
     public sealed record AcoesDaFatiaDto(PermissaoDaAcaoDto PodeAbrirReview, PermissaoDaAcaoDto PodeAprovar, PermissaoDaAcaoDto PodeReprovar, PermissaoDaAcaoDto PodeReabrir);
@@ -31,6 +31,7 @@ namespace Esteira.Application.Fatias.Decisoes
         public const string SemMrAberta = "sem-mr-aberta";
         public const string SemMrFechada = "sem-mr-fechada";
         public const string CiNaoVerde = "ci-nao-verde";
+        public const string RepositorioSemCadastro = "repositorio-sem-cadastro";
         public const string DecisaoEmAndamento = "decisao-em-andamento";
         public const string ReviewJaPedido = "review-ja-pedido";
         public const string NaoFalhou = "nao-falhou";
@@ -76,6 +77,8 @@ namespace Esteira.Application.Fatias.Decisoes
                 ? new(false, ReviewJaPedido) : null);
             var podeAprovar = Barrar(OperacaoAplicacao.DecidirFatia, () =>
                 emAndamento ? new(false, DecisaoEmAndamento)
+                // Sem o projeto cadastrado, o Aprovar mergearia só uma parte da Fatia.
+                : fatia.Repositorios.Any(r => app.Projetos.All(p => p.Repositorio != r)) ? new(false, RepositorioSemCadastro)
                 : abertas.Any(m => !string.Equals(m.StatusPipeline, "success", StringComparison.OrdinalIgnoreCase)) ? new(false, CiNaoVerde)
                 : null);
             var podeReprovar = Barrar(OperacaoAplicacao.DecidirFatia, () => emAndamento ? new(false, DecisaoEmAndamento) : null);

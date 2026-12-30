@@ -27,6 +27,9 @@ namespace Esteira.Application.Entregas.Liberacao
         public static readonly Erro MotivoInvalido = new(
             "liberacao.motivo-invalido", "A autoaprovação exige um motivo de 10 a 2000 caracteres.", TipoErro.Failure);
 
+        public static readonly Erro SoOFrontFica = new(
+            "liberacao.so-o-front-pode-ficar", "Só o front pode ficar para depois, e com a API liberada junto.", TipoErro.Failure);
+
         public static Erro FatiaInvalida(string codigo) => new(
             "liberacao.fatia-invalida", $"A Fatia {codigo} não está aguardando liberação nesta Entrega ou não tem flag.", TipoErro.Failure);
 
@@ -99,14 +102,23 @@ namespace Esteira.Application.Entregas.Liberacao
             var nomes = projetosDaAplicacao.ToDictionary(p => p.Id, p => p.Nome);
             var controlados = alvos.Where(a => !daEsteira.Contains(a.Alvo.ProjetoId)).ToList();
 
+            // ADR-0029: só fica para depois o Projeto que depende de outro liberado agora na mesma Fatia (o front, da API).
+            var publicos = projetosDaAplicacao.ToDictionary(p => p.Id, p => p.PublicId);
+            var pedidos = (contexto.Retidos ?? []).Select(r => (Fatia: (r.Fatia ?? string.Empty).Trim().ToUpperInvariant(), r.ProjetoId)).ToHashSet();
+            var retidos = controlados.Where(a => pedidos.Contains((a.Alvo.CodigoFatia, publicos.GetValueOrDefault(a.Alvo.ProjetoId)))).ToList();
+            var ligam = controlados.Except(retidos).ToList();
+            if (retidos.Count != pedidos.Count || retidos.Any(r => !ligam.Any(l => l.Alvo.CodigoFatia == r.Alvo.CodigoFatia
+                && arestas.Any(a => a.ProjetoId == r.Alvo.ProjetoId && a.DependeDeProjetoId == l.Alvo.ProjetoId))))
+                return Result.Falha(LiberacaoErros.SoOFrontFica);
+
             var flagsDasDependencias = new List<FlagDoAmbienteEntity>();
-            foreach (var (_, alvo) in controlados)
+            foreach (var (_, alvo) in ligam)
                 foreach (var dep in arestas.Where(a => a.ProjetoId == alvo.ProjetoId).Select(a => a.DependeDeProjetoId))
                     if (await liberacoes.ObterFlagAsync(dep, alvo.CodigoFatia, cancellationToken) is { } linha)
                         flagsDasDependencias.Add(linha);
 
             var trava = TravaDeDependenciaDeFlag.Validar(
-                [.. controlados.Select(a => a.Alvo)], arestas, flagsDasDependencias, id => nomes.GetValueOrDefault(id, id.ToString()));
+                [.. ligam.Select(a => a.Alvo)], arestas, flagsDasDependencias, id => nomes.GetValueOrDefault(id, id.ToString()));
             if (!trava.IsSuccess)
                 return trava;
 
@@ -128,7 +140,11 @@ namespace Esteira.Application.Entregas.Liberacao
                 nota?.Travar(agora);
             }
 
-            foreach (var (_, alvo) in controlados)
+            foreach (var (_, alvo) in retidos)
+                if (await liberacoes.ObterFlagAsync(alvo.ProjetoId, alvo.CodigoFatia, cancellationToken) is null)
+                    await liberacoes.AdicionarFlagAsync(FlagDoAmbienteEntity.CriarRetido(alvo.ProjetoId, alvo.CodigoFatia, contexto.Sub, agora), cancellationToken);
+
+            foreach (var (_, alvo) in ligam)
             {
                 var flag = await liberacoes.ObterFlagAsync(alvo.ProjetoId, alvo.CodigoFatia, cancellationToken);
                 if (flag is null)
@@ -150,14 +166,14 @@ namespace Esteira.Application.Entregas.Liberacao
                         return liberada;
                 }
 
-            var pedidas = await PedirAcoesAsync(contexto, controlados, arestas, agora, cancellationToken);
+            var pedidas = await PedirAcoesAsync(contexto, ligam, arestas, agora, cancellationToken);
             if (!pedidas.IsSuccess)
                 return pedidas;
 
             entrega.EncerrarSeConcluida([.. liberacaoDe.Values.Select(l => l.Estado)]);
 
             auditoria.Registrar("Entrega", entrega.PublicId, AcaoAuditoria.Alterou, null,
-                new { fatias = codigos, autoaprovacao, motivo = autoaprovacao ? motivo : null, semFatias = codigos.Count == 0 },
+                new { fatias = codigos, ficaramParaDepois = retidos.Select(r => $"{r.Alvo.CodigoFatia}:{nomes.GetValueOrDefault(r.Alvo.ProjetoId)}").ToList(), autoaprovacao, motivo = autoaprovacao ? motivo : null, semFatias = codigos.Count == 0 },
                 new DadosDoRegistro(entrega.AplicacaoId, CategoriaAuditoria.Liberacao, UsuarioNome: contexto.Nome,
                     Verbo: codigos.Count == 0 ? "concluiu a Entrega sem liberar Fatias" : "decidiu a Liberação",
                     ObjetoCodigo: string.Join(',', codigos), Motivo: autoaprovacao ? motivo : null, Autoaprovacao: autoaprovacao));

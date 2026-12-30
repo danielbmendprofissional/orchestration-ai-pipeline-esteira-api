@@ -44,7 +44,7 @@ namespace Esteira.Application.Entregas.Liberacao
                 if (!sucesso)
                     _ = liberacao.MarcarFalhaAoLiberar();
                 else if (await TodosOsFlagsAplicadosAsync(entrega, codigo, cancellationToken))
-                    _ = liberacao.MarcarLiberada(agora);
+                    _ = liberacao.MarcarLiberada(agora, await FicouEmParteAsync(entrega, codigo, cancellationToken));
             }
 
             var daEntrega = await liberacoes.ListarDaEntregaAsync(entrega.Id, cancellationToken);
@@ -92,7 +92,7 @@ namespace Esteira.Application.Entregas.Liberacao
             if (pendentes.Count == 0)
             {
                 // Todos os Projetos já aplicaram: não há pipeline a esperar.
-                var liberada = liberacao.MarcarLiberada(agora);
+                var liberada = liberacao.MarcarLiberada(agora, await FicouEmParteAsync(entrega, codigo, cancellationToken));
                 if (!liberada.IsSuccess)
                     return liberada;
 
@@ -162,6 +162,16 @@ namespace Esteira.Application.Entregas.Liberacao
 
             // Evento tardio (o flag já foi para outro estado por outro comando): não mexe.
             _ = sucesso ? flag.MarcarAplicado(agora) : flag.MarcarFalhou(agora);
+        }
+
+        // ADR-0029: algum Projeto que leva a Fatia com flag ficou desligado.
+        private async Task<bool> FicouEmParteAsync(EntregaEntity entrega, string codigo, CancellationToken ct)
+        {
+            foreach (var fluxo in entrega.Fluxos.Where(f => f.Vivo && f.Fatias.Any(x => x.CodigoFatia == codigo && x.ComFlag)))
+                if (await liberacoes.ObterFlagAsync(fluxo.ProjetoId, codigo, ct) is { Ligado: false })
+                    return true;
+
+            return false;
         }
 
         // A Fatia só fica liberada quando o flag aplicou em todos os Projetos controlados que a levam (o do front espera o da api).

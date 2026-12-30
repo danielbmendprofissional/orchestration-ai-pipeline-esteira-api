@@ -24,9 +24,11 @@ namespace Esteira.Data.Entregas
             var ids = projetos.Select(p => p.Id).ToList();
             var publicos = projetos.ToDictionary(p => p.Id, p => p.PublicId);
 
-            var dependencias = (await contexto.Set<DependenciaProjetoEntity>()
+            var entidades = await contexto.Set<ProjetoEntity>().Where(p => ids.Contains(p.Id)).ToListAsync(cancellationToken);
+            var cadastradas = (await contexto.Set<DependenciaProjetoEntity>()
                     .Where(d => ids.Contains(d.ProjetoId)).Select(d => new { d.ProjetoId, d.DependeDeProjetoId }).ToListAsync(cancellationToken))
-                .ToLookup(d => d.ProjetoId, d => d.DependeDeProjetoId);
+                .Select(d => (d.ProjetoId, d.DependeDeProjetoId));
+            var dependencias = OrdemDosProjetos.Arestas(entidades, cadastradas).ToLookup(d => d.ProjetoId, d => d.DependeDeProjetoId);
 
             var versoes = (await contexto.Set<FluxoEntity>()
                     .Where(f => ids.Contains(f.ProjetoId) && f.Versao != null).Select(f => new { f.ProjetoId, Versao = f.Versao! }).ToListAsync(cancellationToken))

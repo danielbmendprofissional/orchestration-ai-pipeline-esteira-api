@@ -48,13 +48,14 @@ namespace Esteira.Data.Entregas
             IReadOnlyList<FluxoEntity>? fluxosDosProjetos = null;
             IReadOnlyList<(long ProjetoId, long DependeDeProjetoId)>? dependencias = null;
             if (opcoes is null || (opcoes.E4Ligada && opcoes.E6Ligada))
-            {
                 fluxosDosProjetos = await LerFluxosDosProjetosAsync(entrega, ids, cancellationToken);
-                dependencias = (await contexto.Set<DependenciaProjetoEntity>()
+
+            var daAplicacao = await contexto.Set<ProjetoEntity>().Where(p => p.AplicacaoId == entrega.AplicacaoId).ToListAsync(cancellationToken);
+            var cadastradas = (await contexto.Set<DependenciaProjetoEntity>()
                     .Where(d => contexto.Set<ProjetoEntity>().Any(p => p.AplicacaoId == entrega.AplicacaoId && p.Id == d.ProjetoId))
                     .Select(d => new { d.ProjetoId, d.DependeDeProjetoId }).ToListAsync(cancellationToken))
-                    .Select(d => (d.ProjetoId, d.DependeDeProjetoId)).ToList();
-            }
+                .Select(d => (d.ProjetoId, d.DependeDeProjetoId));
+            dependencias = OrdemDosProjetos.Arestas(daAplicacao, cadastradas);
 
             // E3c.6: quem pediu o hotfix (só na Entrega de hotfix).
             var quemPediu = entrega.PedidoDeHotfixId is { } pedidoId

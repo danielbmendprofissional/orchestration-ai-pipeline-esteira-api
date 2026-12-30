@@ -8,6 +8,9 @@ namespace Esteira.Domain.Entregas
 
     public interface IConsultasDaOrquestracao
     {
+        // ADR-0028: Entregas Abertas, com mais de um Fluxo, em que o qa de algum Fluxo vivo ainda não começou.
+        Task<IReadOnlyList<EntregaEntity>> ListarEntregasAbertasComQaNaoIniciadoAsync(CancellationToken cancellationToken = default);
+
         // Entregas Abertas (com Fluxos e Etapas) que têm Fluxo vivo do Projeto com Id menor que `ateFluxoId`: candidatas a Superado no qa.
         Task<IReadOnlyList<EntregaEntity>> ListarEntregasAbertasComFluxosAnterioresAsync(long projetoId, long ateFluxoId, CancellationToken cancellationToken = default);
 

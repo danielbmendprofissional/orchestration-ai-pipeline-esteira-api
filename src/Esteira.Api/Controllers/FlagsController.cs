@@ -15,7 +15,7 @@ namespace Esteira.Api.Controllers
     public class FlagsController(IMediator mediator) : ControllerBase
     {
         // Campo anulável de propósito: a ausência cai em `flag.motivo-obrigatorio` (400), não em erro de binding.
-        public sealed record DesligarRequest(string? Motivo);
+        public sealed record DesligarRequest(string? Motivo, Guid? ProjetoId = null);
 
         [HttpPost("desligar")]
         [ProducesResponseType<FlagAlteradoDto>(StatusCodes.Status202Accepted)]
@@ -26,7 +26,7 @@ namespace Esteira.Api.Controllers
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
         public async Task<IActionResult> Desligar(Guid aplicacaoId, string codigoFatia, [FromBody] DesligarRequest? corpo, CancellationToken cancellationToken)
         {
-            var resultado = await mediator.Send(new DesligarFlagCommand(aplicacaoId, codigoFatia, corpo?.Motivo), cancellationToken);
+            var resultado = await mediator.Send(new DesligarFlagCommand(aplicacaoId, codigoFatia, corpo?.Motivo, corpo?.ProjetoId), cancellationToken);
             return resultado.IsSuccess ? Accepted(resultado.Value) : new ObjectResult(resultado);
         }
 

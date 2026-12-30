@@ -44,6 +44,15 @@ namespace Esteira.Data.Aplicacoes
 
         public async Task<IReadOnlyList<DependenciaProjetoEntity>> DependenciasDaAplicacaoAsync(long aplicacaoId, CancellationToken cancellationToken = default)
         {
+            var daAplicacao = await ProjetosDaAplicacaoAsync(aplicacaoId, cancellationToken);
+            var cadastradas = await DependenciasCadastradasAsync(aplicacaoId, cancellationToken);
+            return OrdemDosProjetos.Arestas(daAplicacao, cadastradas.Select(d => (d.ProjetoId, d.DependeDeProjetoId)))
+                .Select(a => DependenciaProjetoEntity.Criar(a.ProjetoId, a.DependeDeProjetoId).Value)
+                .ToList();
+        }
+
+        public async Task<IReadOnlyList<DependenciaProjetoEntity>> DependenciasCadastradasAsync(long aplicacaoId, CancellationToken cancellationToken = default)
+        {
             var projetos = contexto.Set<ProjetoEntity>().Where(p => p.AplicacaoId == aplicacaoId).Select(p => p.Id);
             return await contexto.Set<DependenciaProjetoEntity>().Where(d => projetos.Contains(d.ProjetoId)).ToListAsync(cancellationToken);
         }

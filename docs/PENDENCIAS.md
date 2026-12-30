@@ -134,3 +134,5 @@ Configuração: só as chaves do contrato (`../docs/agents/infra-local.md`: `Con
 - [ ] **`id_token` de branch não protegida (baixo, anterior à X4):** `PipelineAutenticacao` não restringe `ref`/`ref_protected`; um job de outra branch do mesmo Projeto, com os ids de um Fluxo aberto, grava ou substitui o `backup` do Fluxo. O MOR confere se o arquivo existe antes do restore.
 - [ ] **Publicar a própria Esteira com ela fora nunca foi ensaiado** (`docs/runbook.md`): a pipeline dos repositórios da Esteira não a chama, então o caminho é o de toda publicação dela, mas falta rodar com ela de fato parada.
 - [x] **Ligar `Features:X4`** (API e front; ligada em 2026-12-26, o bloco fica vazio até o template enviar) quando o template passar a enviar `backup` (template-ci#6); a ADR-0026 pede flags da Esteira ligadas por padrão.
+
+- [ ] **Confirmar por e-mail quem ordenou** o Atalho ou a Exceção em lote: hoje o nome digitado não é conferido.

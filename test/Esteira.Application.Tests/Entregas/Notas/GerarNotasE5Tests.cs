@@ -56,13 +56,13 @@ namespace Esteira.Application.Tests.Entregas.Notas
         private Task<Result> Chamar(Guid? fluxoId = null)
             => new GerarNotasHandler(_entregas, _autorizacao, _gerador).Handle(new GerarNotasCommand(_entrega.PublicId, fluxoId ?? _fluxo.PublicId), Ct);
 
-        [Fact, DisplayName("4: antes de a Etapa hml começar recusa 409 notas.fluxo-sem-hml e não gera")]
+        [Fact, DisplayName("4: antes de o Fluxo começar recusa 409 notas.fluxo-nao-comecou e não gera")]
         public async Task SemHml()
         {
             var r = await Chamar();
 
             r.IsSuccess.Should().BeFalse();
-            r.Errors.Should().ContainSingle().Which.Should().Match<Erro>(e => e.Code == "notas.fluxo-sem-hml" && e.Type == TipoErro.Conflict);
+            r.Errors.Should().ContainSingle().Which.Should().Match<Erro>(e => e.Code == "notas.fluxo-nao-comecou" && e.Type == TipoErro.Conflict);
             await _gerador.DidNotReceiveWithAnyArgs().GerarAsync(default, default!, default);
         }
 

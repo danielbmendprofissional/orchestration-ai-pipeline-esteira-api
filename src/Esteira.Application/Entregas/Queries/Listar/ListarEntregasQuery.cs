@@ -137,7 +137,7 @@ namespace Esteira.Application.Entregas.Queries.Listar
                 return "falha";
             if (estados.Contains(EstadoLiberacao.Liberando))
                 return "liberando";
-            if (estados.Contains(EstadoLiberacao.Aguardando))
+            if (estados.Contains(EstadoLiberacao.Aguardando) || estados.Contains(EstadoLiberacao.LiberadaEmParte))
                 return "aguardando";
 
             var comLiberacao = liberacoes.Select(l => l.CodigoFatia).ToHashSet(StringComparer.OrdinalIgnoreCase);

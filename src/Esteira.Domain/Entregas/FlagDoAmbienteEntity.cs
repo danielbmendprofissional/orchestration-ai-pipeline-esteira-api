@@ -45,6 +45,14 @@ namespace Esteira.Domain.Entregas
             };
         }
 
+        // ADR-0029: o front que ficou para depois nasce desligado e sem pipeline a esperar (o flag ausente no cluster já é desligado).
+        public static FlagDoAmbienteEntity CriarRetido(long projetoId, string codigoFatia, string? porSub, DateTime em)
+        {
+            var flag = Criar(projetoId, codigoFatia, false, porSub, em);
+            flag.Estado = EstadoDoFlag.Aplicado;
+            return flag;
+        }
+
         public Result Ligar(string? porSub, DateTime em) => Comandar(true, porSub, em);
 
         public Result Desligar(string? porSub, DateTime em) => Comandar(false, porSub, em);

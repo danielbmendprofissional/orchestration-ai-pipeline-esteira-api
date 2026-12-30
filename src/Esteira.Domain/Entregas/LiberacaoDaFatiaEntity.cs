@@ -4,8 +4,9 @@ using Esteira.Domain.Common.Validations;
 
 namespace Esteira.Domain.Entregas
 {
-    // Persistido como texto em kebab-case (aguardando, liberando, liberada, falha-ao-liberar).
-    public enum EstadoLiberacao { Aguardando, Liberando, Liberada, FalhaAoLiberar, Excluida }
+    // Persistido como texto em kebab-case (aguardando, liberando, liberada, falha-ao-liberar, excluida, liberada-em-parte).
+    // LiberadaEmParte (ADR-0029): a API está ligada e o front ficou para depois.
+    public enum EstadoLiberacao { Aguardando, Liberando, Liberada, FalhaAoLiberar, Excluida, LiberadaEmParte }
 
     // E7 (spec 09-liberacao-e-flags.md, "Dados"): uma linha por Aplicação e Fatia. Nasce `aguardando` (com flag) ou `liberada`
     // (sem flag, sem pipeline) quando o último Fluxo da Fatia conclui a produção. A unicidade AplicacaoId+CodigoFatia é o índice único do banco.
@@ -97,14 +98,17 @@ namespace Esteira.Domain.Entregas
         {
             if (SemFlag)
                 return Result.Falha(new Erro("liberacao.fatia-invalida", $"A Fatia {CodigoFatia} não tem flag.", TipoErro.Failure));
-            if (Estado != EstadoLiberacao.Aguardando)
+            if (Estado is not (EstadoLiberacao.Aguardando or EstadoLiberacao.LiberadaEmParte))
                 return Result.Falha(new Erro("liberacao.fatia-nao-aguarda", $"A Fatia {CodigoFatia} não está aguardando liberação.", TipoErro.Conflict));
 
             return Result.Sucesso();
         }
 
-        // E7b: Excluir vale só para Fatia aguardando com flag (mesmos erros de LiberarDepois).
-        public Result PodeExcluir() => PodeLiberarDepois();
+        // E7b: Excluir vale só para Fatia aguardando com flag (mesmos erros de LiberarDepois). Liberada em parte não exclui: a API está ligada.
+        public Result PodeExcluir()
+            => Estado == EstadoLiberacao.LiberadaEmParte
+                ? Result.Falha(new Erro("liberacao.fatia-nao-aguarda", $"A Fatia {CodigoFatia} está ligada na API: desligue antes de excluir.", TipoErro.Conflict))
+                : PodeLiberarDepois();
 
         public Result Excluir(string sub, string nome, string motivo, DateTime em)
         {
@@ -127,14 +131,15 @@ namespace Esteira.Domain.Entregas
         }
 
         // O flag foi aplicado (ou nunca precisou de pipeline): liberando -> liberada. Repetir é idempotente (reentrega do webhook).
-        public Result MarcarLiberada(DateTime em)
+        // emParte (ADR-0029): algum Projeto que leva a Fatia ficou com o flag desligado.
+        public Result MarcarLiberada(DateTime em, bool emParte = false)
         {
-            if (Estado == EstadoLiberacao.Liberada)
+            if (Estado is EstadoLiberacao.Liberada or EstadoLiberacao.LiberadaEmParte)
                 return Result.Sucesso();
             if (Estado != EstadoLiberacao.Liberando)
                 return Result.Falha(new Erro("liberacao.transicao-invalida", $"A Liberação da Fatia {CodigoFatia} não pode ir de {Estado} para liberada.", TipoErro.Conflict));
 
-            Estado = EstadoLiberacao.Liberada;
+            Estado = emParte ? EstadoLiberacao.LiberadaEmParte : EstadoLiberacao.Liberada;
             LiberadaEm = em;
             return Result.Sucesso();
         }
@@ -152,13 +157,14 @@ namespace Esteira.Domain.Entregas
         }
 
         // E7.4: Desligar o flag da Fatia: liberada ou falha-ao-liberar volta a aguardando (a decisão fica de histórico).
-        public Result Desligar()
+        // restaLigado (ADR-0029): desligou só o front e a API segue ligada.
+        public Result Desligar(bool restaLigado = false)
         {
             var pode = PodeDesligar();
             if (!pode.IsSuccess)
                 return pode;
 
-            Estado = EstadoLiberacao.Aguardando;
+            Estado = restaLigado ? EstadoLiberacao.LiberadaEmParte : EstadoLiberacao.Aguardando;
             return Result.Sucesso();
         }
 
@@ -167,7 +173,7 @@ namespace Esteira.Domain.Entregas
         {
             if (Estado == EstadoLiberacao.Liberando)
                 return Result.Falha(new Erro("flag.em-aplicacao", "O flag está sendo aplicado; aguarde a pipeline terminar.", TipoErro.Conflict));
-            if (SemFlag || (Estado != EstadoLiberacao.Liberada && Estado != EstadoLiberacao.FalhaAoLiberar))
+            if (SemFlag || Estado is not (EstadoLiberacao.Liberada or EstadoLiberacao.LiberadaEmParte or EstadoLiberacao.FalhaAoLiberar))
                 return Result.Falha(new Erro("flag.nao-esta-ligada", $"O flag da Fatia {CodigoFatia} não está ligado.", TipoErro.Conflict));
 
             return Result.Sucesso();

@@ -143,6 +143,7 @@ namespace Esteira.IoC
             services.AddScoped<ConsultaDePipelines>();
             services.AddScoped<Esteira.Application.Eventos.IPipelinesPendentesQuery, Esteira.Data.Eventos.PipelinesPendentesQuery>();
             services.AddScoped<Esteira.Application.Eventos.ConferenciaDePipelines>();
+            services.AddScoped<Esteira.Application.Entregas.Orquestracao.LiberadorDoQaDependente>();
             // T1.3: webhook do GitLab (Pipeline Hook e Merge Request Hook).
             services.AddScoped<Esteira.Application.Eventos.IProjetoDoWebhookQuery, Esteira.Data.Eventos.ProjetoDoWebhookQuery>();
             services.AddScoped<Esteira.Application.Eventos.ITratadorDeWebhookGitLab, Esteira.Application.Eventos.TratadorDeWebhookGitLab>();

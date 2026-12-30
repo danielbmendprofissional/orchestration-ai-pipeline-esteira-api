@@ -66,8 +66,8 @@ namespace Esteira.Application.Entregas.Notas
             if (!acesso.Pode(OperacaoAplicacao.EditarNotas))
                 return Result.Falha(AutorizacaoAplicacao.PapelInsuficiente);
 
-            if (!RegrasDasNotas.HmlComecou(fluxo))
-                return Result.Falha(NotasErros.FluxoSemHml);
+            if (!RegrasDasNotas.Comecou(fluxo))
+                return Result.Falha(NotasErros.FluxoNaoComecou);
             if (!fluxo.Vivo)
                 return Result.Falha(RegrasDasNotas.RecusaDeEscrita(fluxo));
 

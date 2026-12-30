@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Esteira.Application.Entregas.Liberacao
 {
-    public sealed record DesligarFlagCommand(Guid AplicacaoId, string? CodigoFatia, string? Motivo) : IRequest<Result<FlagAlteradoDto>>;
+    public sealed record DesligarFlagCommand(Guid AplicacaoId, string? CodigoFatia, string? Motivo, Guid? ProjetoId = null) : IRequest<Result<FlagAlteradoDto>>;
 
     public sealed record ReaplicarFlagCommand(Guid AplicacaoId, string? CodigoFatia) : IRequest<Result<FlagAlteradoDto>>;
 
@@ -104,7 +104,7 @@ namespace Esteira.Application.Entregas.Liberacao
         : AlterarFlagHandler(autorizacao, pessoas, controle, uow, usuario, acesso, eventos, liberacoes, log), IRequestHandler<DesligarFlagCommand, Result<FlagAlteradoDto>>
     {
         public Task<Result<FlagAlteradoDto>> Handle(DesligarFlagCommand request, CancellationToken cancellationToken)
-            => ExecutarAsync(request.AplicacaoId, request.CodigoFatia, (codigo, contexto, ct) => Controle.DesligarAsync(codigo, request.Motivo, contexto, ct), cancellationToken);
+            => ExecutarAsync(request.AplicacaoId, request.CodigoFatia, (codigo, contexto, ct) => Controle.DesligarAsync(codigo, request.Motivo, contexto with { SoNoProjeto = request.ProjetoId }, ct), cancellationToken);
     }
 
     public sealed class ReaplicarFlagHandler(

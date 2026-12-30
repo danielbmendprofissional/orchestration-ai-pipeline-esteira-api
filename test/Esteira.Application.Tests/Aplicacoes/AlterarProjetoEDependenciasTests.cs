@@ -25,6 +25,7 @@ namespace Esteira.Application.Tests.Aplicacoes
             _d = NovoProjeto(13, 102);
             Projetos.ProjetosDaAplicacaoAsync(AplicacaoId, Arg.Any<CancellationToken>()).Returns([Projeto, _b, _c, _d]);
             Projetos.DependenciasDaAplicacaoAsync(AplicacaoId, Arg.Any<CancellationToken>()).Returns(new List<DependenciaProjetoEntity>());
+            Projetos.DependenciasCadastradasAsync(AplicacaoId, Arg.Any<CancellationToken>()).Returns(new List<DependenciaProjetoEntity>());
         }
 
         private Task<Result<ProjetoResumoDto>> Dependencias(params Guid[] dependeDe)
@@ -93,6 +94,7 @@ namespace Esteira.Application.Tests.Aplicacoes
         {
             var antiga = Dep(Projeto, _b);
             Projetos.DependenciasDaAplicacaoAsync(AplicacaoId, Arg.Any<CancellationToken>()).Returns(new List<DependenciaProjetoEntity> { antiga });
+            Projetos.DependenciasCadastradasAsync(AplicacaoId, Arg.Any<CancellationToken>()).Returns(new List<DependenciaProjetoEntity> { antiga });
             var adicionadas = new List<DependenciaProjetoEntity>();
             await Projetos.AdicionarDependenciaAsync(Arg.Do<DependenciaProjetoEntity>(adicionadas.Add), Arg.Any<CancellationToken>());
 
@@ -109,6 +111,7 @@ namespace Esteira.Application.Tests.Aplicacoes
         {
             var existente = Dep(Projeto, _b);
             Projetos.DependenciasDaAplicacaoAsync(AplicacaoId, Arg.Any<CancellationToken>()).Returns(new List<DependenciaProjetoEntity> { existente });
+            Projetos.DependenciasCadastradasAsync(AplicacaoId, Arg.Any<CancellationToken>()).Returns(new List<DependenciaProjetoEntity> { existente });
 
             var r = await Dependencias(_b.PublicId);
 
@@ -122,6 +125,7 @@ namespace Esteira.Application.Tests.Aplicacoes
         {
             var existente = Dep(Projeto, _b);
             Projetos.DependenciasDaAplicacaoAsync(AplicacaoId, Arg.Any<CancellationToken>()).Returns(new List<DependenciaProjetoEntity> { existente });
+            Projetos.DependenciasCadastradasAsync(AplicacaoId, Arg.Any<CancellationToken>()).Returns(new List<DependenciaProjetoEntity> { existente });
 
             var r = await Dependencias();
 

@@ -47,7 +47,8 @@ namespace Esteira.Application.Aplicacoes.Commands.SubstituirDependencias
             if (!valida.IsSuccess)
                 return Result<ProjetoResumoDto>.Falha(valida.Errors.ToArray());
 
-            var atuais = arestas.Where(a => a.ProjetoId == projeto.Id).ToList();
+            var atuais = (await projetos.DependenciasCadastradasAsync(projeto.AplicacaoId, cancellationToken))
+                .Where(a => a.ProjetoId == projeto.Id).ToList();
             var antes = atuais.Select(a => publicIdPorId[a.DependeDeProjetoId]).ToList();
 
             foreach (var saiu in atuais.Where(a => !novos.Contains(a.DependeDeProjetoId)))

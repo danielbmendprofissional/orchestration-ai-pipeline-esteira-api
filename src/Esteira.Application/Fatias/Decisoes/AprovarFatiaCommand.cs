@@ -31,6 +31,11 @@ namespace Esteira.Application.Fatias.Decisoes
                 return Result<AcoesPedidasDto>.Falha(preparada.Errors.ToArray());
 
             var p = preparada.Value;
+            // Sem o projeto cadastrado, o Aprovar mergearia só uma parte da Fatia.
+            var semCadastro = p.Fatia.Repositorios.Where(r => p.Aplicacao.Projetos.All(x => x.Repositorio != r)).ToList();
+            if (semCadastro.Count > 0)
+                return Result<AcoesPedidasDto>.Falha(DecisaoErros.RepositorioSemCadastro(semCadastro));
+
             var semCi = p.MrsAbertas.Where(m => !string.Equals(m.StatusPipeline, "success", StringComparison.OrdinalIgnoreCase)).ToList();
             if (semCi.Count > 0)
                 return Result<AcoesPedidasDto>.Falha(DecisaoErros.CiNaoVerde(semCi));

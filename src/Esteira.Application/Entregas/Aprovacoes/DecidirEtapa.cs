@@ -1,3 +1,4 @@
+using Esteira.Application.Analises;
 using Esteira.Application.Aplicacoes;
 using Esteira.Application.Common.Extensions;
 using Esteira.Application.Entregas.Orquestracao;
@@ -8,6 +9,7 @@ using Esteira.Application.Interfaces.Aplicacoes;
 using Esteira.Application.Interfaces.Auditoria;
 using Esteira.Application.Interfaces.UnitOfWork;
 using Esteira.Application.Interfaces.Usuario;
+using Esteira.Domain.Analises;
 using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Common.Resultados;
 using Esteira.Domain.Entregas;
@@ -32,6 +34,13 @@ namespace Esteira.Application.Entregas.Aprovacoes
     {
         public static readonly Erro SemPermissao = new("aprovacao.sem-permissao", "Seu papel não permite esta decisão.", TipoErro.Forbidden);
         public static readonly Erro EstadoInvalido = new("aprovacao.estado-invalido", "A Etapa mudou de estado; recarregue e tente de novo.", TipoErro.Conflict);
+
+        public static Erro ProducaoBloqueada(ContagemDeSeveridade c) => new("aprovacao.producao-bloqueada",
+            $"O que o QA achou bloqueia a produção pela Política de segurança (crítica {c.Critica}, alta {c.Alta}, média {c.Media}, baixa {c.Baixa}). Corrija ou peça Exceção.",
+            TipoErro.Conflict);
+
+        public static Erro AguardaProjeto(string projeto, bool producao) => new("aprovacao.aguarda-outro-projeto",
+            producao ? $"Publique antes o {projeto} em produção." : $"Aprove antes o {projeto} nesta etapa.", TipoErro.Conflict);
     }
 
     // Aprovar, reprovar e confirmar (spec 05). A autorização parte da Aplicação da Entrega do REGISTRO: Entrega/Fluxo inexistente e pessoa
@@ -40,7 +49,9 @@ namespace Esteira.Application.Entregas.Aprovacoes
     public sealed class DecidirEtapaHandler(
         IEntregaRepositorio entregas, IAutorizacaoAplicacao autorizacao, IAcessoAplicacaoQuery acesso, IPessoaRepositorio pessoas,
         IUnitOfWork uow, IAuditoria auditoria, IUsuarioAtual usuario, TimeProvider relogio, IPublicadorDeEventos eventos,
-        ILogger<DecidirEtapaHandler>? log = null, IOrquestradorDoFluxo? orquestrador = null, IPedidoDeHotfixRepositorio? pedidos = null) :
+        ILogger<DecidirEtapaHandler>? log = null, IOrquestradorDoFluxo? orquestrador = null, IPedidoDeHotfixRepositorio? pedidos = null,
+        IProjetoRepositorio? projetos = null, IAnaliseRepositorio? analises = null, IAplicacaoRepositorio? aplicacoes = null,
+        IExcecoesVigentesQuery? excecoes = null, IOpcoesDaEntrega? opcoes = null) :
         IRequestHandler<AprovarEtapaCommand, Result<EtapaDecididaDto>>,
         IRequestHandler<ReprovarEtapaCommand, Result<EtapaDecididaDto>>,
         IRequestHandler<ConfirmarProducaoCommand, Result<EtapaDecididaDto>>
@@ -78,6 +89,22 @@ namespace Esteira.Application.Entregas.Aprovacoes
 
             if (OrquestracaoErros.RecusaDecisao(fluxo) is { } recusa)
                 return recusa;
+
+            // ADR-0028: aprovar ou confirmar o front antes da API é recusado; reprovar segue livre.
+            if ((aprova || operacao == OperacaoAplicacao.ConfirmarProducao) && projetos is not null)
+            {
+                var arestas = (await projetos.DependenciasDaAplicacaoAsync(entrega.AplicacaoId, ct) ?? [])
+                    .Select(d => (d.ProjetoId, d.DependeDeProjetoId)).ToList();
+                if (OrdemDaEntrega.EsperaParaDecidir(fluxo, alvo.Value, entrega.Fluxos, arestas) is { } antesDele)
+                {
+                    var nome = (await projetos.ObterPorIdAsync(antesDele, ct))?.Nome ?? "de que este depende";
+                    return AprovacaoErros.AguardaProjeto(nome, alvo.Value == EtapaDoFluxo.Prd);
+                }
+            }
+
+            // O que o qa achou já decide a produção: recusa aqui, em vez de a pipeline barrar minutos depois.
+            if (operacao == OperacaoAplicacao.ConfirmarProducao && await BloqueioDaProducaoAsync(entrega, fluxo, ct) is { } bloqueio)
+                return bloqueio;
 
             var pessoa = await pessoas.ObterPorSubAsync(usuario.Id, ct);
             if (pessoa is null)
@@ -180,6 +207,21 @@ namespace Esteira.Application.Entregas.Aprovacoes
             {
                 log?.LogWarning(ex, "Decisão gravada na Etapa {Etapa} do Fluxo {FluxoId}, mas a publicação do evento falhou", EnumKebab.Texto(etapa.Etapa), fluxo.PublicId);
             }
+        }
+
+        private async Task<Erro?> BloqueioDaProducaoAsync(EntregaEntity entrega, FluxoEntity fluxo, CancellationToken ct)
+        {
+            if (opcoes?.E1bLigada != true || analises is null || aplicacoes is null || excecoes is null)
+                return null;
+
+            var doQa = await analises.ListarArtefatoDoQaAsync(fluxo.Id, ct);
+            var politica = doQa is { Count: > 0 } ? await aplicacoes.ObterPoliticaAsync(entrega.AplicacaoId, AmbientePolitica.Producao, ct) : null;
+            if (politica is null)
+                return null;
+
+            var cobertas = await excecoes.ObterChavesCobertasAsync(entrega.AplicacaoId, AmbienteDeploy.Producao, ct);
+            var avaliacao = AvaliadorDoGate.Avaliar(doQa, politica, cobertas, MomentoDoGate.Gate);
+            return avaliacao.Decisao == DecisaoGate.Bloqueado ? AprovacaoErros.ProducaoBloqueada(avaliacao.Contagem) : null;
         }
     }
 }
