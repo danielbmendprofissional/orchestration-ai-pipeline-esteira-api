@@ -159,6 +159,19 @@ namespace Esteira.Application.Tests.Excecoes
             original.Estado.Should().Be(EstadoExcecao.Ativa);
         }
 
+        [Fact, DisplayName("Renovar Exceção de lote, que só tem o Fluxo, não exige a Entrega do corpo")]
+        public async Task RenovarSemAOrigemCompleta()
+        {
+            var original = CenarioDeExcecao.Ativa();
+            _c.Guarda(original);
+            var comando = new PedirExcecaoCommand(AplicacaoPublicId, null, Guid.NewGuid(), new AchadoDoPedido(original.ChaveDoTipo),
+                "risco-aceito", ["qa"], Hoje.AddDays(30), Motivo20, original.PublicId);
+
+            var r = await Handler().Handle(comando, Ct);
+
+            r.Errors.Should().NotContain(e => e.Code == "excecao.corpo-invalido");
+        }
+
         [Fact, DisplayName("Renovar Exceção pendente: 409 excecao.estado-invalido; inexistente: 404 excecao.nao-encontrada")]
         public async Task RenovarInvalida()
         {

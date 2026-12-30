@@ -2,6 +2,7 @@ using Esteira.Application.Common.Extensions;
 using Esteira.Application.Interfaces.Aplicacoes;
 using Esteira.Application.Interfaces.Auditoria;
 using Esteira.Application.Interfaces.Transaction;
+using Esteira.Application.Interfaces.Usuario;
 using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Common.Resultados;
 using FluentValidation;
@@ -32,7 +33,8 @@ namespace Esteira.Application.Aplicacoes.Commands.AlterarPolitica
         IAcessoAplicacaoQuery acesso,
         IAutorizacaoAplicacao autorizacao,
         IAplicacaoRepositorio repositorio,
-        IAuditoria auditoria) : IRequestHandler<AlterarPoliticaCommand, Result<PoliticaDto>>
+        IAuditoria auditoria,
+        IUsuarioAtual? usuario = null) : IRequestHandler<AlterarPoliticaCommand, Result<PoliticaDto>>
     {
         public async Task<Result<PoliticaDto>> Handle(AlterarPoliticaCommand request, CancellationToken cancellationToken)
         {
@@ -52,7 +54,7 @@ namespace Esteira.Application.Aplicacoes.Commands.AlterarPolitica
                 return AplicacaoErros.PoliticaNaoEncontrada;
 
             var antes = AplicacaoErros.Dto(politica);
-            var alterada = politica.Alterar(request.Critica, request.Alta, request.Media, request.Baixa, modo);
+            var alterada = politica.Alterar(request.Critica, request.Alta, request.Media, request.Baixa, modo, usuario?.EhMor == true);
             if (!alterada.IsSuccess)
                 return Result<PoliticaDto>.Falha(alterada.Errors.ToArray());
 

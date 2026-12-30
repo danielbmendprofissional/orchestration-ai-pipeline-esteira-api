@@ -154,6 +154,10 @@ namespace Esteira.Data.Entregas
                 .Select(x => new { x.ProjetoId, Versao = x.Versao! }).ToListAsync(ct))
                 .GroupBy(x => x.ProjetoId).ToDictionary(g => g.Key, g => (IReadOnlyList<string>)g.Select(x => x.Versao).ToList());
             var fluxoIds = entrega.Fluxos.Select(x => x.Id).ToList();
+            var tiposDeEscrita = EsperaDoGitLab.Tipos;
+            var escritas = await contexto.Set<AcaoBotEntity>()
+                .Where(a => a.FluxoId != null && fluxoIds.Contains(a.FluxoId.Value) && tiposDeEscrita.Contains(a.Tipo))
+                .ToListAsync(ct);
             var rotulos = (await contexto.Set<AcaoBotEntity>().Where(a => a.Tipo == TipoAcaoBot.Rotular && a.FluxoId != null && fluxoIds.Contains(a.FluxoId.Value)).ToListAsync(ct))
                 .GroupBy(a => a.FluxoId!.Value).ToDictionary(g => g.Key, g => g.OrderByDescending(a => a.Id).First());
 

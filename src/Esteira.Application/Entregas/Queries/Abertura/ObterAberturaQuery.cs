@@ -137,24 +137,40 @@ namespace Esteira.Application.Entregas.Queries.Abertura
         private async Task<List<JaEmProducaoDto>> JaEmProducaoAsync(
             List<FatiaLida> prontas, IReadOnlyList<ProjetoDaAbertura> projetos, CancellationToken ct)
         {
-            var lista = new List<JaEmProducaoDto>();
             if (gitlab is null || historico is null)
-                return lista;
+                return [];
 
-            foreach (var fatia in prontas)
-                foreach (var mr in (fatia.Detalhe?.Mrs ?? []).Where(m => m.Estado == "merged"))
-                    foreach (var projeto in projetos.Where(p => p.Repositorio == mr.Repositorio && p.ShaEmProducao is not null && p.Grupo is not null))
-                    {
-                        var lida = await gitlab.ObterMergeRequestAsync(projeto.Grupo!, projeto.ProjetoGitLabId, mr.Iid, ct);
-                        if (!lida.IsSuccess || string.IsNullOrWhiteSpace(lida.Value.ShaDoMerge))
-                            continue;
-                        var contem = await historico.ContemCommitAsync(projeto.Grupo!, projeto.ProjetoGitLabId, lida.Value.ShaDoMerge, projeto.ShaEmProducao!, ct);
-                        if (contem.IsSuccess && contem.Value && MaiorVersao(projeto.Versoes) is { } versao)
-                            lista.Add(new JaEmProducaoDto(fatia.Codigo, projeto.Id, versao));
-                    }
+            // Duas chamadas ao GitLab por MR: em paralelo, para a tela não esperar a soma de todas. A ordem da lista é mantida.
+            using var vagas = new SemaphoreSlim(LeiturasEmParalelo);
+            async Task<JaEmProducaoDto?> LerAsync(FatiaLida fatia, long iid, ProjetoDaAbertura projeto)
+            {
+                await vagas.WaitAsync(ct);
+                try
+                {
+                    var lida = await gitlab.ObterMergeRequestAsync(projeto.Grupo!, projeto.ProjetoGitLabId, iid, ct);
+                    if (!lida.IsSuccess || string.IsNullOrWhiteSpace(lida.Value.ShaDoMerge))
+                        return null;
+                    var contem = await historico.ContemCommitAsync(projeto.Grupo!, projeto.ProjetoGitLabId, lida.Value.ShaDoMerge, projeto.ShaEmProducao!, ct);
+                    return contem.IsSuccess && contem.Value && MaiorVersao(projeto.Versoes) is { } versao
+                        ? new JaEmProducaoDto(fatia.Codigo, projeto.Id, versao)
+                        : null;
+                }
+                finally
+                {
+                    vagas.Release();
+                }
+            }
 
-            return lista;
+            var leituras =
+                from fatia in prontas
+                from mr in (fatia.Detalhe?.Mrs ?? []).Where(m => m.Estado == "merged")
+                from projeto in projetos.Where(p => p.Repositorio == mr.Repositorio && p.ShaEmProducao is not null && p.Grupo is not null)
+                select LerAsync(fatia, mr.Iid, projeto);
+
+            return (await Task.WhenAll(leituras.ToList())).OfType<JaEmProducaoDto>().ToList();
         }
+
+        private const int LeiturasEmParalelo = 8;
 
         private static bool EntregaDe(IReadOnlyDictionary<string, Guid> emEntrega, string codigo, out Guid entregaId)
             => emEntrega.TryGetValue(codigo.ToUpperInvariant(), out entregaId);

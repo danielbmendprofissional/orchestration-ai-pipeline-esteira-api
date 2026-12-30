@@ -56,10 +56,13 @@ namespace Esteira.Domain.Aplicacoes
             };
         }
 
-        // Piso fixo (critério 11a): em qa/hml/producao só é permitido endurecer.
+        // Piso (critério 11a): em qa/hml/producao bloqueia com Crítica e Alta em 0 por padrão; só o admin (MOR) afrouxa os limites.
         private static bool TemPiso(AmbientePolitica ambiente) => ambiente != AmbientePolitica.Review;
 
-        public Result Alterar(int? critica, int? alta, int? media, int? baixa, ModoPolitica modo)
+        // Sem limite (null) é o mais frouxo; manter o que o admin definiu não é afrouxar.
+        private static bool Afrouxa(int? novo, int? atual) => atual is not null && (novo is null || novo > atual);
+
+        public Result Alterar(int? critica, int? alta, int? media, int? baixa, ModoPolitica modo, bool ehAdmin = false)
         {
             Guard.AgainstInvalidEnum<ModoPolitica>(modo, nameof(modo));
 
@@ -67,10 +70,10 @@ namespace Esteira.Domain.Aplicacoes
             if (!limites.IsSuccess)
                 return Result.Falha(limites.Errors.ToArray());
 
-            if (TemPiso(Ambiente) && (modo != ModoPolitica.Bloqueia || critica != 0 || alta != 0))
+            if (TemPiso(Ambiente) && (modo != ModoPolitica.Bloqueia || (!ehAdmin && (Afrouxa(critica, Critica) || Afrouxa(alta, Alta)))))
                 return Result.Falha(new Erro(
                     "politica.abaixo-do-minimo",
-                    "Em qa, hml e producao a política deve bloquear com Crítica e Alta em 0; só é permitido endurecer.",
+                    "Em qa, hml e producao a política sempre bloqueia, e só o admin (MOR) aumenta o limite de Crítica e Alta.",
                     TipoErro.Failure));
 
             Critica = critica;

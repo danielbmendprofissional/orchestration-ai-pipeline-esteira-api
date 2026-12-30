@@ -15,9 +15,9 @@ namespace Esteira.Data.Excecoes
                 join f in contexto.Set<FluxoEntity>().AsNoTracking() on e.FluxoId equals f.Id
                 join en in contexto.Set<EntregaEntity>().AsNoTracking() on f.EntregaId equals en.Id
                 where en.PublicId == entregaPublicId && f.PublicId == fluxoPublicId && e.Etapa == etapa
-                select new { en.AplicacaoId, FluxoId = f.Id, e.Estado })
+                select new { en.AplicacaoId, FluxoId = f.Id, e.Estado, EntregaId = en.Id })
                 .FirstOrDefaultAsync(cancellationToken);
-            return achada is null ? null : new EtapaDoLote(achada.AplicacaoId, achada.FluxoId, achada.Estado);
+            return achada is null ? null : new EtapaDoLote(achada.AplicacaoId, achada.FluxoId, achada.Estado, achada.EntregaId);
         }
 
         // Advisory lock de transação (liberado no commit/rollback) por Aplicação+Ambiente. Escolhido no lugar de SERIALIZABLE (exigiria retry

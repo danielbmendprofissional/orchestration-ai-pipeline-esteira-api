@@ -56,6 +56,22 @@ namespace Esteira.Application.Tests.Aplicacoes
             _auditoria.DidNotReceiveWithAnyArgs().Registrar(default!, default, default, default, default, default!);
         }
 
+        [Theory, DisplayName("Critério 11a: o admin (MOR) aumenta o limite de Crítica e Alta, e a mudança é auditada")]
+        [InlineData("hml")]
+        [InlineData("producao")]
+        public async Task AdminAfrouxa(string ambiente)
+        {
+            var usuario = Substitute.For<Esteira.Application.Interfaces.Usuario.IUsuarioAtual>();
+            usuario.EhMor.Returns(true);
+
+            var r = await new AlterarPoliticaHandler(_acesso, _autorizacao, _repo, _auditoria, usuario)
+                .Handle(new AlterarPoliticaCommand(_appId, ambiente, 1, null, null, null, "bloqueia"), Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            (r.Value.Critica, r.Value.Alta).Should().Be(((int?)1, (int?)null));
+            _auditoria.Received(1).Registrar("PoliticaSeveridade", Arg.Any<Guid>(), AcaoAuditoria.Alterou, Arg.Any<object?>(), Arg.Any<object?>(), Arg.Any<DadosDoRegistro>());
+        }
+
         [Fact, DisplayName("Critério 11a: endurecer é permitido (review bloqueando, Média com limite) e é auditado com antes/depois")]
         public async Task Endurecer()
         {

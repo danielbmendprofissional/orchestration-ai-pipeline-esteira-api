@@ -142,6 +142,29 @@ namespace Esteira.Application.Tests.Excecoes
             r.Value.Select(t => (t.ChaveDoTipo, t.Severidade)).Should().Equal(("opengrep:r2", "alta"), ("opengrep:r3", "media"));
         }
 
+        [Fact, DisplayName("9: produção parada antes da confirmação aceita o lote com o que o QA achou, ligado à Entrega")]
+        public async Task ProducaoAConfirmar()
+        {
+            _lote.LocalizarEtapaAsync(_entrega, _fluxo, EtapaDoFluxo.Prd, Arg.Any<CancellationToken>())
+                .Returns(new EtapaDoLote(AplicacaoId, FluxoId, EstadoEtapa.AguardandoAprovacao, 41));
+            _aplicacoes.ObterPoliticaAsync(AplicacaoId, AmbientePolitica.Producao, Arg.Any<CancellationToken>())
+                .Returns(PoliticaSeveridadeEntity.Padrao(AplicacaoId, AmbientePolitica.Producao));
+            _vigentes.ObterChavesCobertasAsync(AplicacaoId, AmbienteDeploy.Producao, Arg.Any<CancellationToken>())
+                .Returns(Task.FromResult<IReadOnlySet<string>>(new HashSet<string>()));
+            var doQa = Substitute.For<Esteira.Application.Analises.IAnaliseRepositorio>();
+            var analise = AnaliseEntity.Criar(FluxoId, AmbienteDeploy.Qa, EscopoAnalise.Deploy, "k8s-a", "trivy", TipoAnalise.Ferramenta,
+                VereditoAnalise.Reprovado, null, Pipeline, Agora, [new NovoAchado(SeveridadeAchado.Alta, "titulo", "r9", null, null, null)]).Value;
+            doQa.ListarArtefatoDoQaAsync(FluxoId, Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<AnaliseEntity>>([analise]));
+
+            var r = await new AceitarExcecaoEmLoteHandler(_c.Autorizacao, _lote, _reavaliacao, _aplicacoes, _vigentes, _c.Repo, _c.Uow, _c.Auditoria,
+                _c.Usuario, _c.Relogio, _c.Reavaliador, doQa: doQa).Handle(Ordem("prd"), Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            var e = _gravadas.Should().ContainSingle().Subject;
+            (e.EntregaId, e.FluxoId).Should().Be(((long?)41, (long?)FluxoId));
+            e.Ambientes.Should().Equal(AmbienteDeploy.Producao);
+        }
+
         [Fact, DisplayName("9: MOR aceita o lote sem papel na Aplicação")]
         public async Task MorAceita()
         {

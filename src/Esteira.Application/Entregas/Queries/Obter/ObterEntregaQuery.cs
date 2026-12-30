@@ -66,7 +66,9 @@ namespace Esteira.Application.Entregas.Queries.Obter
         // As Ações de disparo que falharam: dizem à tela por que a Etapa falhou antes de existir pipeline.
         IReadOnlyList<AcaoBotEntity>? DisparosFalhos = null,
         // As Ações `liberar` e `aplicar-flags`: a pipeline que liga ou desliga cada flag.
-        IReadOnlyList<AcaoBotEntity>? Liberacoes = null);
+        IReadOnlyList<AcaoBotEntity>? Liberacoes = null,
+        // As Ações que escrevem no GitLab, para a tela avisar que ainda espera a resposta dele.
+        IReadOnlyList<AcaoBotEntity>? Escritas = null);
 
     // E4.8: o qa de quem superou outro Fluxo (pode ser de outra Entrega): estado e se algum Deploy dele já concluiu.
     public sealed record QaDoSuperador(EstadoEtapa Estado, bool TemDeployConcluido);
@@ -123,7 +125,8 @@ namespace Esteira.Application.Entregas.Queries.Obter
         // ADR-0028: nome do Projeto que este Fluxo está esperando (a API); omitido quando não espera ninguém.
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AguardaProjeto = null,
         // ADR-0028: ids dos Projetos de que o deste Fluxo depende (o front depende da API); omitido quando não depende de ninguém.
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<Guid>? DependeDe = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<Guid>? DependeDe = null,
+        bool AguardandoGitLab = false);
 
     public sealed record AlvoDoRollbackDto(string Sha, string? Versao);
 
@@ -250,7 +253,8 @@ namespace Esteira.Application.Entregas.Queries.Obter
                     e6 ? LeituraDoCancelamentoERollback.Alvo(f, contextoE6) : null,
                     espera is { } outro ? projetos.GetValueOrDefault(outro)?.Nome ?? string.Empty : null,
                     arestas.Where(a => a.ProjetoId == f.ProjetoId && projetos.ContainsKey(a.DependeDeProjetoId))
-                        .Select(a => projetos[a.DependeDeProjetoId]!.PublicId).ToList() is { Count: > 0 } dependeDe ? dependeDe : null);
+                        .Select(a => projetos[a.DependeDeProjetoId]!.PublicId).ToList() is { Count: > 0 } dependeDe ? dependeDe : null,
+                    EsperaDoGitLab.De(f, o?.Escritas, agora));
             }).ToList();
 
             return Result<EntregaDto>.Sucesso(new EntregaDto(

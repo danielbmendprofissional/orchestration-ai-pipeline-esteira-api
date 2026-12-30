@@ -60,7 +60,8 @@ namespace Esteira.Application.Excecoes
                 return ExcecaoErros.AchadoDesconhecido;
 
             long? entregaId = null, fluxoId = null;
-            if (request.EntregaId is not null || request.FluxoId is not null)
+            // Na renovação a origem vem da Exceção renovada (Renovar a copia): a do corpo não é lida.
+            if (request.RenovaId is null && (request.EntregaId is not null || request.FluxoId is not null))
             {
                 var origem = request.EntregaId is null || request.FluxoId is null
                     ? null

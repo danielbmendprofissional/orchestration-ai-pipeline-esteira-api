@@ -62,6 +62,18 @@ namespace Esteira.Domain.Tests.Aplicacoes
             (p.Critica, p.Alta, p.Modo).Should().Be((0, 0, ModoPolitica.Bloqueia));
         }
 
+        [Fact, DisplayName("Deve deixar o admin afrouxar os limites, mas nunca o modo; quem não é admin mantém o que ele definiu")]
+        public void Alterar_Admin()
+        {
+            var p = PoliticaSeveridadeEntity.Padrao(1, AmbientePolitica.Producao);
+
+            p.Alterar(0, 0, null, null, ModoPolitica.Avisa, ehAdmin: true).IsSuccess.Should().BeFalse();
+            p.Alterar(0, 2, null, null, ModoPolitica.Bloqueia, ehAdmin: true).IsSuccess.Should().BeTrue();
+            p.Alterar(0, 2, 5, null, ModoPolitica.Bloqueia).IsSuccess.Should().BeTrue();
+            p.Alterar(0, 3, 5, null, ModoPolitica.Bloqueia).IsSuccess.Should().BeFalse();
+            p.Alterar(0, 0, 5, null, ModoPolitica.Bloqueia).IsSuccess.Should().BeTrue();
+        }
+
         [Fact, DisplayName("Deve permitir endurecer: review bloqueando e Média/Baixa com limite em producao")]
         public void Alterar_Endurecer()
         {

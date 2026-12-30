@@ -1,4 +1,5 @@
 using Esteira.Application.Analises;
+using Esteira.Application.Analises;
 using Esteira.Application.Aplicacoes;
 using Esteira.Application.Common.Extensions;
 using Esteira.Application.Entregas.Queries.Obter;
@@ -22,7 +23,11 @@ namespace Esteira.Application.Excecoes
 
     public sealed record ResultadoDoLote(int Criadas, int JaCobertas, bool EtapaLiberada);
 
-    public sealed record EtapaDoLote(long AplicacaoId, long FluxoId, EstadoEtapa Estado);
+    public sealed record EtapaDoLote(long AplicacaoId, long FluxoId, EstadoEtapa Estado, long? EntregaId = null)
+    {
+        // A produção que o que o QA achou barra fica parada antes da confirmação, sem estar `bloqueada`.
+        public bool ProducaoAConfirmar(EtapaDoFluxo etapa) => etapa == EtapaDoFluxo.Prd && Estado == EstadoEtapa.AguardandoAprovacao;
+    }
 
     // Escrita/leitura do lote (EsteiraContext). A trava vale até o fim da transação aberta pelo IUnitOfWork.
     public interface ILoteDeExcecoesRepositorio
@@ -40,7 +45,8 @@ namespace Esteira.Application.Excecoes
     public sealed class AceitarExcecaoEmLoteHandler(
         IAutorizacaoAplicacao autorizacao, ILoteDeExcecoesRepositorio lote, IReavaliacaoRepositorio reavaliacao, IAplicacaoRepositorio aplicacoes,
         IExcecoesVigentesQuery vigentes, IExcecaoRepositorio repositorio, IUnitOfWork uow, IAuditoria auditoria, IUsuarioAtual usuario,
-        TimeProvider relogio, IReavaliadorDeEtapas reavaliador, ILogger<AceitarExcecaoEmLoteHandler>? log = null)
+        TimeProvider relogio, IReavaliadorDeEtapas reavaliador, ILogger<AceitarExcecaoEmLoteHandler>? log = null,
+        IAnaliseRepositorio? doQa = null)
         : IRequestHandler<AceitarExcecaoEmLoteCommand, Result<ResultadoDoLote>>
     {
         public async Task<Result<ResultadoDoLote>> Handle(AceitarExcecaoEmLoteCommand request, CancellationToken cancellationToken)
@@ -71,7 +77,8 @@ namespace Esteira.Application.Excecoes
                 return EntregaErros.NaoEncontrada;
             if (!acesso.Pode(OperacaoAplicacao.AceitarExcecaoEmLote))
                 return ExcecaoErros.SemPermissao;
-            if (localizada.Estado != EstadoEtapa.Bloqueada)
+            var aConfirmar = localizada.ProducaoAConfirmar(etapa);
+            if (localizada.Estado != EstadoEtapa.Bloqueada && !aConfirmar)
                 return ExcecaoErros.EtapaNaoBloqueada;
 
             var pessoa = new PessoaDaExcecao(usuario.Id, usuario.Nome);
@@ -91,7 +98,10 @@ namespace Esteira.Application.Excecoes
                 }
                 var cobertas = cobertasPorAmbiente[ambiente];
                 var politica = await aplicacoes.ObterPoliticaAsync(localizada.AplicacaoId, ParaPolitica(ambiente), cancellationToken);
-                var analises = await reavaliacao.ListarAnalisesDoBloqueioAsync(localizada.FluxoId, ambiente, cancellationToken);
+                // Antes da confirmação não há análise da produção: o que barra é o que o QA achou (a mesma leitura do Confirmar).
+                var analises = aConfirmar && doQa is not null
+                    ? await doQa.ListarArtefatoDoQaAsync(localizada.FluxoId, cancellationToken)
+                    : await reavaliacao.ListarAnalisesDoBloqueioAsync(localizada.FluxoId, ambiente, cancellationToken);
 
                 var selecao = politica is null
                     ? new SelecaoDoLote([], 0)
@@ -113,7 +123,7 @@ namespace Esteira.Application.Excecoes
                     var nova = ExcecaoEntity.DoLote(new NovoLoteDeExcecao(
                         localizada.AplicacaoId, tipo.ChaveDoTipo, tipo.Titulo, tipo.Fonte, tipo.RegraId, tipo.Severidade,
                         ambientes.Where(a => !cobertasPorAmbiente[a].Contains(tipo.ChaveDoTipo)).ToList(),
-                        request.ValidaAte!.Value, request.Motivo!, request.OrdenadoPor!, null, localizada.FluxoId), pessoa, em);
+                        request.ValidaAte!.Value, request.Motivo!, request.OrdenadoPor!, localizada.EntregaId, localizada.FluxoId), pessoa, em);
                     if (!nova.IsSuccess)
                     {
                         await uow.RollbackAsync();
@@ -198,7 +208,7 @@ namespace Esteira.Application.Excecoes
     // O que o lote criaria agora: a mesma seleção do POST, sem gravar. A tela só mostra; a regra da Política fica aqui.
     public sealed class ListarTiposDoLoteHandler(
         IAutorizacaoAplicacao autorizacao, ILoteDeExcecoesRepositorio lote, IReavaliacaoRepositorio reavaliacao,
-        IAplicacaoRepositorio aplicacoes, IExcecoesVigentesQuery vigentes)
+        IAplicacaoRepositorio aplicacoes, IExcecoesVigentesQuery vigentes, IAnaliseRepositorio? doQa = null)
         : IRequestHandler<ListarTiposDoLoteQuery, Result<IReadOnlyList<TipoDoLoteDto>>>
     {
         public async Task<Result<IReadOnlyList<TipoDoLoteDto>>> Handle(ListarTiposDoLoteQuery request, CancellationToken cancellationToken)
@@ -220,7 +230,9 @@ namespace Esteira.Application.Excecoes
             var politica = await aplicacoes.ObterPoliticaAsync(localizada.AplicacaoId, AlvoDoLote.Politica(ambiente), cancellationToken);
             if (politica is null)
                 return Result<IReadOnlyList<TipoDoLoteDto>>.Sucesso([]);
-            var analises = await reavaliacao.ListarAnalisesDoBloqueioAsync(localizada.FluxoId, ambiente, cancellationToken);
+            var analises = localizada.ProducaoAConfirmar(etapa) && doQa is not null
+                ? await doQa.ListarArtefatoDoQaAsync(localizada.FluxoId, cancellationToken)
+                : await reavaliacao.ListarAnalisesDoBloqueioAsync(localizada.FluxoId, ambiente, cancellationToken);
             var cobertas = await vigentes.ObterChavesCobertasAsync(localizada.AplicacaoId, ambiente, cancellationToken);
 
             return Result<IReadOnlyList<TipoDoLoteDto>>.Sucesso(LoteDeExcecoes.Selecionar(analises, politica, cobertas).ACriar

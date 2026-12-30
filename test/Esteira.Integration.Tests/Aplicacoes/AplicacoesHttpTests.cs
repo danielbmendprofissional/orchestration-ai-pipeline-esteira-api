@@ -466,11 +466,11 @@ namespace Esteira.Integration.Tests.Aplicacoes
             JsonDocument.Parse(registro.Depois!).RootElement.GetProperty("modo").GetString().Should().Be("bloqueia");
         }
 
-        [Fact, DisplayName("Critério 11a: afrouxar o piso de producao responde 422 politica.abaixo-do-minimo e não grava")]
+        [Fact, DisplayName("Critério 11a: quem não é MOR afrouxar o piso de producao responde 422 politica.abaixo-do-minimo e não grava")]
         public async Task Politica_AbaixoDoMinimo()
         {
-            var id = await AplicacaoAsync();
-            var sessao = await SessaoAsync(_ligada, "sub-mor-piso", "mor");
+            var id = await AplicacaoAsync(papeis: ("sub-apr-piso", PapelAplicacao.AprovadorTecnico));
+            var sessao = await SessaoAsync(_ligada, "sub-apr-piso");
 
             var resposta = await EnviarAsync(_ligada, HttpMethod.Put, $"/api/v1/aplicacoes/{id}/politicas/producao", sessao,
                 new { critica = 2, alta = 0, modo = "bloqueia" });
@@ -481,7 +481,7 @@ namespace Esteira.Integration.Tests.Aplicacoes
             var app = await ctx.Set<AplicacaoEntity>().SingleAsync(a => a.PublicId == id, Ct);
             (await ctx.Set<PoliticaSeveridadeEntity>().SingleAsync(p => p.AplicacaoId == app.Id && p.Ambiente == AmbientePolitica.Producao, Ct))
                 .Critica.Should().Be(0);
-            (await ctx.Set<RegistroAuditoriaEntity>().AnyAsync(r => r.Entidade == "PoliticaSeveridade" && r.Usuario == "sub-mor-piso", Ct)).Should().BeFalse();
+            (await ctx.Set<RegistroAuditoriaEntity>().AnyAsync(r => r.Entidade == "PoliticaSeveridade" && r.Usuario == "sub-apr-piso", Ct)).Should().BeFalse();
         }
 
         [Fact, DisplayName("Critério 11: limite negativo responde 400 politica.limite-negativo")]
