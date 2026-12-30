@@ -245,6 +245,19 @@ namespace Esteira.Application.Tests.Entregas.Liberacao
             Pedidas().Should().BeEmpty();
         }
 
+        [Fact, DisplayName("ADR-0029: quem escolhe o Projeto desliga só a API, com o front ligado; a Fatia fica liberada em parte")]
+        public async Task DesligaSoAApi()
+        {
+            var api = (await _projetos.ProjetosDaAplicacaoAsync(AppId, Ct)).Single(p => p.Id == Api);
+
+            var r = await Controle().DesligarAsync("B2", Motivo, Contexto() with { SoNoProjeto = api.PublicId }, Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            (Flag(Api, "B2").Ligado, Flag(Front, "B2").Ligado).Should().Be((false, true));
+            _lib["B2"].Estado.Should().Be(EstadoLiberacao.LiberadaEmParte);
+            Pedidas().Should().ContainSingle(a => a.ProjetoId == Api);
+        }
+
         [Fact, DisplayName("14: Fatia api + frontend desliga os dois Projetos; a Ação da api espera a do front (o dependente sai primeiro)")]
         public async Task DesligaOsDoisNaOrdemInversa()
         {

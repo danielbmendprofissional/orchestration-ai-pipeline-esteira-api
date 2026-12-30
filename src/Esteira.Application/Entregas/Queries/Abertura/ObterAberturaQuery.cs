@@ -3,6 +3,7 @@ using Esteira.Application.Fatias;
 using Esteira.Application.Fatias.Consultas;
 using Esteira.Application.Interfaces.Aplicacoes;
 using Esteira.Application.Interfaces.Fatias;
+using Esteira.Application.Interfaces.Integracoes;
 using Esteira.Application.Interfaces.Usuario;
 using Esteira.Domain.Common.Resultados;
 using Esteira.Domain.Entregas;
@@ -13,7 +14,9 @@ namespace Esteira.Application.Entregas.Queries.Abertura
     // E1a.2: Projeto de código ativo da Aplicação como a Abertura o lê. `Repositorio` = api | frontend pela stack (null = Projeto que não
     // recebe Fatia); `Versoes` = as versões `X.Y.Z` já atribuídas aos Fluxos do Projeto (a maior é a em produção).
     public sealed record ProjetoDaAbertura(Guid Id, string Nome, RepositorioFatia? Repositorio, IReadOnlyList<Guid> DependeDe, IReadOnlyList<string> Versoes,
-        bool HmlDesligado = false);
+        bool HmlDesligado = false,
+        // O SHA da maior versão e onde conferi-lo no GitLab.
+        string? ShaEmProducao = null, long ProjetoGitLabId = 0, string? Grupo = null);
 
     // Leitura (EsteiraReadContext), por PublicId da Aplicação.
     public interface IAberturaQuery
@@ -58,7 +61,10 @@ namespace Esteira.Application.Entregas.Queries.Abertura
 
     public sealed record AvisosDaAberturaDto(
         IReadOnlyList<VaoJuntoDto> VaoJunto, IReadOnlyList<LimpezasDoProjetoDto> LimpezasPendentes,
-        IReadOnlyList<DependenciaNaoPublicadaDto> DependenciaNaoPublicada);
+        IReadOnlyList<DependenciaNaoPublicadaDto> DependenciaNaoPublicada, IReadOnlyList<JaEmProducaoDto>? JaEmProducao = null);
+
+    // O código da Fatia `Fatia` já está na produção do Projeto `ProjetoId` (foi junto de outra publicação), com o flag desligado.
+    public sealed record JaEmProducaoDto(string Fatia, Guid ProjetoId, string Versao);
 
     public sealed record AberturaDto(
         Guid AplicacaoId, IReadOnlyList<ProjetoDaAberturaDto> Projetos, IReadOnlyList<FatiaDaAberturaDto> Fatias,
@@ -69,7 +75,8 @@ namespace Esteira.Application.Entregas.Queries.Abertura
     public sealed class ObterAberturaHandler(
         IPainelAplicacaoQuery aplicacoes, IPainelDeFatias painel, IEntregasDasFatiasQuery entregas, IAberturaQuery abertura,
         IAcessoAplicacaoQuery acesso, IAutorizacaoAplicacao autorizacao, IUsuarioAtual usuario, IOpcoesDaOrquestracao? opcoes = null,
-        IOpcoesDaEntrega? opcoesDaEntrega = null, TimeProvider? relogio = null)
+        IOpcoesDaEntrega? opcoesDaEntrega = null, TimeProvider? relogio = null,
+        IGitLab? gitlab = null, IHistoricoDoGitLab? historico = null)
         : IRequestHandler<ObterAberturaQuery, Result<AberturaDto>>
     {
         public async Task<Result<AberturaDto>> Handle(ObterAberturaQuery request, CancellationToken cancellationToken)
@@ -122,7 +129,31 @@ namespace Esteira.Application.Entregas.Queries.Abertura
                 fatias,
                 new PermissoesDaAberturaDto(permissao.Pode(OperacaoAplicacao.AbrirEntrega)),
                 new AvisosDaAberturaDto(VaoJunto(prontas, emEntrega, porRepositorio), Limpezas(resultado.Fatias, porRepositorio, exclusoes),
-                    AvisosDeAbertura.DependenciasNaoPublicadas(prontas, resultado.Fatias, emEntrega))));
+                    AvisosDeAbertura.DependenciasNaoPublicadas(prontas, resultado.Fatias, emEntrega),
+                    await JaEmProducaoAsync(prontas, projetos, cancellationToken))));
+        }
+
+        // Só avisa: falha de leitura no GitLab não esconde a tela nem inventa o aviso.
+        private async Task<List<JaEmProducaoDto>> JaEmProducaoAsync(
+            List<FatiaLida> prontas, IReadOnlyList<ProjetoDaAbertura> projetos, CancellationToken ct)
+        {
+            var lista = new List<JaEmProducaoDto>();
+            if (gitlab is null || historico is null)
+                return lista;
+
+            foreach (var fatia in prontas)
+                foreach (var mr in (fatia.Detalhe?.Mrs ?? []).Where(m => m.Estado == "merged"))
+                    foreach (var projeto in projetos.Where(p => p.Repositorio == mr.Repositorio && p.ShaEmProducao is not null && p.Grupo is not null))
+                    {
+                        var lida = await gitlab.ObterMergeRequestAsync(projeto.Grupo!, projeto.ProjetoGitLabId, mr.Iid, ct);
+                        if (!lida.IsSuccess || string.IsNullOrWhiteSpace(lida.Value.ShaDoMerge))
+                            continue;
+                        var contem = await historico.ContemCommitAsync(projeto.Grupo!, projeto.ProjetoGitLabId, lida.Value.ShaDoMerge, projeto.ShaEmProducao!, ct);
+                        if (contem.IsSuccess && contem.Value && MaiorVersao(projeto.Versoes) is { } versao)
+                            lista.Add(new JaEmProducaoDto(fatia.Codigo, projeto.Id, versao));
+                    }
+
+            return lista;
         }
 
         private static bool EntregaDe(IReadOnlyDictionary<string, Guid> emEntrega, string codigo, out Guid entregaId)

@@ -64,7 +64,9 @@ namespace Esteira.Application.Entregas.Queries.Obter
         // As Ações `reverter` dos Fluxos da Entrega: guardam a pipeline de cada rollback.
         IReadOnlyList<AcaoBotEntity>? Reversoes = null,
         // As Ações de disparo que falharam: dizem à tela por que a Etapa falhou antes de existir pipeline.
-        IReadOnlyList<AcaoBotEntity>? DisparosFalhos = null);
+        IReadOnlyList<AcaoBotEntity>? DisparosFalhos = null,
+        // As Ações `liberar` e `aplicar-flags`: a pipeline que liga ou desliga cada flag.
+        IReadOnlyList<AcaoBotEntity>? Liberacoes = null);
 
     // E4.8: o qa de quem superou outro Fluxo (pode ser de outra Entrega): estado e se algum Deploy dele já concluiu.
     public sealed record QaDoSuperador(EstadoEtapa Estado, bool TemDeployConcluido);
@@ -90,7 +92,8 @@ namespace Esteira.Application.Entregas.Queries.Obter
     public sealed record LiberacaoDaFatiaDto(string Estado, bool SemFlag, string? DecididaPor, bool Autoaprovacao);
 
     // E7.6: o flag de produção da Fatia no Projeto do Fluxo. Estado: aplicado, aplicando ou falhou; Divergente: o cluster difere do banco.
-    public sealed record FlagDeProducaoDto(string Fatia, bool Ligado, string Estado, bool Divergente);
+    public sealed record FlagDeProducaoDto(string Fatia, bool Ligado, string Estado, bool Divergente,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PipelineUrl = null);
 
     public sealed record PuladaDto(string? Por, string? Motivo);
 
@@ -241,7 +244,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
                     OcupadoPor(o, naFila, f),
                     PublicIdDoFluxo(o, f.SuperadoPorFluxoId),
                     e4b ? VersaoDoFluxo(f, projeto, o) : null,
-                    FlagsDeProducao(dadosE7, f),
+                    FlagsDeProducao(dadosE7, f, codigo => MontarUrl(projeto?.Caminho, PipelineDaLiberacao(o, f.Id, codigo))),
                     e6 ? LeituraDoCancelamentoERollback.Cancelamento(f) : null,
                     e6 ? LeituraDoCancelamentoERollback.Rollback(f, rollbacks, MontarUrl(projeto?.Caminho, PipelineDoRollback(o, f.Id))) : null,
                     e6 ? LeituraDoCancelamentoERollback.Alvo(f, contextoE6) : null,
@@ -285,10 +288,15 @@ namespace Esteira.Application.Entregas.Queries.Obter
                 ? new LiberacaoDaFatiaDto(EnumKebab.Texto(l.Estado), l.SemFlag, l.DecididaPorNome, l.Autoaprovacao)
                 : null;
 
-        private static IReadOnlyList<FlagDeProducaoDto>? FlagsDeProducao(LiberacaoDaLeitura? dados, FluxoEntity fluxo)
+        private static long? PipelineDaLiberacao(OrquestracaoDaLeitura? o, long fluxoId, string codigo)
+            => o?.Liberacoes?.Where(a => a.FluxoId == fluxoId && a.PipelineId != null
+                    && (a.Comentario ?? string.Empty).Split(',', StringSplitOptions.TrimEntries).Contains(codigo, StringComparer.OrdinalIgnoreCase))
+                .OrderByDescending(a => a.PedidaEm).ThenByDescending(a => a.Id).FirstOrDefault()?.PipelineId;
+
+        private static IReadOnlyList<FlagDeProducaoDto>? FlagsDeProducao(LiberacaoDaLeitura? dados, FluxoEntity fluxo, Func<string, string?> pipeline)
             => dados?.Flags.Where(x => x.ProjetoId == fluxo.ProjetoId && fluxo.Fatias.Any(f => f.ComFlag && f.CodigoFatia.Equals(x.CodigoFatia, StringComparison.OrdinalIgnoreCase)))
                 .OrderBy(x => x.CodigoFatia, StringComparer.Ordinal)
-                .Select(x => new FlagDeProducaoDto(x.CodigoFatia, x.Ligado, EnumKebab.Texto(x.Estado), dados.Divergentes.Contains((x.ProjetoId, x.CodigoFatia)))).ToList();
+                .Select(x => new FlagDeProducaoDto(x.CodigoFatia, x.Ligado, EnumKebab.Texto(x.Estado), dados.Divergentes.Contains((x.ProjetoId, x.CodigoFatia)), pipeline(x.CodigoFatia))).ToList();
 
         // E4b: as duas permissões novas saem do predicado único das rotas (RegrasDaVersao).
         private static PermissoesDoFluxoDto PermissoesDaVersao(

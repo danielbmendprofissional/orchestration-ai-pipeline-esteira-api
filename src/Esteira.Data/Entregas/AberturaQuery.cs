@@ -18,7 +18,7 @@ namespace Esteira.Data.Entregas
                 join a in contexto.Set<AplicacaoEntity>() on p.AplicacaoId equals a.Id
                 where a.PublicId == aplicacaoPublicId && p.Ativo
                 orderby p.Id
-                select new { p.Id, p.PublicId, p.Nome, p.Stack })
+                select new { p.Id, p.PublicId, p.Nome, p.Stack, p.ProjetoGitLabId, Grupo = a.GrupoGitLabCaminho })
                 .ToListAsync(cancellationToken);
 
             var ids = projetos.Select(p => p.Id).ToList();
@@ -31,8 +31,8 @@ namespace Esteira.Data.Entregas
             var dependencias = OrdemDosProjetos.Arestas(entidades, cadastradas).ToLookup(d => d.ProjetoId, d => d.DependeDeProjetoId);
 
             var versoes = (await contexto.Set<FluxoEntity>()
-                    .Where(f => ids.Contains(f.ProjetoId) && f.Versao != null).Select(f => new { f.ProjetoId, Versao = f.Versao! }).ToListAsync(cancellationToken))
-                .ToLookup(f => f.ProjetoId, f => f.Versao);
+                    .Where(f => ids.Contains(f.ProjetoId) && f.Versao != null).Select(f => new { f.ProjetoId, Versao = f.Versao!, f.Sha }).ToListAsync(cancellationToken))
+                .ToLookup(f => f.ProjetoId);
 
             var semHml = (await contexto.Set<AmbienteProjetoEntity>()
                     .Where(a => ids.Contains(a.ProjetoId) && a.Ambiente == AmbienteDeploy.Hml && !a.Habilitado)
@@ -43,7 +43,10 @@ namespace Esteira.Data.Entregas
                 p.PublicId, p.Nome,
                 p.Stack switch { Stack.Dotnet => RepositorioFatia.Api, Stack.Angular => RepositorioFatia.Frontend, _ => null },
                 dependencias[p.Id].Where(publicos.ContainsKey).Select(d => publicos[d]).ToList(),
-                versoes[p.Id].ToList(), semHml.Contains(p.Id))).ToList();
+                versoes[p.Id].Select(v => v.Versao).ToList(), semHml.Contains(p.Id),
+                versoes[p.Id].Where(v => v.Sha is not null && VersaoPublicada.Criar(v.Versao).IsSuccess)
+                    .OrderByDescending(v => VersaoPublicada.Criar(v.Versao).Value).FirstOrDefault()?.Sha,
+                p.ProjetoGitLabId, p.Grupo)).ToList();
         }
 
         public async Task<IReadOnlyList<Guid>> ListarProjetosEmRollbackAsync(Guid aplicacaoPublicId, CancellationToken cancellationToken = default)

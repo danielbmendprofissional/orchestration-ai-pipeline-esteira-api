@@ -55,7 +55,7 @@ namespace Esteira.Application.Entregas.Liberacao
             if (linhas.Count == 0)
                 return Result.Falha(FlagErros.NaoEstaLigada(codigo));
 
-            // ADR-0029: desligar só num Projeto (o front) deixa a API ligada.
+            // ADR-0029: quem desliga escolhe o Projeto, inclusive só a API; o outro continua ligado.
             var restaLigado = false;
             if (contexto.SoNoProjeto is { } soNele)
             {
@@ -74,8 +74,9 @@ namespace Esteira.Application.Entregas.Liberacao
             }
 
             // Trava inversa: o Projeto de que outro depende só desliga a Fatia se o dependente não a deixa ligada (ou a desliga junto, nesta mesma chamada).
+            // Quando a pessoa escolhe o Projeto, a trava não vale (ADR-0029).
             var desligando = linhas.Select(l => l.Linha.ProjetoId).ToHashSet();
-            foreach (var (_, linha) in linhas)
+            foreach (var (_, linha) in contexto.SoNoProjeto is null ? linhas : [])
                 foreach (var dependente in arestas.Where(a => a.DependeDeProjetoId == linha.ProjetoId && !desligando.Contains(a.ProjetoId)).Select(a => a.ProjetoId))
                     if (await liberacoes.ObterFlagAsync(dependente, codigo, cancellationToken) is { Ligado: true })
                         return Result.Falha(FlagErros.DependenteLigada(codigo, nomes.GetValueOrDefault(dependente, dependente.ToString()), nomes.GetValueOrDefault(linha.ProjetoId, linha.ProjetoId.ToString())));

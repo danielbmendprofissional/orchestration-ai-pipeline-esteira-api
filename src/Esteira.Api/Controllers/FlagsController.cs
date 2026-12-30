@@ -17,6 +17,16 @@ namespace Esteira.Api.Controllers
         // Campo anulável de propósito: a ausência cai em `flag.motivo-obrigatorio` (400), não em erro de binding.
         public sealed record DesligarRequest(string? Motivo, Guid? ProjetoId = null);
 
+        [HttpGet]
+        [ProducesResponseType<FlagsDaFatiaDto>(StatusCodes.Status200OK)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> Obter(Guid aplicacaoId, string codigoFatia, CancellationToken cancellationToken)
+        {
+            var resultado = await mediator.Send(new FlagsDaFatiaQuery(aplicacaoId, codigoFatia), cancellationToken);
+            return resultado.IsSuccess ? Ok(resultado.Value) : new ObjectResult(resultado);
+        }
+
         [HttpPost("desligar")]
         [ProducesResponseType<FlagAlteradoDto>(StatusCodes.Status202Accepted)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status400BadRequest)]

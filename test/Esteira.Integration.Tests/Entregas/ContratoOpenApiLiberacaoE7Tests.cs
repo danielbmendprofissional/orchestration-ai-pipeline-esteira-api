@@ -51,7 +51,7 @@ namespace Esteira.Integration.Tests.Entregas
             Props(doc, "FatiaDaEntregaDto").Should().Contain("liberacao");
             Props(doc, "LiberacaoDaFatiaDto").Should().BeEquivalentTo(["estado", "semFlag", "decididaPor", "autoaprovacao"]);
             Props(doc, "FluxoDaEntregaDto").Should().Contain("flagsDeProducao");
-            Props(doc, "FlagDeProducaoDto").Should().BeEquivalentTo(["fatia", "ligado", "estado", "divergente"]);
+            Props(doc, "FlagDeProducaoDto").Should().BeEquivalentTo(["fatia", "ligado", "estado", "divergente", "pipelineUrl"]);
             Props(doc, "PermissoesDoFluxoDto").Should().Contain(["podeLiberar", "podeDesligar", "podeReaplicar"]);
         }
 
