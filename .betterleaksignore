@@ -10,3 +10,4 @@ cb6312bec5c50ab09ba56d1d2d462fc36d1a5df8:test/Esteira.Domain.Tests/Aplicacoes/Ca
 cb6312bec5c50ab09ba56d1d2d462fc36d1a5df8:test/Esteira.Domain.Tests/Aplicacoes/CadastroEndurecimentoA1bTests.cs:gitlab-pat:42
 cb6312bec5c50ab09ba56d1d2d462fc36d1a5df8:test/Esteira.Domain.Tests/Aplicacoes/CadastroEndurecimentoA1bTests.cs:private-key:49
 fd0e870dc576b25cbf87354b82e7bc6d545d6569:test/Esteira.Application.Tests/Aplicacoes/GitLabHttpTests.cs:generic-api-key:15
+c9c678941f66ae9018e8eb45cf0f89754d812d3b:test/Esteira.Application.Tests/Aplicacoes/DocumentacaoTests.cs:generic-credential-uri:56
