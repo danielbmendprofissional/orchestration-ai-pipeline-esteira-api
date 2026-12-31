@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Esteira.Data.Aplicacoes
 {
-    public sealed class ProjetoRepositorio(EsteiraContext contexto) : IProjetoRepositorio
+    public sealed class ProjetoRepositorio(EsteiraContext contexto, IUrlDaDocumentacao? url = null) : IProjetoRepositorio
     {
         public Task<ProjetoEntity?> ObterPorPublicIdAsync(Guid publicId, CancellationToken cancellationToken = default)
             => contexto.Set<ProjetoEntity>().FirstOrDefaultAsync(p => p.PublicId == publicId, cancellationToken);
@@ -77,6 +77,18 @@ namespace Esteira.Data.Aplicacoes
         public void RemoverDestino(DestinoEntity destino)
             => contexto.Set<DestinoEntity>().Remove(destino);
 
+        public Task<DocumentacaoEntity?> ObterDocumentacaoAsync(long projetoId, Guid documentacaoPublicId, CancellationToken cancellationToken = default)
+            => contexto.Set<DocumentacaoEntity>().FirstOrDefaultAsync(d => d.ProjetoId == projetoId && d.PublicId == documentacaoPublicId, cancellationToken);
+
+        public Task<bool> DocumentacaoExisteAsync(long projetoId, AmbienteDeploy ambiente, CancellationToken cancellationToken = default)
+            => contexto.Set<DocumentacaoEntity>().AnyAsync(d => d.ProjetoId == projetoId && d.Ambiente == ambiente, cancellationToken);
+
+        public async Task AdicionarDocumentacaoAsync(DocumentacaoEntity documentacao, CancellationToken cancellationToken = default)
+            => await contexto.Set<DocumentacaoEntity>().AddAsync(documentacao, cancellationToken);
+
+        public void RemoverDocumentacao(DocumentacaoEntity documentacao)
+            => contexto.Set<DocumentacaoEntity>().Remove(documentacao);
+
         public async Task<ProjetoResumoDto> MontarDtoAsync(ProjetoEntity projeto, CancellationToken cancellationToken = default)
         {
             var ambientes = await contexto.Set<AmbienteProjetoEntity>().Where(a => a.ProjetoId == projeto.Id).ToListAsync(cancellationToken);
@@ -96,7 +108,9 @@ namespace Esteira.Data.Aplicacoes
             var webhook = await contexto.Set<Esteira.Domain.Eventos.WebhookProjetoEntity>().AsNoTracking()
                 .FirstOrDefaultAsync(w => w.ProjetoId == projeto.Id, cancellationToken);
 
-            return ProjetoErros.Dto(projeto, ambientes, destinos, dependeDe, webhook);
+            var documentacoes = await contexto.Set<DocumentacaoEntity>().Where(d => d.ProjetoId == projeto.Id).ToListAsync(cancellationToken);
+
+            return ProjetoErros.Dto(projeto, ambientes, destinos, dependeDe, webhook, documentacoes, url);
         }
     }
 }

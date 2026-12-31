@@ -21,6 +21,7 @@ namespace Esteira.Application.Auditoria
             "Projeto" => "o Projeto",
             "AmbienteProjeto" => "o Ambiente do Projeto",
             "Destino" => "o Destino",
+            "Documentacao" => "a Documentação",
             "PoliticaSeveridade" => "a Política de severidade",
             "PapelAplicacao" => "o Papel na Aplicação",
             "AcaoBot" => "a Ação do bot",

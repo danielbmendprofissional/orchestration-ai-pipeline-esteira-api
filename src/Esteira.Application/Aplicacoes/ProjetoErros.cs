@@ -28,6 +28,14 @@ namespace Esteira.Application.Aplicacoes
 
         public static readonly Erro DestinoNomeDuplicado = new("destino.nome-duplicado", "Já existe um Destino com este nome neste ambiente do Projeto.", TipoErro.Conflict);
 
+        public static readonly Erro AmbienteDesabilitadoParaDocumentacao = new("ambiente.desabilitado", "O ambiente está desabilitado: habilite-o antes de cadastrar a documentação.", TipoErro.Failure);
+
+        public static readonly Erro DocumentacaoNaoEncontrada = new("documentacao.nao-encontrada", "Documentação não encontrada.", TipoErro.NotFound);
+
+        public static readonly Erro DocumentacaoDuplicada = new("documentacao.duplicada", "Este Projeto já tem documentação neste ambiente.", TipoErro.Conflict);
+
+        public static readonly Erro DocumentacaoSemPadrao = new("documentacao.sem-padrao", "A Esteira não tem endereço padrão configurado. Informe o endereço.", TipoErro.Failure);
+
         // Corrida: o índice único do banco pegou o que a verificação prévia não viu.
         public static Erro? DaViolacao(ViolacaoDeUnicidadeException violacao)
         {
@@ -36,6 +44,8 @@ namespace Esteira.Application.Aplicacoes
                 return Duplicado;
             if (restricao.Contains("Destino", StringComparison.OrdinalIgnoreCase) && restricao.Contains("Nome", StringComparison.OrdinalIgnoreCase))
                 return DestinoNomeDuplicado;
+            if (restricao.Contains("Documentacao", StringComparison.OrdinalIgnoreCase))
+                return DocumentacaoDuplicada;
             return null;
         }
 
@@ -64,7 +74,9 @@ namespace Esteira.Application.Aplicacoes
             IEnumerable<AmbienteProjetoEntity> ambientes,
             IEnumerable<DestinoEntity> destinos,
             IEnumerable<Guid> dependeDe,
-            Esteira.Domain.Eventos.WebhookProjetoEntity? webhook = null)
+            Esteira.Domain.Eventos.WebhookProjetoEntity? webhook = null,
+            IEnumerable<DocumentacaoEntity>? documentacoes = null,
+            IUrlDaDocumentacao? url = null)
         {
             var destinosPorAmbiente = destinos.ToLookup(d => d.Ambiente);
             return new ProjetoResumoDto
@@ -82,6 +94,10 @@ namespace Esteira.Application.Aplicacoes
                     Destinos = destinosPorAmbiente[a.Ambiente].OrderBy(d => d.Ordem).ThenBy(d => d.Nome, StringComparer.Ordinal).Select(Dto).ToList()
                 }).ToList(),
                 DependeDe = dependeDe.ToList(),
+                Documentacoes = (documentacoes ?? []).OrderBy(d => d.Ambiente).Select(d => Documentacao.Dto(url, projeto, d)).ToList(),
+                DocumentacaoPadrao = Enum.GetValues<AmbienteDeploy>()
+                    .Select(a => (Ambiente: EnumKebab.Texto(a), Url: Documentacao.Padrao(url, projeto, a)))
+                    .Where(x => x.Url is not null).ToDictionary(x => x.Ambiente, x => x.Url!),
                 Webhook = webhook is null ? null : Esteira.Application.Eventos.WebhookErros.Dto(webhook)
             };
         }

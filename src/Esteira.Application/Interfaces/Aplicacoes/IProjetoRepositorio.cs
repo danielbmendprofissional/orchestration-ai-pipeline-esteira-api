@@ -45,6 +45,14 @@ namespace Esteira.Application.Interfaces.Aplicacoes
 
         void RemoverDestino(DestinoEntity destino);
 
+        Task<DocumentacaoEntity?> ObterDocumentacaoAsync(long projetoId, Guid documentacaoPublicId, CancellationToken cancellationToken = default);
+
+        Task<bool> DocumentacaoExisteAsync(long projetoId, AmbienteDeploy ambiente, CancellationToken cancellationToken = default);
+
+        Task AdicionarDocumentacaoAsync(DocumentacaoEntity documentacao, CancellationToken cancellationToken = default);
+
+        void RemoverDocumentacao(DocumentacaoEntity documentacao);
+
         // O Projeto como a API o devolve (Ambientes, Destinos, dependências), lido do contexto de escrita
         // porque a resposta sai antes do commit da transação do comando.
         Task<ProjetoResumoDto> MontarDtoAsync(ProjetoEntity projeto, CancellationToken cancellationToken = default);

@@ -1,3 +1,4 @@
+using Esteira.Application.Aplicacoes;
 using Esteira.Application.Entregas;
 using Esteira.Application.Entregas.Queries.Obter;
 using Esteira.Data.Common.Persistence;
@@ -9,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Esteira.Data.Entregas
 {
     // Leitura da Entrega (EsteiraReadContext, sem tracking) com Fluxos, Fatias e Etapas.
-    public sealed class EntregaQuery(EsteiraReadContext contexto, IOpcoesDaOrquestracao? opcoes = null) : IEntregaQuery
+    public sealed class EntregaQuery(EsteiraReadContext contexto, IOpcoesDaOrquestracao? opcoes = null, IUrlDaDocumentacao? url = null) : IEntregaQuery
     {
         public async Task<EntregaParaLeitura?> ObterAsync(Guid entregaPublicId, CancellationToken cancellationToken = default)
         {
@@ -62,7 +63,12 @@ namespace Esteira.Data.Entregas
                 ? await contexto.Set<PedidoDeHotfixEntity>().Where(p => p.Id == pedidoId).Select(p => new { p.PedidoPorPessoaId, p.IssueNumero, p.Motivo }).FirstOrDefaultAsync(cancellationToken)
                 : null;
 
-            return new EntregaParaLeitura(entrega, aplicacao.PublicId, aplicacao.Nome, pessoa ?? string.Empty, projetos, orquestracao, liberacao, rollbacks, fluxosDosProjetos, dependencias, quemPediu?.PedidoPorPessoaId, quemPediu?.IssueNumero, quemPediu?.Motivo);
+            var cadastro = await contexto.Set<ProjetoEntity>().Where(p => ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, cancellationToken);
+            var documentacoes = (await contexto.Set<DocumentacaoEntity>().Where(d => ids.Contains(d.ProjetoId)).ToListAsync(cancellationToken))
+                .Select(d => new DocumentacaoDaLeitura(d.ProjetoId, d.Ambiente, Documentacao.Dto(url, cadastro[d.ProjetoId], d).Url, cadastro[d.ProjetoId].Stack == Stack.Dotnet))
+                .ToList();
+
+            return new EntregaParaLeitura(entrega, aplicacao.PublicId, aplicacao.Nome, pessoa ?? string.Empty, projetos, orquestracao, liberacao, rollbacks, fluxosDosProjetos, dependencias, quemPediu?.PedidoPorPessoaId, quemPediu?.IssueNumero, quemPediu?.Motivo, documentacoes);
         }
 
         // Para cada Fluxo da Entrega: o publicado vivo e não revertido mais recente depois dele (recusa "só o mais recente"), o alvo (o publicado

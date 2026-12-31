@@ -1,4 +1,5 @@
 using Esteira.Application.Aplicacoes;
+using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Entregas;
 
 namespace Esteira.Application.Entregas.Queries.Obter
@@ -14,10 +15,30 @@ namespace Esteira.Application.Entregas.Queries.Obter
     {
         // Só onde a Etapa já publicou. Em produção, "aguardando aprovação" é antes do deploy.
         public static string? Montar(string? modelo, string? caminhoDoProjeto, EtapaDoFluxo etapa, EstadoEtapa estado)
+            => AmbientePublicado(etapa, estado) switch
+            {
+                null => null,
+                var a => Preencher(modelo, caminhoDoProjeto, Documentacao.NoCluster(a.Value))
+            };
+
+        // O Ambiente em que a Etapa já publicou; nulo antes disso.
+        public static AmbienteDeploy? AmbientePublicado(EtapaDoFluxo etapa, EstadoEtapa estado)
         {
             var publicada = estado == EstadoEtapa.Concluido || (estado == EstadoEtapa.AguardandoAprovacao && etapa != EtapaDoFluxo.Prd);
-            var ambiente = etapa switch { EtapaDoFluxo.Qa => "qa", EtapaDoFluxo.Hml => "hml", EtapaDoFluxo.Prd => "production", _ => null };
-            if (!publicada || ambiente is null || string.IsNullOrWhiteSpace(modelo) || string.IsNullOrWhiteSpace(caminhoDoProjeto))
+            AmbienteDeploy? ambiente = etapa switch
+            {
+                EtapaDoFluxo.Qa => AmbienteDeploy.Qa,
+                EtapaDoFluxo.Hml => AmbienteDeploy.Hml,
+                EtapaDoFluxo.Prd => AmbienteDeploy.Producao,
+                _ => null
+            };
+            return publicada ? ambiente : null;
+        }
+
+        // O modelo com `{dominio}`, `{app}` e `{ambiente}` preenchidos; só endereço https completo.
+        public static string? Preencher(string? modelo, string? caminhoDoProjeto, string ambiente)
+        {
+            if (string.IsNullOrWhiteSpace(modelo) || string.IsNullOrWhiteSpace(caminhoDoProjeto))
                 return null;
 
             var (dominio, app) = NomeDaApp.De(caminhoDoProjeto);

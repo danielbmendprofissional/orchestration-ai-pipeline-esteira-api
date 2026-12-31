@@ -29,18 +29,23 @@ namespace Esteira.Application.Entregas.Queries.Obter
     public sealed record ProjetoDoFluxo(long Id, Guid PublicId, string Nome, string Caminho, bool DaPropriaEsteira = false, bool HmlDesligado = false);
 
     // A Entrega (com Fluxos, Fatias e Etapas) e os nomes que a resposta precisa; AplicacaoId vem de Entrega.AplicacaoId.
+    // `NoLugarDaAplicacao`: a API não tem tela, então a documentação dela é o link que a Etapa mostra.
+    public sealed record DocumentacaoDaLeitura(long ProjetoId, AmbienteDeploy Ambiente, string? Url, bool NoLugarDaAplicacao);
+
     public sealed record EntregaParaLeitura(
         EntregaEntity Entrega, Guid AplicacaoPublicId, string AplicacaoNome, string AbertaPorNome, IReadOnlyList<ProjetoDoFluxo> Projetos,
         OrquestracaoDaLeitura? Orquestracao = null, LiberacaoDaLeitura? Liberacao = null,
         IReadOnlyList<Esteira.Domain.Entregas.RollbackDoProjetoEntity>? Rollbacks = null,
-        // E6 review: todos os Fluxos (com Etapas e Fatias) dos Projetos da Entrega e as dependências da Aplicação (ProjetoId depende de DependeDeProjetoId);
+        // E6 review: todos os Fluxos (com Etapas e Fatias) dos Projetos da Entrega e as dependências da Aplicação (ProjetoId depende de DependeDeProjetoId
         // base de `alvoDoRollback`, `podeReverter` e `podeDesvincular`. Ausentes: só os Fluxos da própria Entrega e nenhuma dependência.
         IReadOnlyList<Esteira.Domain.Entregas.FluxoEntity>? FluxosDosProjetos = null,
         IReadOnlyList<(long ProjetoId, long DependeDeProjetoId)>? Dependencias = null,
         // E3c.6: Id da Pessoa que pediu o hotfix (só na Entrega de hotfix); quem pediu não aprova o QA nem o HML.
         long? PedidoDeHotfixPorPessoaId = null,
         // E3c: issue e motivo do pedido (só na Entrega de hotfix), para a tela mostrar a correção mesmo com a Entrega concluída.
-        long? PedidoDeHotfixIssue = null, string? PedidoDeHotfixMotivo = null);
+        long? PedidoDeHotfixIssue = null, string? PedidoDeHotfixMotivo = null,
+        // A documentação cadastrada por Projeto e Ambiente, já com o endereço.
+        IReadOnlyList<DocumentacaoDaLeitura>? Documentacoes = null);
 
     // E7.6: o que a Liberação tem sobre a Entrega. Fatias = as LiberacaoDaFatia da Entrega; Flags = as linhas de flag de produção dos Projetos dos
     // Fluxos; Divergentes = (Projeto, Fatia) com DivergenciaDeFlag aberta.
@@ -104,7 +109,8 @@ namespace Esteira.Application.Entregas.Queries.Obter
         string Etapa, string Estado, string? CodigoFalha, PuladaDto? Pulada, string? PipelineUrl, DateTime AtualizadaEm,
         string? DecididaPor, DateTime? DecididaEm, string? MotivoDaDecisao, bool Autoaprovacao, DateTime? ConfirmadaEm,
         int Tentativas, IReadOnlyList<DeployDto> Deploys, bool PodeReexecutar,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LinkDaAplicacao = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LinkDaAplicacao = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LinkDaDocumentacao = null);
 
     // E4.5: um Destino da Etapa (Deploy por Destino), na ordem de execução.
     public sealed record DeployDto(string Destino, string Estado);
@@ -216,6 +222,10 @@ namespace Esteira.Application.Entregas.Queries.Obter
                 var permissoes = PermissoesDoFluxo.Calcular(f, acesso, abriu, e3, e4, naFilaDoHml: naFila?.Ambiente == AmbienteDeploy.Hml, leitorPediu: pediu, reexecucaoRecusada: ReexecucaoRecusada);
                 if (esperaDecidir is not null)
                     permissoes = permissoes with { PodeAprovar = false, PodeConfirmarProducao = false };
+                DocumentacaoDaLeitura? DocumentacaoDaEtapa(EtapaFluxoEntity e)
+                    => Queries.Obter.LinkDaAplicacao.AmbientePublicado(e.Etapa, e.Estado) is { } ambiente
+                        ? leitura.Documentacoes?.FirstOrDefault(d => d.ProjetoId == f.ProjetoId && d.Ambiente == ambiente && d.Url is not null)
+                        : null;
                 return new FluxoDaEntregaDto(
                     f.PublicId,
                     new IdNomeDto(projeto?.PublicId ?? Guid.Empty, projeto?.Nome ?? string.Empty),
@@ -238,7 +248,10 @@ namespace Esteira.Application.Entregas.Queries.Obter
                         e4 ? e.TentativasDeDisparo : 0,
                         DeploysDaEtapa(o, e),
                         e4 && PermissoesDoFluxo.PodeReexecutar(f, e, acesso, ReexecucaoRecusada),
-                        LinkDaAplicacao.Montar(ambientes?.Modelo, projeto?.Caminho, e.Etapa, e.Estado))).ToList(),
+                        DocumentacaoDaEtapa(e) is { NoLugarDaAplicacao: true }
+                            ? null
+                            : LinkDaAplicacao.Montar(ambientes?.Modelo, projeto?.Caminho, e.Etapa, e.Estado),
+                        DocumentacaoDaEtapa(e)?.Url)).ToList(),
                     PermissoesDoCancelamentoERollback(
                         PermissoesDaLiberacao(
                             PermissoesDaVersao(permissoes, e4b, entrega, f, acesso, o, agora, prazo),

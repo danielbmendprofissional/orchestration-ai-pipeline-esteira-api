@@ -673,6 +673,39 @@ namespace Esteira.Integration.Tests.Aplicacoes
             (await leitura.Set<AmbienteProjetoEntity>().AnyAsync(a => a.ProjetoId == projeto.Id, Ct)).Should().BeFalse();
         }
 
+        [Fact, DisplayName("Documentação: cadastra, aparece no detalhe, recusa repetida, altera, exclui e audita")]
+        public async Task Documentacao_Ciclo()
+        {
+            var sub = $"sub-ana-{Guid.NewGuid():N}";
+            var app = await AplicacaoComAnalistaAsync(sub);
+            var projeto = await ProjetoAsync(app);
+            var sessao = await SessaoAsync(_ligada, sub);
+            var baseUrl = $"/api/v1/projetos/{projeto.PublicId}/documentacoes";
+            var corpo = new { ambiente = "hml", origem = "outro", endereco = "https://wiki.exemplo.com/api" };
+
+            var criada = await Enviar(HttpMethod.Post, baseUrl, sessao, corpo);
+            criada.StatusCode.Should().Be(HttpStatusCode.Created);
+            var id = (await CorpoAsync(criada)).GetProperty("id").GetGuid();
+
+            var detalhe = await CorpoAsync(await Enviar(HttpMethod.Get, $"/api/v1/aplicacoes/{app.PublicId}", sessao));
+            var documentacao = detalhe.GetProperty("projetos").EnumerateArray().Single().GetProperty("documentacoes").EnumerateArray().Single();
+            (documentacao.GetProperty("ambiente").GetString(), documentacao.GetProperty("url").GetString())
+                .Should().Be(("hml", "https://wiki.exemplo.com/api"));
+
+            var repetida = await Enviar(HttpMethod.Post, baseUrl, sessao, corpo);
+            repetida.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await CodigoDoErroAsync(repetida)).Should().Be("documentacao.duplicada");
+
+            var alterada = await Enviar(HttpMethod.Put, $"{baseUrl}/{id}", sessao, new { origem = "outro", endereco = "https://wiki.exemplo.com/v2" });
+            alterada.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await Enviar(HttpMethod.Delete, $"{baseUrl}/{id}", sessao)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+            await using var ctx = ContextoDoCadastro.NovoLeitura(_infra);
+            (await ctx.Set<DocumentacaoEntity>().AnyAsync(d => d.PublicId == id, Ct)).Should().BeFalse();
+            (await AuditoriaAsync(id)).OrderBy(r => r.Id).Select(r => r.Acao)
+                .Should().Equal(AcaoAuditoria.Criou, AcaoAuditoria.Alterou, AcaoAuditoria.Removeu);
+        }
+
         // ---- Flag (critério 17) ----
 
         [Theory, DisplayName("Critério 17: flag desligado responde 404 em todas as rotas novas")]
@@ -684,6 +717,7 @@ namespace Esteira.Integration.Tests.Aplicacoes
         [InlineData("POST", "/api/v1/projetos/6f9619ff-8b86-d011-b42d-00c04fc964ff/ambientes/qa/destinos")]
         [InlineData("PUT", "/api/v1/projetos/6f9619ff-8b86-d011-b42d-00c04fc964ff/ambientes/qa/destinos/6f9619ff-8b86-d011-b42d-00c04fc964ff")]
         [InlineData("DELETE", "/api/v1/projetos/6f9619ff-8b86-d011-b42d-00c04fc964ff/ambientes/qa/destinos/6f9619ff-8b86-d011-b42d-00c04fc964ff")]
+        [InlineData("POST", "/api/v1/projetos/6f9619ff-8b86-d011-b42d-00c04fc964ff/documentacoes")]
         public async Task FlagDesligado_404(string metodo, string url)
         {
             var sessao = await SessaoAsync(_desligada, "sub-flag-off-proj", "mor");

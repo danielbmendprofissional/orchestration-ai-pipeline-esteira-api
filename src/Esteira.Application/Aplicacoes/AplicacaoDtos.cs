@@ -40,6 +40,15 @@ namespace Esteira.Application.Aplicacoes
         public int Ordem { get; set; }
     }
 
+    // Url: a informada, ou a padrão montada agora (nula se a configuração do padrão saiu).
+    public sealed class DocumentacaoDto
+    {
+        public Guid Id { get; set; }
+        public string Ambiente { get; set; } = default!;
+        public string Origem { get; set; } = default!;
+        public string? Url { get; set; }
+    }
+
     public sealed class AmbienteProjetoDto
     {
         public Guid Id { get; set; }
@@ -59,6 +68,9 @@ namespace Esteira.Application.Aplicacoes
         public bool Ativo { get; set; }
         public List<AmbienteProjetoDto> Ambientes { get; set; } = [];
         public List<Guid> DependeDe { get; set; } = [];
+        public List<DocumentacaoDto> Documentacoes { get; set; } = [];
+        // Endereço padrão por ambiente (só Projeto de API, e só com o padrão configurado).
+        public Dictionary<string, string> DocumentacaoPadrao { get; set; } = [];
         // T1.4: estado do registro do hook do GitLab; nulo enquanto o Projeto ainda não tem linha (antes da partida).
         public Esteira.Application.Eventos.WebhookProjetoDto? Webhook { get; set; }
     }

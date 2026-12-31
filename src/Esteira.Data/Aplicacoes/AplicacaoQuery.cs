@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Esteira.Data.Aplicacoes
 {
-    public sealed class AplicacaoQuery(EsteiraReadContext contexto, Esteira.Application.Eventos.IOpcoesDoWebhook webhook) : IAplicacaoQuery
+    public sealed class AplicacaoQuery(EsteiraReadContext contexto, Esteira.Application.Eventos.IOpcoesDoWebhook webhook, IUrlDaDocumentacao? url = null) : IAplicacaoQuery
     {
         private static readonly OrdenacaoPadrao<AplicacaoListaDto> Padrao =
             OrdenacaoPadrao<AplicacaoListaDto>.Por(a => a.Nome).Depois(a => a.Id);
@@ -69,6 +69,7 @@ namespace Esteira.Data.Aplicacoes
             var ids = projetos.Select(p => p.Id).ToList();
             var ambientes = (await contexto.Set<AmbienteProjetoEntity>().Where(a => ids.Contains(a.ProjetoId)).ToListAsync(cancellationToken)).ToLookup(a => a.ProjetoId);
             var destinos = (await contexto.Set<DestinoEntity>().Where(d => ids.Contains(d.ProjetoId)).ToListAsync(cancellationToken)).ToLookup(d => d.ProjetoId);
+            var documentacoes = (await contexto.Set<DocumentacaoEntity>().Where(d => ids.Contains(d.ProjetoId)).ToListAsync(cancellationToken)).ToLookup(d => d.ProjetoId);
             var publicIds = projetos.ToDictionary(p => p.Id, p => p.PublicId);
             var nomes = projetos.ToDictionary(p => p.Id, p => p.Nome);
             var dependencias = (await contexto.Set<DependenciaProjetoEntity>().Where(d => ids.Contains(d.ProjetoId)).ToListAsync(cancellationToken)).ToLookup(d => d.ProjetoId);
@@ -94,7 +95,9 @@ namespace Esteira.Data.Aplicacoes
                     ambientes[p.Id],
                     destinos[p.Id],
                     dependencias[p.Id].OrderBy(d => nomes[d.DependeDeProjetoId], StringComparer.Ordinal).Select(d => publicIds[d.DependeDeProjetoId]),
-                    webhooks.GetValueOrDefault(p.Id))).ToList(),
+                    webhooks.GetValueOrDefault(p.Id),
+                    documentacoes[p.Id],
+                    url)).ToList(),
                 Papeis = await PapelQuery.ComPessoasAsync(contexto, papeis, cancellationToken)
             };
         }

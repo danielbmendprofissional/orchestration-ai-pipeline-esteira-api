@@ -116,6 +116,19 @@ namespace Esteira.Data.Aplicacoes.Write
         }
     }
 
+    internal sealed class DocumentacaoConfiguration : IEntityTypeConfiguration<DocumentacaoEntity>
+    {
+        public void Configure(EntityTypeBuilder<DocumentacaoEntity> b)
+        {
+            b.ConfigurarBase("Documentacao");
+            b.Property(x => x.Ambiente).HasConversion(new EnumKebabConverter<AmbienteDeploy>());
+            b.Property(x => x.Origem).HasConversion(new EnumKebabConverter<OrigemDaDocumentacao>());
+            b.Property(x => x.Endereco).HasMaxLength(DocumentacaoEntity.MaxEndereco);
+            b.HasIndex(x => new { x.ProjetoId, x.Ambiente }).IsUnique();
+            b.HasOne<ProjetoEntity>().WithMany().HasForeignKey(x => x.ProjetoId).OnDelete(DeleteBehavior.Cascade);
+        }
+    }
+
     internal sealed class PoliticaSeveridadeConfiguration : IEntityTypeConfiguration<PoliticaSeveridadeEntity>
     {
         public void Configure(EntityTypeBuilder<PoliticaSeveridadeEntity> b)

@@ -441,6 +441,43 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                     b.ToTable("Destino", "esteira");
                 });
 
+            modelBuilder.Entity("Esteira.Domain.Aplicacoes.DocumentacaoEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Ambiente")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Endereco")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)");
+
+                    b.Property<string>("Origem")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<long>("ProjetoId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("PublicId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PublicId")
+                        .IsUnique();
+
+                    b.HasIndex("ProjetoId", "Ambiente")
+                        .IsUnique();
+
+                    b.ToTable("Documentacao", "esteira");
+                });
+
             modelBuilder.Entity("Esteira.Domain.Aplicacoes.PapelAplicacaoEntity", b =>
                 {
                     b.Property<long>("Id")
@@ -2257,6 +2294,15 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                 });
 
             modelBuilder.Entity("Esteira.Domain.Aplicacoes.DestinoEntity", b =>
+                {
+                    b.HasOne("Esteira.Domain.Aplicacoes.ProjetoEntity", null)
+                        .WithMany()
+                        .HasForeignKey("ProjetoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Esteira.Domain.Aplicacoes.DocumentacaoEntity", b =>
                 {
                     b.HasOne("Esteira.Domain.Aplicacoes.ProjetoEntity", null)
                         .WithMany()
