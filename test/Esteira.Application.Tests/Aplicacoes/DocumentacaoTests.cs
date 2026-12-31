@@ -53,7 +53,7 @@ namespace Esteira.Application.Tests.Aplicacoes
         [InlineData("")]
         [InlineData("http://wiki.exemplo.com")]
         [InlineData("wiki.exemplo.com")]
-        [InlineData("https://usuario:senha@wiki.exemplo.com")]
+        [InlineData("https://usuario:senha@wiki.exemplo.com")] // betterleaks:allow
         public async Task EnderecoInvalido(string? endereco)
         {
             var r = await Criar("outro", endereco);
