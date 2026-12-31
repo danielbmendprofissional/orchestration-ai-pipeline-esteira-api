@@ -322,6 +322,17 @@ namespace Esteira.Integration.Tests.Aplicacoes
             (await CorpoAsync(ativas)).GetArrayLength().Should().Be(3);
         }
 
+        [Fact, DisplayName("ADR-0003: caractere nulo na busca é entrada inválida (400), não erro inesperado")]
+        public async Task Listar_BuscaComCaractereNulo()
+        {
+            var sessao = await SessaoAsync(_ligada, "sub-mor-nulo", "mor");
+
+            var resposta = await EnviarAsync(_ligada, HttpMethod.Get, "/api/v1/aplicacoes?busca=a%00b", sessao);
+
+            resposta.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await CorpoAsync(resposta)).GetProperty("errors")[0].GetProperty("code").GetString().Should().Be("requisicao.caractere-invalido");
+        }
+
         [Fact, DisplayName("Critério 12: quem não é MOR lista só as Aplicações em que tem papel")]
         public async Task Listar_SoComPapel()
         {

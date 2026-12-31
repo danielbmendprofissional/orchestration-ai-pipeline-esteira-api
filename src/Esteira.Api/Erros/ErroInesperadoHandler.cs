@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using Npgsql;
+using Esteira.Domain.Common.Resultados;
 
 namespace Esteira.Api.Erros
 {
@@ -12,6 +14,16 @@ namespace Esteira.Api.Erros
     {
         public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
         {
+            // O PostgreSQL não guarda o caractere nulo. Isso é entrada inválida (400), venha na busca, na rota ou no
+            // corpo, e é tratado num lugar só em vez de em cada campo de cada rota.
+            if (TemCaractereRecusado(exception))
+            {
+                logger.LogInformation("{Metodo} {Rota} recusada: texto com caractere que o banco não aceita", httpContext.Request.Method, httpContext.Request.Path);
+                httpContext.Response.StatusCode = StatusCodes.Status400BadRequest;
+                await httpContext.Response.WriteAsJsonAsync(RespostaDeErro.De([CaractereInvalido]), cancellationToken);
+                return true;
+            }
+
             var traceId = Activity.Current?.Id ?? httpContext.TraceIdentifier;
 
             logger.LogError(exception, "{Metodo} {Rota} falhou com erro inesperado (traceId {TraceId})",
@@ -39,6 +51,18 @@ namespace Esteira.Api.Erros
                 await httpContext.Response.WriteAsJsonAsync(problema, options: null, "application/problem+json", cancellationToken);
 
             return true;
+        }
+
+        private static readonly Erro CaractereInvalido =
+            new("requisicao.caractere-invalido", "O texto tem um caractere que não é aceito.", TipoErro.Validation);
+
+        // 22021: byte nulo em texto. 22P05: o mesmo caractere dentro de um JSON (jsonb). A gravação traz a exceção por dentro.
+        private static bool TemCaractereRecusado(Exception? exception)
+        {
+            for (; exception is not null; exception = exception.InnerException)
+                if (exception is PostgresException { SqlState: PostgresErrorCodes.CharacterNotInRepertoire or PostgresErrorCodes.UntranslatableCharacter })
+                    return true;
+            return false;
         }
     }
 }
