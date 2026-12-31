@@ -25,3 +25,10 @@ variables:
   OPENAPI_PATH: /openapi/v1.json
   # Repositório da própria Esteira: fora do esquema de Entrega, sem esteira-abrir.
   ESTEIRA_FALLBACK: "true"
+  # O ZAP do QA entra pela tela de login. Só vale com ZAP_USER e ZAP_PASSWORD nas variáveis do projeto
+  # (usuário sem papel: o scan ativo escreve o que o usuário puder).
+  ZAP_LOGIN_PATH: /api/v1/auth/login
+  ZAP_SESSION_CHECK_PATH: /api/v1/usuarios/me
+  ZAP_SESSION_COOKIE: __Host-esteira_session
+  # A tela e o login ficam em outro endereço que o do documento OpenAPI.
+  ZAP_APP_URL: https://esteira-qa.localhost
