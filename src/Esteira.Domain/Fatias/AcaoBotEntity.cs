@@ -187,6 +187,14 @@ namespace Esteira.Domain.Fatias
                 ? Transitar(EstadoAcaoBot.Confirmada, EstadoAcaoBot.Falhou, quando, codigoErro)
                 : Result.Falha(new Erro("acao-bot.transicao-invalida", $"A ação {Tipo} não é uma reexecução.", TipoErro.Conflict));
 
+        // O preview foi apagado a pedido: o `abrir-review` confirmado deixa de valer e a Fatia pode pedir outro.
+        public const string CodigoPreviewApagado = "preview.apagado";
+
+        public Result SoltarPreview(DateTime quando)
+            => Tipo == TipoAcaoBot.AbrirReview
+                ? Transitar(EstadoAcaoBot.Confirmada, EstadoAcaoBot.Cancelada, quando, CodigoPreviewApagado)
+                : Result.Falha(new Erro("acao-bot.transicao-invalida", $"A ação {Tipo} não é de preview.", TipoErro.Conflict));
+
         public Result Cancelar(DateTime quando) => Transitar(EstadoAcaoBot.Pedida, EstadoAcaoBot.Cancelada, quando, null);
 
         // API primeiro (ADR-0025): a Ação que depende de outra (a do front) só passa a executando com a dependência confirmada.

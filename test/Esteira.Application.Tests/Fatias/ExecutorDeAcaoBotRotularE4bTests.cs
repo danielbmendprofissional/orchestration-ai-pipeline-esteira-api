@@ -138,6 +138,7 @@ namespace Esteira.Application.Tests.Fatias
             _variaveis.Should().BeEquivalentTo(new Dictionary<string, string>
             {
                 ["PIPELINE_PROCESS"] = "rotulo",
+                ["PIPELINE_TITULO"] = _variaveis!["PIPELINE_TITULO"],
                 ["ARTEFATO_SHA"] = Sha,
                 ["PIPELINE_VERSION"] = "1.4.0",
                 ["ENTREGA_ID"] = _entregaPublicId.ToString(),

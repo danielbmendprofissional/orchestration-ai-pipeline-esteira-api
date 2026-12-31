@@ -126,11 +126,13 @@ namespace Esteira.Application.Tests.Fatias
             _variaveis.Should().BeEquivalentTo(new Dictionary<string, string>
             {
                 ["PIPELINE_PROCESS"] = "promocao",
+                ["PIPELINE_TITULO"] = _variaveis!["PIPELINE_TITULO"],
                 ["PIPELINE_ENV"] = env,
                 ["ENTREGA_ID"] = _entregaPublicId.ToString(),
                 ["FLUXO_ID"] = _fluxo.PublicId.ToString(),
                 ["ARTEFATO_SHA"] = Sha,
             });
+            _variaveis!["PIPELINE_TITULO"].Should().StartWith(ambiente == AmbienteDeploy.Hml ? "Promover para HML" : "Promover para produção");
             acao.PipelineId.Should().Be(9001);
             acao.Estado.Should().Be(EstadoAcaoBot.Confirmada);
             await _gitlab.Received(1).ApagarTriggerTokenAsync(Grupo, ProjetoGitLabId, 55, Arg.Any<CancellationToken>());
@@ -217,6 +219,7 @@ namespace Esteira.Application.Tests.Fatias
             _variaveis.Should().BeEquivalentTo(new Dictionary<string, string>
             {
                 ["PIPELINE_PROCESS"] = "fluxo",
+                ["PIPELINE_TITULO"] = _variaveis!["PIPELINE_TITULO"],
                 ["PIPELINE_ENV"] = "production",
                 ["ENTREGA_ID"] = _entregaPublicId.ToString(),
                 ["FLUXO_ID"] = _fluxo.PublicId.ToString(),

@@ -132,6 +132,7 @@ namespace Esteira.Application.Tests.Fatias
             _variaveis.Should().BeEquivalentTo(new Dictionary<string, string>
             {
                 ["PIPELINE_PROCESS"] = "fluxo",
+                ["PIPELINE_TITULO"] = _variaveis!["PIPELINE_TITULO"],
                 ["PIPELINE_ENV"] = "qa",
                 ["ENTREGA_ID"] = _entregaPublicId.ToString(),
                 ["FLUXO_ID"] = _fluxo.PublicId.ToString(),
@@ -155,6 +156,7 @@ namespace Esteira.Application.Tests.Fatias
             _variaveis.Should().BeEquivalentTo(new Dictionary<string, string>
             {
                 ["PIPELINE_PROCESS"] = "promocao",
+                ["PIPELINE_TITULO"] = _variaveis!["PIPELINE_TITULO"],
                 ["PIPELINE_ENV"] = env,
                 ["ENTREGA_ID"] = _entregaPublicId.ToString(),
                 ["FLUXO_ID"] = _fluxo.PublicId.ToString(),

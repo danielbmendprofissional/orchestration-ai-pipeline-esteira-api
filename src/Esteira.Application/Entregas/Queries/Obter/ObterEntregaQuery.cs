@@ -103,7 +103,8 @@ namespace Esteira.Application.Entregas.Queries.Obter
     public sealed record EtapaDto(
         string Etapa, string Estado, string? CodigoFalha, PuladaDto? Pulada, string? PipelineUrl, DateTime AtualizadaEm,
         string? DecididaPor, DateTime? DecididaEm, string? MotivoDaDecisao, bool Autoaprovacao, DateTime? ConfirmadaEm,
-        int Tentativas, IReadOnlyList<DeployDto> Deploys, bool PodeReexecutar);
+        int Tentativas, IReadOnlyList<DeployDto> Deploys, bool PodeReexecutar,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LinkDaAplicacao = null);
 
     // E4.5: um Destino da Etapa (Deploy por Destino), na ordem de execução.
     public sealed record DeployDto(string Destino, string Estado);
@@ -150,7 +151,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
     public sealed class ObterEntregaHandler(
         IEntregaQuery query, IAutorizacaoAplicacao autorizacao, IUrlDoGitLab gitlab,
         IPessoaRepositorio? pessoas = null, IUsuarioAtual? usuario = null, IOpcoesDeAprovacao? opcoes = null,
-        IOpcoesDaOrquestracao? orquestracao = null, TimeProvider? relogio = null)
+        IOpcoesDaOrquestracao? orquestracao = null, TimeProvider? relogio = null, IUrlDosAmbientes? ambientes = null)
         : IRequestHandler<ObterEntregaQuery, Result<EntregaDto>>
     {
         public async Task<Result<EntregaDto>> Handle(ObterEntregaQuery request, CancellationToken cancellationToken)
@@ -236,7 +237,8 @@ namespace Esteira.Application.Entregas.Queries.Obter
                         e.ConfirmadaEm,
                         e4 ? e.TentativasDeDisparo : 0,
                         DeploysDaEtapa(o, e),
-                        e4 && PermissoesDoFluxo.PodeReexecutar(f, e, acesso, ReexecucaoRecusada))).ToList(),
+                        e4 && PermissoesDoFluxo.PodeReexecutar(f, e, acesso, ReexecucaoRecusada),
+                        LinkDaAplicacao.Montar(ambientes?.Modelo, projeto?.Caminho, e.Etapa, e.Estado))).ToList(),
                     PermissoesDoCancelamentoERollback(
                         PermissoesDaLiberacao(
                             PermissoesDaVersao(permissoes, e4b, entrega, f, acesso, o, agora, prazo),

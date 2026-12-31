@@ -99,6 +99,20 @@ namespace Esteira.Api.Controllers
 
         public sealed record ProrrogarPreviewRequest(int Dias);
 
+        // Flag `Features:P2`: apaga o preview agora (pipeline `preview-destroy`); a merge request continua aberta.
+        [HttpPost("aplicacoes/{id:guid}/fatias/{codigo}/preview/apagar")]
+        [FeatureFlag("P2")]
+        [ProducesResponseType<PreviewApagadoDto>(StatusCodes.Status202Accepted)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        public async Task<IActionResult> ApagarPreview(Guid id, string codigo, CancellationToken cancellationToken)
+        {
+            var resultado = await mediator.Send(new ApagarPreviewCommand(id, codigo), cancellationToken);
+            return resultado.IsSuccess ? Accepted(resultado.Value) : new ObjectResult(resultado);
+        }
+
         [HttpPost("aplicacoes/{id:guid}/fatias/{codigo}/aprovar")]
         [FeatureFlag("P2")]
         [ProducesResponseType<AcoesPedidasDto>(StatusCodes.Status202Accepted)]

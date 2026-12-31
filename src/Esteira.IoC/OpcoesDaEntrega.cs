@@ -27,4 +27,9 @@ namespace Esteira.IoC
     {
         public string? Base => configuracao["GitLab:Url"];
     }
+
+    public sealed class UrlDosAmbientes(IConfiguration configuracao) : Esteira.Application.Entregas.Queries.Obter.IUrlDosAmbientes
+    {
+        public string? Modelo => configuracao["Entrega:UrlDoAmbiente"];
+    }
 }

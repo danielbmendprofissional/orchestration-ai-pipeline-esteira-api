@@ -117,10 +117,11 @@ namespace Esteira.Application.Fatias.Decisoes
         private static ReviewDaFatiaDto DerivarReview(
             AplicacaoNoPainel app, FatiaLida fatia, List<AcaoNaFatia> daFatia, List<(MrDaGaveta Mr, long ProjetoId)> alvos, string? urlModelo)
         {
-            // Estado de cada MR-alvo pela última Ação de abrir-review que não foi cancelada.
+            // Estado de cada MR-alvo pela última Ação de abrir-review que não foi cancelada; preview apagado volta a "nenhum".
             var estados = alvos.Select(a => daFatia
-                .Where(x => x.Tipo == TipoAcaoBot.AbrirReview && x.ProjetoId == a.ProjetoId && x.MrIid == a.Mr.Iid && x.Estado != EstadoAcaoBot.Cancelada)
-                .Select(x => (EstadoAcaoBot?)x.Estado).LastOrDefault()).ToList();
+                .Where(x => x.Tipo == TipoAcaoBot.AbrirReview && x.ProjetoId == a.ProjetoId && x.MrIid == a.Mr.Iid
+                    && (x.Estado != EstadoAcaoBot.Cancelada || x.CodigoErro == AcaoBotEntity.CodigoPreviewApagado))
+                .Select(x => x.Estado == EstadoAcaoBot.Cancelada ? null : (EstadoAcaoBot?)x.Estado).LastOrDefault()).ToList();
 
             if (estados.Count == 0 || estados.All(e => e is null))
                 return new ReviewDaFatiaDto("nenhum", null);

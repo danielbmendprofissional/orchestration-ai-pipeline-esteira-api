@@ -263,6 +263,10 @@ namespace Esteira.Application.Fatias.Decisoes
                     ["PIPELINE_ENV"] = env,
                     ["ENTREGA_ID"] = alvo.EntregaPublicId.ToString(),
                     ["FLUXO_ID"] = alvo.Fluxo.PublicId.ToString(),
+                    ["PIPELINE_TITULO"] = Titulo(
+                        !promocao && ambiente == AmbienteDeploy.Producao ? "Atalho para produção"
+                        : ambiente switch { AmbienteDeploy.Qa => "Publicar no QA", AmbienteDeploy.Hml => "Promover para HML", _ => "Promover para produção" },
+                        alvo.Fluxo, ambiente == AmbienteDeploy.Producao),
                 };
                 variaveis[promocao ? "ARTEFATO_SHA" : "FLUXO_SHA"] = sha;
                 // O rótulo X.Y.Z sai na própria pipeline de produção; o `rotular` depois só confere a tag.
@@ -362,6 +366,7 @@ namespace Esteira.Application.Fatias.Decisoes
                 var variaveis = new Dictionary<string, string>
                 {
                     ["PIPELINE_PROCESS"] = "rotulo",
+                    ["PIPELINE_TITULO"] = Titulo("Rotular a versão", alvo.Fluxo, comVersao: true),
                     ["ARTEFATO_SHA"] = sha,
                     ["PIPELINE_VERSION"] = versao,
                     ["ENTREGA_ID"] = alvo.EntregaPublicId.ToString(),
@@ -414,6 +419,7 @@ namespace Esteira.Application.Fatias.Decisoes
                 var variaveis = new Dictionary<string, string>
                 {
                     ["PIPELINE_PROCESS"] = acao.Tipo is TipoAcaoBot.AplicarFlags ? "flag" : "liberacao",
+                    ["PIPELINE_TITULO"] = acao.Tipo is TipoAcaoBot.AplicarFlags ? "Aplicar flags em produção" : "Liberar em produção",
                     ["PIPELINE_ENV"] = "production",
                     ["ENTREGA_ID"] = alvo.EntregaPublicId.ToString(),
                     ["FLUXO_ID"] = alvo.Fluxo.PublicId.ToString(),
@@ -468,6 +474,7 @@ namespace Esteira.Application.Fatias.Decisoes
                 var variaveis = new Dictionary<string, string>
                 {
                     ["PIPELINE_PROCESS"] = "rollback",
+                    ["PIPELINE_TITULO"] = "Voltar a produção à versão anterior",
                     ["PIPELINE_ENV"] = "production",
                     ["ENTREGA_ID"] = alvo.EntregaPublicId.ToString(),
                     ["FLUXO_ID"] = alvo.Fluxo.PublicId.ToString(),
@@ -492,6 +499,15 @@ namespace Esteira.Application.Fatias.Decisoes
             }
 
             return ResultadoDaExecucao.AguardandoPipeline;
+        }
+
+        // Nome da pipeline no GitLab (`workflow:name` do template): o que ela faz, a versão quando já existe e as Fatias. O GitLab corta em 255.
+        private static string Titulo(string oQue, FluxoEntity fluxo, bool comVersao)
+        {
+            var versao = comVersao && fluxo.Versao is { } v ? $" {v}" : string.Empty;
+            var fatias = fluxo.Fatias.Count > 0 ? $" — {string.Join(", ", fluxo.Fatias.Select(f => f.CodigoFatia).Order(StringComparer.Ordinal))}" : string.Empty;
+            var titulo = $"{oQue}{versao}{fatias}";
+            return titulo.Length <= 200 ? titulo : titulo[..199] + "…";
         }
 
         private static bool EhPromocao(FluxoEntity fluxo, AmbienteDeploy ambiente) => ambiente switch

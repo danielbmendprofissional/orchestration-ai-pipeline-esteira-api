@@ -66,6 +66,7 @@ namespace Esteira.Application.Fatias.Decisoes
                         new Dictionary<string, string>
                         {
                             ["PIPELINE_PROCESS"] = "preview",
+                            ["PIPELINE_TITULO"] = $"Prorrogar o preview — {p.Fatia.Codigo}",
                             ["PREVIEW_FATIA"] = p.Fatia.Codigo.ToLowerInvariant(),
                             ["PREVIEW_TTL_DIAS"] = request.Dias.ToString(CultureInfo.InvariantCulture),
                         }, cancellationToken);

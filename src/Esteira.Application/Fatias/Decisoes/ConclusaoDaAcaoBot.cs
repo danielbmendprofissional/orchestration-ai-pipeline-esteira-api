@@ -208,6 +208,7 @@ namespace Esteira.Application.Fatias.Decisoes
                 var variaveis = new Dictionary<string, string>
                 {
                     ["PIPELINE_PROCESS"] = "preview-destroy",
+                    ["PIPELINE_TITULO"] = $"Apagar o preview — {acao.FatiaCodigo}",
                     ["PREVIEW_FATIA"] = acao.FatiaCodigo.ToLowerInvariant(),
                 };
                 var pipeline = await gitlab.CriarPipelinePorTriggerAsync(

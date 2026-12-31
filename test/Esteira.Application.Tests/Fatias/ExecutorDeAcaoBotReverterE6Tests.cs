@@ -129,6 +129,7 @@ namespace Esteira.Application.Tests.Fatias
             _variaveis.Should().BeEquivalentTo(new Dictionary<string, string>
             {
                 ["PIPELINE_PROCESS"] = "rollback",
+                ["PIPELINE_TITULO"] = "Voltar a produção à versão anterior",
                 ["PIPELINE_ENV"] = "production",
                 ["ENTREGA_ID"] = _entregaPublicId.ToString(),
                 ["FLUXO_ID"] = _fluxo.PublicId.ToString(),

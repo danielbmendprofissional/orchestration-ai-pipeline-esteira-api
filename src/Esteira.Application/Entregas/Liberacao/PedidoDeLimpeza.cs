@@ -88,7 +88,7 @@ namespace Esteira.Application.Entregas.Liberacao
         private static string Descricao(DestinoDaLimpeza destino, string codigo, string motivo, string excluidaPor)
         {
             var d = new StringBuilder();
-            d.AppendLine($"A Fatia {codigo} foi excluída enquanto Pronta para Entrega por {NomeSeguro(excluidaPor)}.");
+            d.AppendLine($"A Fatia {codigo} foi excluída por {NomeSeguro(excluidaPor)}. O código dela continua na `main` até esta limpeza.");
             d.AppendLine();
             d.AppendLine("**Motivo:**");
             d.AppendLine();

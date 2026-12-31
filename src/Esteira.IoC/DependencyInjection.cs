@@ -123,6 +123,7 @@ namespace Esteira.IoC
             services.AddScoped<Esteira.Application.Aguardando.Email.EmissorDeAvisos>();
             services.AddScoped<Esteira.Application.Analises.Queries.IAnaliseLeituraQuery, Esteira.Data.Analises.AnaliseLeituraQuery>();
             services.AddScoped<Esteira.Application.Entregas.Queries.Obter.IUrlDoGitLab, UrlDoGitLab>();
+            services.AddScoped<Esteira.Application.Entregas.Queries.Obter.IUrlDosAmbientes, UrlDosAmbientes>();
             services.AddScoped<IPapelRepositorio, PapelRepositorio>();
             services.AddScoped<IAcaoBotRepositorio, AcaoBotRepositorio>();
             services.AddScoped<IPendenciasQuery, PendenciasQuery>();
