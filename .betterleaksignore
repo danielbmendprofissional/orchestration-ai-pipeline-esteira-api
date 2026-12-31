@@ -1,0 +1,12 @@
+# Valores antigos, só de teste ou de desenvolvimento, que continuam no histórico do git.
+# Cada linha libera uma única ocorrência (commit:arquivo:regra:linha); segredo novo continua barrando.
+01e1bc8852c5328ec60b6e1d9e5c01aa711af8e9:src/Esteira.Api/appsettings.Development.json:generic-password:11
+2a9f3aeafdc2589dedb641f5e5f7c69ae789de4a:test/Esteira.Integration.Tests/Aplicacoes/AuditoriaDetalheHttpTests.cs:generic-password:101
+2a9f3aeafdc2589dedb641f5e5f7c69ae789de4a:test/Esteira.Integration.Tests/Aplicacoes/AuditoriaDetalheHttpTests.cs:generic-password:102
+5a1502e3b271e628e31b1d03b2b1e0780161ee52:test/Esteira.Application.Tests/Aplicacoes/GitLabHttpLeituraPainelTests.cs:generic-api-key:15
+cb6312bec5c50ab09ba56d1d2d462fc36d1a5df8:test/Esteira.Application.Tests/Aplicacoes/CadastroEndurecimentoA1bTests.cs:generic-credential-uri:47
+cb6312bec5c50ab09ba56d1d2d462fc36d1a5df8:test/Esteira.Application.Tests/Aplicacoes/CadastroEndurecimentoA1bTests.cs:gitlab-pat:48
+cb6312bec5c50ab09ba56d1d2d462fc36d1a5df8:test/Esteira.Domain.Tests/Aplicacoes/CadastroEndurecimentoA1bTests.cs:generic-credential-uri:40
+cb6312bec5c50ab09ba56d1d2d462fc36d1a5df8:test/Esteira.Domain.Tests/Aplicacoes/CadastroEndurecimentoA1bTests.cs:gitlab-pat:42
+cb6312bec5c50ab09ba56d1d2d462fc36d1a5df8:test/Esteira.Domain.Tests/Aplicacoes/CadastroEndurecimentoA1bTests.cs:private-key:49
+fd0e870dc576b25cbf87354b82e7bc6d545d6569:test/Esteira.Application.Tests/Aplicacoes/GitLabHttpTests.cs:generic-api-key:15
