@@ -20,6 +20,7 @@ namespace Esteira.Integration.Tests.Excecoes
         [InlineData("/api/v1/excecoes/{id}/aprovar", "post")]
         [InlineData("/api/v1/excecoes/{id}/reprovar", "post")]
         [InlineData("/api/v1/excecoes/{id}/revogar", "post")]
+        [InlineData("/api/v1/excecoes/{id}/excluir", "post")]
         [InlineData("/api/v1/excecoes/{id}/cancelar", "post")]
         [InlineData("/api/v1/entregas/{entregaId}/fluxos/{fluxoId}/etapas/{etapa}/excecoes-em-lote", "post")]
         public async Task Rotas(string rota, string metodo)

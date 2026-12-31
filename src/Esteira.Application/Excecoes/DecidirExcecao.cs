@@ -20,7 +20,9 @@ namespace Esteira.Application.Excecoes
 
     public sealed record CancelarExcecaoCommand(Guid Id) : IRequest<Result<ExcecaoDetalheDto>>;
 
-    // Aprovar, reprovar, revogar e cancelar (spec 04-excecoes.md). A autorização parte da Aplicação do REGISTRO, nunca do corpo:
+    public sealed record ExcluirExcecaoCommand(Guid Id, string? Motivo) : IRequest<Result<ExcecaoDetalheDto>>;
+
+    // Aprovar, reprovar, revogar, cancelar e excluir (spec 04-excecoes.md). A autorização parte da Aplicação do REGISTRO, nunca do corpo:
     // inexistente e sem papel respondem o mesmo 404; papel sem a ação, 403. Auditoria na mesma transação (um SaveChanges).
     public sealed class DecidirExcecaoHandler(
         IExcecaoRepositorio repositorio, IExcecaoQuery query, IAutorizacaoAplicacao autorizacao, IUnitOfWork uow,
@@ -29,7 +31,8 @@ namespace Esteira.Application.Excecoes
         IRequestHandler<AprovarExcecaoCommand, Result<ExcecaoDetalheDto>>,
         IRequestHandler<ReprovarExcecaoCommand, Result<ExcecaoDetalheDto>>,
         IRequestHandler<RevogarExcecaoCommand, Result<ExcecaoDetalheDto>>,
-        IRequestHandler<CancelarExcecaoCommand, Result<ExcecaoDetalheDto>>
+        IRequestHandler<CancelarExcecaoCommand, Result<ExcecaoDetalheDto>>,
+        IRequestHandler<ExcluirExcecaoCommand, Result<ExcecaoDetalheDto>>
     {
         public Task<Result<ExcecaoDetalheDto>> Handle(AprovarExcecaoCommand request, CancellationToken cancellationToken)
             => ExecutarAsync(request.Id, OperacaoAplicacao.DecidirExcecao, "aprovou a Exceção",
@@ -42,6 +45,10 @@ namespace Esteira.Application.Excecoes
         public Task<Result<ExcecaoDetalheDto>> Handle(RevogarExcecaoCommand request, CancellationToken cancellationToken)
             => ExecutarAsync(request.Id, OperacaoAplicacao.DecidirExcecao, "revogou a Exceção",
                 (e, pessoa, _, em) => e.Revogar(pessoa, request.Motivo ?? string.Empty, em), request.Motivo, reavaliar: false, cancellationToken);
+
+        public Task<Result<ExcecaoDetalheDto>> Handle(ExcluirExcecaoCommand request, CancellationToken cancellationToken)
+            => ExecutarAsync(request.Id, OperacaoAplicacao.DecidirExcecao, "excluiu a Exceção",
+                (e, pessoa, _, em) => e.Excluir(pessoa, request.Motivo ?? string.Empty, em), request.Motivo, reavaliar: false, cancellationToken);
 
         // Cancelar vale a quem pediu (qualquer papel na Aplicação); o domínio recusa quem não pediu.
         public Task<Result<ExcecaoDetalheDto>> Handle(CancelarExcecaoCommand request, CancellationToken cancellationToken)

@@ -121,7 +121,8 @@ namespace Esteira.Data.Excecoes
         {
             var papeis = contexto.Set<PapelAplicacaoEntity>();
             var aplicacoes = contexto.Set<AplicacaoEntity>();
-            var consulta = contexto.Set<ExcecaoEntity>().Where(e => ehMor || papeis.Any(p => p.AplicacaoId == e.AplicacaoId && p.Usuario == sub));
+            var consulta = contexto.Set<ExcecaoEntity>()
+                .Where(e => e.Estado != EstadoExcecao.Excluida && (ehMor || papeis.Any(p => p.AplicacaoId == e.AplicacaoId && p.Usuario == sub)));
 
             if (filtro.AplicacaoId is { } aplicacaoId)
                 consulta = consulta.Where(e => aplicacoes.Any(a => a.Id == e.AplicacaoId && a.PublicId == aplicacaoId));

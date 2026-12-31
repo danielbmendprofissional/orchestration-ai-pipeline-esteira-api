@@ -200,6 +200,40 @@ namespace Esteira.Application.Tests.Excecoes
             r.Errors[0].Type.Should().Be(TipoErro.Conflict);
         }
 
+        [Fact, DisplayName("Excluir: vale para qualquer estado, fica excluida, vai para a Auditoria e não reavalia Etapa; excluir de novo é 409")]
+        public async Task Exclui()
+        {
+            _c.Entrar("sub-chefe", "Chefe", false, PapelAplicacao.AprovadorTecnico);
+            var e = CenarioDeExcecao.Pendente();
+            _c.Guarda(e);
+
+            var r = await Handler().Handle(new ExcluirExcecaoCommand(e.PublicId, Motivo10), Ct);
+            var deNovo = await Handler().Handle(new ExcluirExcecaoCommand(e.PublicId, Motivo10), Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            e.Estado.Should().Be(EstadoExcecao.Excluida);
+            deNovo.Errors[0].Code.Should().Be("excecao.estado-invalido");
+            _c.Auditoria.Received(1).Registrar("Excecao", e.PublicId, AcaoAuditoria.Alterou, Arg.Any<object?>(), Arg.Any<object?>(),
+                Arg.Is<DadosDoRegistro>(d => d.Categoria == CategoriaAuditoria.Excecao && d.Motivo == Motivo10));
+            await _c.Reavaliador.DidNotReceiveWithAnyArgs().ReavaliarAsync(default, default!, default);
+        }
+
+        [Fact, DisplayName("Excluir sem motivo ou sem o papel: recusado, nada gravado")]
+        public async Task ExcluiRecusado()
+        {
+            var e = CenarioDeExcecao.Ativa();
+            _c.Guarda(e);
+            _c.Entrar("sub-chefe", "Chefe", false, PapelAplicacao.AprovadorTecnico);
+            var semMotivo = await Handler().Handle(new ExcluirExcecaoCommand(e.PublicId, "curto"), Ct);
+            _c.Entrar("sub-ana", "Ana", false, PapelAplicacao.Membro);
+            var semPapel = await Handler().Handle(new ExcluirExcecaoCommand(e.PublicId, Motivo10), Ct);
+
+            semMotivo.Errors[0].Code.Should().Be("excecao.corpo-invalido");
+            semPapel.Errors[0].Code.Should().Be("excecao.sem-permissao");
+            e.Estado.Should().Be(EstadoExcecao.Ativa);
+            await _c.Uow.DidNotReceive().SaveChangesAsync();
+        }
+
         [Fact, DisplayName("Cancelar: só quem pediu, enquanto pendente; Auditoria registrada")]
         public async Task CancelaQuemPediu()
         {

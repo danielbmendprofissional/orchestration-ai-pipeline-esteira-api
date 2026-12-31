@@ -75,6 +75,21 @@ namespace Esteira.Integration.Tests.Excecoes
                 .Should().Be((1, 2, 1, 1, 3, 7));
         }
 
+        [Fact, DisplayName("Excluída pela rota sai de todos os grupos e das contagens; o detalhe por id continua, como excluida")]
+        public async Task ExcluidaNaoAparece()
+        {
+            var c = await _h.CriarAsync();
+            var excecao = await _h.SemearAsync(c, "f:excluir", EstadoExcecao.Ativa, titulo: "vai-sair");
+            var sessao = await SessaoAsync(_h.Ligada, c.Aprovador);
+
+            var r = await EnviarAsync(_h.Ligada, HttpMethod.Post, $"/api/v1/excecoes/{excecao.PublicId}/excluir", sessao, new { motivo = "registrada por engano" });
+
+            r.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await TitulosAsync(await Get(sessao, "/api/v1/excecoes"))).Should().BeEmpty();
+            (await JsonAsync(await Get(sessao, "/api/v1/excecoes/contagens")))["todas"]!.GetValue<int>().Should().Be(0);
+            (await JsonAsync(await Get(sessao, $"/api/v1/excecoes/{excecao.PublicId}")))["estado"]!.GetValue<string>().Should().Be("excluida");
+        }
+
         [Fact, DisplayName("13: ordena por validade; vencida e vencendo vêm marcadas e o estado gravado continua ativa")]
         public async Task OrdemEMarcas()
         {

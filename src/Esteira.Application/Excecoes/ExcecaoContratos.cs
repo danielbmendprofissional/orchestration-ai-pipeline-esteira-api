@@ -40,7 +40,7 @@ namespace Esteira.Application.Excecoes
         public IReadOnlyList<string> Ambientes { get; init; } = [];
         public DateOnly ValidaAte { get; init; }
         public string Motivo { get; init; } = string.Empty;
-        // Gravado: pendente, ativa, reprovada, revogada ou cancelada. `Vencida` e `Vencendo` são derivados na leitura.
+        // Gravado: pendente, ativa, reprovada, revogada, cancelada ou excluida (esta não sai em lista nem contagem). `Vencida` e `Vencendo` são derivados na leitura.
         public string Estado { get; init; } = string.Empty;
         public bool Vencida { get; init; }
         public bool Vencendo { get; init; }

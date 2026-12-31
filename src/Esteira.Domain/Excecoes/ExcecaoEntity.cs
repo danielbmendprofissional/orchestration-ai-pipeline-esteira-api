@@ -9,7 +9,7 @@ namespace Esteira.Domain.Excecoes
     // Persistidos como texto em kebab-case (falso-positivo, risco-aceito, pendente, ativa...). E2b.
     public enum TipoExcecao { FalsoPositivo, RiscoAceito }
 
-    public enum EstadoExcecao { Pendente, Ativa, Reprovada, Revogada, Cancelada }
+    public enum EstadoExcecao { Pendente, Ativa, Reprovada, Revogada, Cancelada, Excluida }
 
     public enum OrigemExcecao { Pedido, Lote }
 
@@ -205,6 +205,18 @@ namespace Esteira.Domain.Excecoes
                 return Result.Falha(new Erro("excecao.sem-permissao", "Só quem pediu a Exceção pode cancelar o pedido.", TipoErro.Forbidden));
 
             Decidir(EstadoExcecao.Cancelada, pessoa, null, em);
+            return Result.Sucesso();
+        }
+
+        // qualquer estado -> excluida: sai da lista e não cobre mais nada. A linha fica (Auditoria, RenovaId).
+        public Result Excluir(PessoaDaExcecao pessoa, string motivo, DateTime em)
+        {
+            if (Estado == EstadoExcecao.Excluida)
+                return Result.Falha(EstadoInvalido);
+            if (!MotivoDaDecisaoValido(motivo))
+                return Result.Falha(MotivoCurto);
+
+            Decidir(EstadoExcecao.Excluida, pessoa, motivo, em);
             return Result.Sucesso();
         }
 

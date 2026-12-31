@@ -131,6 +131,16 @@ namespace Esteira.Api.Controllers
         public async Task<Result<ExcecaoDetalheDto>> Revogar(Guid id, [FromBody] MotivoDaExcecaoRequest? corpo, CancellationToken cancellationToken)
             => await mediator.Send(new RevogarExcecaoCommand(id, corpo?.Motivo), cancellationToken);
 
+        [HttpPost("{id:guid}/excluir")]
+        [ProducesResponseType<ExcecaoDetalheDto>(StatusCodes.Status200OK)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status422UnprocessableEntity)]
+        public async Task<Result<ExcecaoDetalheDto>> Excluir(Guid id, [FromBody] MotivoDaExcecaoRequest? corpo, CancellationToken cancellationToken)
+            => await mediator.Send(new ExcluirExcecaoCommand(id, corpo?.Motivo), cancellationToken);
+
         [HttpPost("{id:guid}/cancelar")]
         [ProducesResponseType<ExcecaoDetalheDto>(StatusCodes.Status200OK)]
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
