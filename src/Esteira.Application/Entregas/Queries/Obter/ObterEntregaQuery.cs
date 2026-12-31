@@ -293,8 +293,9 @@ namespace Esteira.Application.Entregas.Queries.Obter
                 ? new LiberacaoDaFatiaDto(EnumKebab.Texto(l.Estado), l.SemFlag, l.DecididaPorNome, l.Autoaprovacao)
                 : null;
 
+        // A Ação mais nova manda: ainda sem pipeline (esperando o outro Projeto), não há link, em vez do link da anterior.
         private static long? PipelineDaLiberacao(OrquestracaoDaLeitura? o, long fluxoId, string codigo)
-            => o?.Liberacoes?.Where(a => a.FluxoId == fluxoId && a.PipelineId != null
+            => o?.Liberacoes?.Where(a => a.FluxoId == fluxoId
                     && (a.Comentario ?? string.Empty).Split(',', StringSplitOptions.TrimEntries).Contains(codigo, StringComparer.OrdinalIgnoreCase))
                 .OrderByDescending(a => a.PedidaEm).ThenByDescending(a => a.Id).FirstOrDefault()?.PipelineId;
 

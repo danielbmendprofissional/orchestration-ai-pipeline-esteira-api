@@ -10,6 +10,7 @@ using Esteira.Application.Interfaces.Usuario;
 using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Common.Base;
 using Esteira.Domain.Entregas;
+using Esteira.Domain.Fatias;
 using NSubstitute;
 
 namespace Esteira.Application.Tests.Entregas
@@ -94,11 +95,11 @@ namespace Esteira.Application.Tests.Entregas
             return f;
         }
 
-        private async Task<EntregaDto> Ler(bool e7, LiberacaoDaLeitura? liberacao)
+        private async Task<EntregaDto> Ler(bool e7, LiberacaoDaLeitura? liberacao, IReadOnlyList<AcaoBotEntity>? acoes = null)
         {
             _query.ObterAsync(_entrega.PublicId, Arg.Any<CancellationToken>()).Returns(new EntregaParaLeitura(
                 _entrega, Guid.NewGuid(), "App", "Quem Abriu", [new ProjetoDoFluxo(ProjetoId, Guid.NewGuid(), "api", "g/api")],
-                Liberacao: liberacao));
+                Liberacao: liberacao, Orquestracao: acoes is null ? null : new OrquestracaoDaLeitura([], [], [], new Dictionary<long, Guid>(), Liberacoes: acoes)));
             var opcoes = new OpcoesFalsas(e7);
             var handler = new ObterEntregaHandler(_query, _autorizacao, _gitlab, _pessoas, _usuario, opcoes, opcoes);
 
@@ -180,6 +181,28 @@ namespace Esteira.Application.Tests.Entregas
             (b2.Fatia, b2.Ligado, b2.Estado, b2.Divergente).Should().Be(("B2", true, "aplicado", true));
             semDivergencia.Single().Divergente.Should().BeFalse();
             semFlags.Should().BeEmpty();
+        }
+
+        private static AcaoBotEntity AcaoDeFlag(long id, TipoAcaoBot tipo, DateTime pedidaEm, long? pipeline)
+        {
+            var a = Id(AcaoBotEntity.CriarDeFluxo(AppId, ProjetoId, FluxoId, tipo, AmbienteDeploy.Producao, 1, Leitor, pedidaEm, "B2").Value, id);
+            typeof(AcaoBotEntity).GetProperty(nameof(AcaoBotEntity.PipelineId))!.SetValue(a, pipeline);
+            return a;
+        }
+
+        [Fact, DisplayName("Desligar na espera do dependente: a Ação nova, ainda sem pipeline, não mostra a pipeline que ligou o flag")]
+        public async Task PipelineDaAcaoMaisNova()
+        {
+            ConcluirProducao();
+            var liberar = AcaoDeFlag(1, TipoAcaoBot.Liberar, T0.AddMinutes(10), 900);
+            var desligar = AcaoDeFlag(2, TipoAcaoBot.AplicarFlags, T0.AddMinutes(20), null);
+            var dados = Dados([Liberacao("B2", false, EstadoLiberacao.Liberada)], [Flag(false, EstadoDoFlag.Aplicando)]);
+
+            var soLigou = (await Ler(true, dados, [liberar])).Fluxos.Single().FlagsDeProducao!.Single();
+            var desligando = (await Ler(true, dados, [liberar, desligar])).Fluxos.Single().FlagsDeProducao!.Single();
+
+            soLigou.PipelineUrl.Should().EndWith("/900");
+            desligando.PipelineUrl.Should().BeNull();
         }
 
         [Fact, DisplayName("24: podeLiberar: Aprovador de negócio com a Entrega publicada e não decidida; quem abriu não (MOR sim); Publicador e Entrega decidida não")]
