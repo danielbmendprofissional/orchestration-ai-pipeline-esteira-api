@@ -45,7 +45,8 @@ namespace Esteira.Api.Pipeline
         public sealed record RespostaDoAbrir(
             [property: JsonProperty("feature_flags"), System.Text.Json.Serialization.JsonPropertyName("feature_flags")] string FeatureFlags,
             [property: JsonProperty("destinos"), System.Text.Json.Serialization.JsonPropertyName("destinos")] IReadOnlyList<DestinoDoAbrir> Destinos,
-            [property: JsonProperty("teto_custo_usd"), System.Text.Json.Serialization.JsonPropertyName("teto_custo_usd")] decimal TetoCustoUsd);
+            [property: JsonProperty("teto_custo_usd"), System.Text.Json.Serialization.JsonPropertyName("teto_custo_usd")] decimal TetoCustoUsd,
+            [property: JsonProperty("dast"), System.Text.Json.Serialization.JsonPropertyName("dast")] string Dast);
 
         public class CorpoDoGate
         {
@@ -237,7 +238,8 @@ namespace Esteira.Api.Pipeline
             return Result<RespostaDoAbrir>.Sucesso(new RespostaDoAbrir(
                 resposta.Value.FeatureFlags,
                 resposta.Value.Destinos.Select(d => new DestinoDoAbrir(d.Nome, d.Ordem, d.Configuracao)).ToList(),
-                resposta.Value.TetoCustoUsd));
+                resposta.Value.TetoCustoUsd,
+                resposta.Value.Dast));
         }
 
         private async Task<AbrirPipelineCorpo?> LerCorpoAsync(CancellationToken cancellationToken)

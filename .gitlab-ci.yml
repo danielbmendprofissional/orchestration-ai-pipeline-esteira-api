@@ -25,6 +25,12 @@ variables:
   OPENAPI_PATH: /openapi/v1.json
   # Repositório da própria Esteira: fora do esquema de Entrega, sem esteira-abrir.
   ESTEIRA_FALLBACK: "true"
+  # Repositório da própria Esteira: a escolha do scan fica aqui, não na tela. Para um scan completo numa publicação,
+  # escolha no New pipeline. Completo e superficial diferem só no qa.
+  DAST_SCAN:
+    value: "superficial"
+    options: ["superficial", "completo", "desligado"]
+    description: "Scan DAST (ZAP): superficial só observa | completo ataca e grava dados no qa, até 15 min"
   # O ZAP do QA entra pela tela de login. Só vale com ZAP_USER e ZAP_PASSWORD nas variáveis do projeto
   # (usuário sem papel: o scan ativo escreve o que o usuário puder).
   ZAP_LOGIN_PATH: /api/v1/auth/login

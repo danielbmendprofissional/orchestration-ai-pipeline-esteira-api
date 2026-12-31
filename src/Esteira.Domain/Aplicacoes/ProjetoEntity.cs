@@ -14,6 +14,7 @@ namespace Esteira.Domain.Aplicacoes
         public string Nome { get; private set; } = default!;
         public Stack Stack { get; private set; }
         public bool Ativo { get; private set; }
+        public ScanDast Scan { get; private set; }
 
         // E4 (ADR-0025): os repositórios da própria Esteira rodam com ESTEIRA_FALLBACK=true e ficam fora do esquema de Entrega/Fluxo.
         // Reconhecidos pelo último segmento do caminho; a Esteira não enxerga a variável de CI do repositório.
@@ -53,7 +54,8 @@ namespace Esteira.Domain.Aplicacoes
                 Caminho = caminho,
                 Nome = nome,
                 Stack = stack,
-                Ativo = true
+                Ativo = true,
+                Scan = ScanDast.Superficial
             };
         }
 
@@ -62,6 +64,12 @@ namespace Esteira.Domain.Aplicacoes
             Guard.AgainstInvalidEnum<Stack>(stack, nameof(stack));
             Stack = stack;
             Ativo = ativo;
+        }
+
+        public void AlterarScan(ScanDast scan)
+        {
+            Guard.AgainstInvalidEnum<ScanDast>(scan, nameof(scan));
+            Scan = scan;
         }
     }
 }

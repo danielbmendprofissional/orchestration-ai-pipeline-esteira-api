@@ -22,6 +22,7 @@ namespace Esteira.Application.Aplicacoes
 
         public static readonly Erro AmbienteNaoEncontrado = new("ambiente.nao-encontrado", "Ambiente não encontrado no Projeto.", TipoErro.NotFound);
 
+        public static readonly Erro ScanDaPropriaEsteira = new("projeto.scan-da-esteira", "O scan dos repositórios da própria Esteira é escolhido no .gitlab-ci.yml deles.", TipoErro.Failure);
         public static readonly Erro AmbienteDesabilitado = new("ambiente.desabilitado", "O ambiente está desabilitado: habilite-o antes de cadastrar Destinos.", TipoErro.Failure);
 
         public static readonly Erro DestinoNaoEncontrado = new("destino.nao-encontrado", "Destino não encontrado.", TipoErro.NotFound);
@@ -86,6 +87,7 @@ namespace Esteira.Application.Aplicacoes
                 Caminho = projeto.Caminho,
                 Stack = EnumKebab.Texto(projeto.Stack),
                 Ativo = projeto.Ativo,
+                Scan = projeto.DaPropriaEsteira ? null : EnumKebab.Texto(projeto.Scan),
                 Ambientes = ambientes.OrderBy(a => a.Ambiente).Select(a => new AmbienteProjetoDto
                 {
                     Id = a.PublicId,

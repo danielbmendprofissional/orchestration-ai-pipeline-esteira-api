@@ -625,6 +625,10 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                     b.Property<Guid>("PublicId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Scan")
+                        .IsRequired()
+                        .HasColumnType("text");
+
                     b.Property<string>("Stack")
                         .IsRequired()
                         .HasColumnType("text");

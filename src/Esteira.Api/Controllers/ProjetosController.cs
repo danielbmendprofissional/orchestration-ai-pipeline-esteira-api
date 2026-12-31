@@ -4,6 +4,7 @@ using Esteira.Api.Features;
 using Esteira.Application.Aplicacoes;
 using Esteira.Application.Aplicacoes.Commands.AlterarAmbiente;
 using Esteira.Application.Aplicacoes.Commands.AlterarProjeto;
+using Esteira.Application.Aplicacoes.Commands.AlterarScan;
 using Esteira.Application.Aplicacoes.Commands.Destinos;
 using Esteira.Application.Aplicacoes.Commands.Documentacoes;
 using Esteira.Application.Aplicacoes.Commands.SubstituirDependencias;
@@ -24,6 +25,8 @@ namespace Esteira.Api.Controllers
     {
         public sealed record AlterarProjetoRequest(string? Stack, bool? Ativo);
 
+        public sealed record AlterarScanRequest(string? Scan);
+
         public sealed record DependenciasRequest(List<Guid>? DependeDe);
 
         public sealed record AlterarAmbienteRequest(bool? Habilitado);
@@ -38,6 +41,15 @@ namespace Esteira.Api.Controllers
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
         public async Task<Result<ProjetoResumoDto>> Alterar(Guid id, [FromBody] AlterarProjetoRequest corpo, CancellationToken cancellationToken)
             => await mediator.Send(new AlterarProjetoCommand(id, corpo.Stack ?? string.Empty, corpo.Ativo), cancellationToken);
+
+        [HttpPut("{id:guid}/scan")]
+        [ProducesResponseType<ProjetoResumoDto>(StatusCodes.Status200OK)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        public async Task<Result<ProjetoResumoDto>> AlterarScan(Guid id, [FromBody] AlterarScanRequest corpo, CancellationToken cancellationToken)
+            => await mediator.Send(new AlterarScanCommand(id, corpo.Scan ?? string.Empty), cancellationToken);
 
         [HttpPut("{id:guid}/dependencias")]
         [ProducesResponseType<ProjetoResumoDto>(StatusCodes.Status200OK)]

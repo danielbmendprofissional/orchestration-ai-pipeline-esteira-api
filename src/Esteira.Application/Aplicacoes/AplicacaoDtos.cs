@@ -66,6 +66,8 @@ namespace Esteira.Application.Aplicacoes
         public string Caminho { get; set; } = default!;
         public string Stack { get; set; } = default!;
         public bool Ativo { get; set; }
+        // Nulo nos repositórios da própria Esteira: a escolha deles fica no .gitlab-ci.yml.
+        public string? Scan { get; set; }
         public List<AmbienteProjetoDto> Ambientes { get; set; } = [];
         public List<Guid> DependeDe { get; set; } = [];
         public List<DocumentacaoDto> Documentacoes { get; set; } = [];

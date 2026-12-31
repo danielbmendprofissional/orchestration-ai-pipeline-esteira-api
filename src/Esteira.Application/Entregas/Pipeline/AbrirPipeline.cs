@@ -27,7 +27,7 @@ namespace Esteira.Application.Entregas.Pipeline
 
     public sealed record DestinoNaResposta(string Nome, int Ordem, IReadOnlyDictionary<string, string> Configuracao);
 
-    public sealed record AbrirPipelineResposta(string FeatureFlags, IReadOnlyList<DestinoNaResposta> Destinos, decimal TetoCustoUsd);
+    public sealed record AbrirPipelineResposta(string FeatureFlags, IReadOnlyList<DestinoNaResposta> Destinos, decimal TetoCustoUsd, string Dast);
 
     // Passos 3–9 do `esteira-abrir` (processo suportado, Entrega e Fluxo, Ambiente, SHA, Atalho, ocupação, resposta).
     public interface IAbrirPipeline
@@ -313,8 +313,12 @@ namespace Esteira.Application.Entregas.Pipeline
             var featureFlags = ambiente == AmbienteDeploy.Producao && opcoesDaOrquestracao?.E7Ligada == true && liberacoes is not null
                 ? fluxo.FeatureFlags(ambiente, await liberacoes.ListarFlagsDeProducaoAsync(fluxo.ProjetoId, cancellationToken))
                 : fluxo.FeatureFlags(ambiente);
-            return Result<AbrirPipelineResposta>.Sucesso(new AbrirPipelineResposta(featureFlags, lista, teto));
+            return Result<AbrirPipelineResposta>.Sucesso(new AbrirPipelineResposta(featureFlags, lista, teto, await ScanAsync(fluxo.ProjetoId, cancellationToken)));
         }
+
+        // Projeto sem registro (não deveria acontecer) fica no superficial: nunca desliga o scan sozinho.
+        private async Task<string> ScanAsync(long projetoId, CancellationToken ct) =>
+            EnumKebab.Texto((await projetos.ObterPorIdAsync(projetoId, ct))?.Scan ?? ScanDast.Superficial);
 
         private async Task GerarNotasAsync(EntregaEntity entrega, FluxoEntity fluxo, CancellationToken ct)
         {
@@ -362,7 +366,7 @@ namespace Esteira.Application.Entregas.Pipeline
             var lista = await destinos.ListarAsync(fluxo.ProjetoId, AmbienteDeploy.Producao, ct);
             var teto = await tetoCusto.ObterAsync(entrega.AplicacaoId, ct) ?? opcoesAgentes.TetoCustoPadraoUsd;
             var featureFlags = fluxo.FeatureFlags(AmbienteDeploy.Producao, await liberacoes.ListarFlagsDeProducaoAsync(fluxo.ProjetoId, ct));
-            return Result<AbrirPipelineResposta>.Sucesso(new AbrirPipelineResposta(featureFlags, lista, teto));
+            return Result<AbrirPipelineResposta>.Sucesso(new AbrirPipelineResposta(featureFlags, lista, teto, await ScanAsync(fluxo.ProjetoId, ct)));
         }
 
         // E6.4: o `rollback` confere o Fluxo revertido (Entrega e Projeto do token), a Ação `reverter` executando e o `sha` igual ao ShaAlvo dela (nunca
@@ -385,7 +389,7 @@ namespace Esteira.Application.Entregas.Pipeline
             var lista = await destinos.ListarAsync(fluxo.ProjetoId, AmbienteDeploy.Producao, ct);
             var teto = await tetoCusto.ObterAsync(entrega.AplicacaoId, ct) ?? opcoesAgentes.TetoCustoPadraoUsd;
             var featureFlags = fluxo.FeatureFlags(AmbienteDeploy.Producao, await liberacoes.ListarFlagsDeProducaoAsync(fluxo.ProjetoId, ct));
-            return Result<AbrirPipelineResposta>.Sucesso(new AbrirPipelineResposta(featureFlags, lista, teto));
+            return Result<AbrirPipelineResposta>.Sucesso(new AbrirPipelineResposta(featureFlags, lista, teto, await ScanAsync(fluxo.ProjetoId, ct)));
         }
 
         // E4b.5: o `rotulo` só confere o Fluxo (Entrega, Superado, SHA, versão, prd concluida) e responde 200 mínimo; nunca grava.
@@ -409,7 +413,7 @@ namespace Esteira.Application.Entregas.Pipeline
                 return VersaoDiferente;
             if (fluxo.Etapa(EtapaDoFluxo.Prd).Estado != EstadoEtapa.Concluido)
                 return ProducaoNaoConcluida;
-            return Result<AbrirPipelineResposta>.Sucesso(new AbrirPipelineResposta(string.Empty, [], opcoesAgentes.TetoCustoPadraoUsd));
+            return Result<AbrirPipelineResposta>.Sucesso(new AbrirPipelineResposta(string.Empty, [], opcoesAgentes.TetoCustoPadraoUsd, EnumKebab.Texto(ScanDast.Desligado)));
         }
 
         // Cria a linha do Destino que ainda não existe; a que já terminou volta a executando (nova pipeline, retry/reexecução).

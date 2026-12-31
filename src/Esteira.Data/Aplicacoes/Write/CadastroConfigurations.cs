@@ -59,6 +59,7 @@ namespace Esteira.Data.Aplicacoes.Write
             b.Property(x => x.Caminho).IsRequired();
             b.Property(x => x.Nome).IsRequired();
             b.Property(x => x.Stack).HasConversion(new EnumKebabConverter<Stack>());
+            b.Property(x => x.Scan).HasConversion(new EnumKebabConverter<ScanDast>());
             b.HasIndex(x => x.ProjetoGitLabId).IsUnique();
             b.HasOne<AplicacaoEntity>().WithMany().HasForeignKey(x => x.AplicacaoId).OnDelete(DeleteBehavior.Cascade);
         }

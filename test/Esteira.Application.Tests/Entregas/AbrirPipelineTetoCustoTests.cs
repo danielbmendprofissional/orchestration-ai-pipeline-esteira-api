@@ -99,6 +99,21 @@ namespace Esteira.Application.Tests.Entregas
             r.Value.TetoCustoUsd.Should().Be(4.25m);
         }
 
+        [Theory, DisplayName("ADR-0031: a resposta leva o scan escolhido no Projeto")]
+        [InlineData(ScanDast.Completo, "completo")]
+        [InlineData(ScanDast.Superficial, "superficial")]
+        [InlineData(ScanDast.Desligado, "desligado")]
+        public async Task Sucesso_LevaOScan(ScanDast escolha, string esperado)
+        {
+            var projeto = Id(ProjetoEntity.Criar(7, 101, Caminho, "api", Stack.Dotnet), 10);
+            projeto.AlterarScan(escolha);
+            _projetos.ObterPorIdAsync(10, Arg.Any<CancellationToken>()).Returns(projeto);
+
+            var r = await Handler().ExecutarAsync(Entrada("fluxo", "qa"), Ct);
+
+            r.Value.Dast.Should().Be(esperado);
+        }
+
         [Fact, DisplayName("9: recusa (4xx) não traz teto e nem consulta a porta")]
         public async Task Recusa_SemTeto()
         {
