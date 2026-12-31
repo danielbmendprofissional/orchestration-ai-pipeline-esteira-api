@@ -129,6 +129,17 @@ namespace Esteira.Application.Tests.Analises
             _publicados.Should().BeEmpty();
         }
 
+        [Fact, DisplayName("liberacao em production registra o resultado e nao bloqueia a Etapa")]
+        public async Task Liberacao_RegistraSemBloquear()
+        {
+            var r = await Handler().ExecutarAsync(Caminho, Corpo("liberacao", "production", Analise(achados: Achado("critical"))), Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            r.Value.Decisao.Should().Be("avisou");
+            _gravadas.Should().OnlyContain(a => a.Ambiente == AmbienteDeploy.Producao);
+            _fluxo.Etapa(EtapaDoFluxo.Prd).Estado.Should().Be(EstadoEtapa.Executando);
+        }
+
         [Trait("Fatia", "X4")]
         [Fact, DisplayName("X4 9: backup gravado em production publica entrega.atualizada, mesmo sem bloquear")]
         public async Task BackupGravado_PublicaEvento()

@@ -79,16 +79,18 @@ namespace Esteira.Application.Analises.Resultado
 
             var fluxoProcesso = corpo.Process == "fluxo";
             var promocao = corpo.Process == "promocao";
+            // A liberação liga os flags e roda smoke e ZAP em production (ADR-0023), inclusive depois de a Entrega encerrar.
+            var liberacao = corpo.Process == "liberacao";
             AmbienteDeploy ambiente;
             if (fluxoProcesso && corpo.Env == "qa") ambiente = AmbienteDeploy.Qa;
             else if (fluxoProcesso && corpo.Env == "production") ambiente = AmbienteDeploy.Producao;
             else if (promocao && corpo.Env == "hml") ambiente = AmbienteDeploy.Hml;
-            else if (promocao && corpo.Env == "production") ambiente = AmbienteDeploy.Producao;
+            else if ((promocao || liberacao) && corpo.Env == "production") ambiente = AmbienteDeploy.Producao;
             else return NaoSuportado;
 
             var entrega = await entregas.ObterPorPublicIdAsync(entregaId, cancellationToken);
             var fluxo = entrega?.Fluxos.FirstOrDefault(f => f.PublicId == fluxoId);
-            if (entrega is null || entrega.Situacao != SituacaoEntrega.Aberta || fluxo is null || fluxo.ProjetoId != projetoId)
+            if (entrega is null || (!liberacao && entrega.Situacao != SituacaoEntrega.Aberta) || fluxo is null || fluxo.ProjetoId != projetoId)
                 return SemEntrega;
 
             var cadastro = await projetos.ObterAmbienteAsync(fluxo.ProjetoId, ambiente, cancellationToken);
