@@ -62,7 +62,7 @@ namespace Esteira.Api.Pipeline
                 Process, Env, EntregaId, FluxoId, Sha, Projeto, PipelineId,
                 Analises?.Select(a => a is null ? null! : new GateAnaliseCorpo(
                     a.Fonte, a.Tipo, a.Escopo, a.Veredito, a.Destino, a.CustoUsd,
-                    a.Achados?.Select(x => x is null ? null! : new GateAchadoCorpo(x.Severidade, x.Titulo, x.RegraId, x.Arquivo, x.Linha, x.Descricao)).ToList()))
+                    a.Achados?.Select(x => x is null ? null! : new GateAchadoCorpo(x.Severidade, x.Titulo, x.RegraId, x.Arquivo, x.Linha, x.Descricao, x.Trecho)).ToList()))
                     .ToList());
         }
 
@@ -135,6 +135,7 @@ namespace Esteira.Api.Pipeline
             [JsonProperty("arquivo"), System.Text.Json.Serialization.JsonPropertyName("arquivo")] public string? Arquivo { get; set; }
             [JsonProperty("linha"), System.Text.Json.Serialization.JsonPropertyName("linha")] public int? Linha { get; set; }
             [JsonProperty("descricao"), System.Text.Json.Serialization.JsonPropertyName("descricao")] public string? Descricao { get; set; }
+            [JsonProperty("trecho"), System.Text.Json.Serialization.JsonPropertyName("trecho")] public string? Trecho { get; set; }
         }
 
         public sealed record ContagemDoGate(

@@ -66,8 +66,19 @@ namespace Esteira.Application.Excecoes
         public DateTime RecebidaEm { get; init; }
     }
 
+    // Onde o Achado está no código, na última Entrega em que apareceu. Texto de terceiro.
+    public sealed class LocalDoAchadoDto
+    {
+        public string Projeto { get; init; } = string.Empty;
+        public string Arquivo { get; init; } = string.Empty;
+        public int? Linha { get; init; }
+        public string? Trecho { get; init; }
+        public string? Descricao { get; init; }
+    }
+
     public sealed class ExcecaoDetalheDto : ExcecaoDto
     {
+        public IReadOnlyList<LocalDoAchadoDto> Locais { get; init; } = [];
         public IReadOnlyList<OcorrenciaDoAchadoDto> OndeAparece { get; init; } = [];
     }
 

@@ -225,7 +225,7 @@ namespace Esteira.Application.Analises.Resultado
                     };
                     if (x is null || severidade is null)
                         return null;
-                    achados.Add(new NovoAchado(severidade.Value, x.Titulo!, x.RegraId, x.Arquivo, x.Linha, x.Descricao));
+                    achados.Add(new NovoAchado(severidade.Value, x.Titulo!, x.RegraId, x.Arquivo, x.Linha, x.Descricao, x.Trecho));
                 }
 
                 var analise = AnaliseEntity.Criar(fluxoId, ambiente, EscopoAnalise.Deploy, a.Destino, a.Fonte!, tipo.Value, veredito.Value, a.CustoUsd, pipelineId, em, achados);

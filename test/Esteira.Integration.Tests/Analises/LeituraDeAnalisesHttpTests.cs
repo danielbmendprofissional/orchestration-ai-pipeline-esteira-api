@@ -301,7 +301,7 @@ namespace Esteira.Integration.Tests.Analises
             var schemas = v1["components"]!["schemas"]!.AsObject();
             schemas["AnalisesDaEtapaDto"]!["properties"]!.AsObject().Select(p => p.Key).Should().BeEquivalentTo(["gate", "analises", "liberados"]);
             schemas["AchadoDto"]!["properties"]!.AsObject().Select(p => p.Key)
-                .Should().BeEquivalentTo(["severidade", "titulo", "regraId", "arquivo", "linha", "descricao", "chaveDoTipo", "coberto", "excecaoId"]);
+                .Should().BeEquivalentTo(["severidade", "titulo", "regraId", "arquivo", "linha", "descricao", "chaveDoTipo", "coberto", "excecaoId", "trecho"]);
 
             var rotas = v2["paths"]!.AsObject().Select(p => p.Key).ToList();
             rotas.Should().OnlyContain(r => r.StartsWith("/api/pipeline/v2/"));

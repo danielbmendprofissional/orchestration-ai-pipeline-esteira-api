@@ -34,7 +34,7 @@ namespace Esteira.Application.Analises.Gate
     public sealed record GateAnaliseCorpo(
         string? Fonte, string? Tipo, string? Escopo, string? Veredito, string? Destino, decimal? CustoUsd, IReadOnlyList<GateAchadoCorpo>? Achados);
 
-    public sealed record GateAchadoCorpo(string? Severidade, string? Titulo, string? RegraId, string? Arquivo, int? Linha, string? Descricao);
+    public sealed record GateAchadoCorpo(string? Severidade, string? Titulo, string? RegraId, string? Arquivo, int? Linha, string? Descricao, string? Trecho = null);
 
     public sealed record GateResposta(string Decisao, ContagemDeSeveridade Contagem);
 
@@ -248,7 +248,7 @@ namespace Esteira.Application.Analises.Gate
                     };
                     if (x is null || severidade is null)
                         return null;
-                    achados.Add(new NovoAchado(severidade.Value, x.Titulo!, x.RegraId, x.Arquivo, x.Linha, x.Descricao));
+                    achados.Add(new NovoAchado(severidade.Value, x.Titulo!, x.RegraId, x.Arquivo, x.Linha, x.Descricao, x.Trecho));
                 }
 
                 var analise = AnaliseEntity.Criar(fluxoId, ambiente, EscopoAnalise.Artefato, null, a.Fonte!, tipo.Value, veredito.Value, a.CustoUsd, pipelineId, em, achados);

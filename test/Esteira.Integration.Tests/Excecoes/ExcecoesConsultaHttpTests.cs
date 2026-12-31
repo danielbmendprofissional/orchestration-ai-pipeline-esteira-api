@@ -192,7 +192,7 @@ namespace Esteira.Integration.Tests.Excecoes
                 foreach (var fluxo in e.Entrega.Fluxos)
                 {
                     var analise = AnaliseEntity.Criar(fluxo.Id, AmbienteDeploy.Qa, EscopoAnalise.Deploy, "k8s-a", "opengrep", TipoAnalise.Ferramenta,
-                        VereditoAnalise.Reprovado, null, 77, Agora.AddMinutes(-5), [new NovoAchado(SeveridadeAchado.Alta, "t", "rx", null, null, null)]).Value;
+                        VereditoAnalise.Reprovado, null, 77, Agora.AddMinutes(-5), [new NovoAchado(SeveridadeAchado.Alta, "t", "rx", "src/a.cs", 7, null, "var x = 1;")]).Value;
                     await new AnaliseRepositorio(ctx).SubstituirAsync(fluxo.Id, AmbienteDeploy.Qa, EscopoAnalise.Deploy, 77, [analise], Ct);
                 }
                 await ctx.SaveChangesAsync(Ct);
@@ -206,6 +206,13 @@ namespace Esteira.Integration.Tests.Excecoes
             onde.Should().HaveCount(20);
             onde[0]!["etapa"]!.GetValue<string>().Should().Be("qa");
             onde[0]!["entregaId"]!.GetValue<Guid>().Should().Be(e.Entrega.PublicId);
+
+            var locais = (await JsonAsync(await Get(await SessaoAsync(_h.Ligada, sub), $"/api/v1/excecoes/{excecao.PublicId}")))["locais"]!.AsArray();
+            locais.Should().HaveCount(20);
+            locais[0]!["arquivo"]!.GetValue<string>().Should().Be("src/a.cs");
+            locais[0]!["linha"]!.GetValue<int>().Should().Be(7);
+            locais[0]!["trecho"]!.GetValue<string>().Should().Be("var x = 1;");
+            locais[0]!["projeto"]!.GetValue<string>().Should().NotBeEmpty();
         }
 
         private async Task<ExcecaoEntity> SemearAvulsaAsync(long aplicacaoId, string chave)

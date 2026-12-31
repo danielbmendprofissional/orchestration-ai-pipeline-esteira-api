@@ -42,6 +42,7 @@ namespace Esteira.Data.Analises.Write
             b.Property(x => x.Arquivo).HasMaxLength(AchadoEntity.MaxArquivo);
             b.Property(x => x.Descricao).HasMaxLength(AchadoEntity.MaxDescricao);
             b.Property(x => x.ChaveDoTipo).HasMaxLength(AchadoEntity.MaxChave).IsRequired();
+            b.Property(x => x.Trecho).HasMaxLength(AchadoEntity.MaxTrecho);
             b.HasIndex(x => x.AnaliseId);
             b.HasIndex(x => x.ChaveDoTipo);
         }

@@ -5,12 +5,12 @@ using Esteira.Domain.Common.Resultados;
 namespace Esteira.Domain.Analises
 {
     // Entrada de um Achado (texto de terceiro: saida de ferramenta ou de agente de IA). Validado em AnaliseEntity.Criar.
-    public sealed record NovoAchado(SeveridadeAchado Severidade, string Titulo, string? RegraId, string? Arquivo, int? Linha, string? Descricao);
+    public sealed record NovoAchado(SeveridadeAchado Severidade, string Titulo, string? RegraId, string? Arquivo, int? Linha, string? Descricao, string? Trecho = null);
 
     // Achado de uma Analise (E2). Texto puro, nunca interpretado nem logado.
     public sealed partial class AchadoEntity : EntityBase
     {
-        public const int MaxTitulo = 300, MaxRegraId = 200, MaxArquivo = 500, MaxDescricao = 2000, MaxChave = 300;
+        public const int MaxTitulo = 300, MaxRegraId = 200, MaxArquivo = 500, MaxDescricao = 2000, MaxChave = 300, MaxTrecho = 1000;
 
         private AchadoEntity() { }
 
@@ -21,6 +21,8 @@ namespace Esteira.Domain.Analises
         public string? Arquivo { get; private set; }
         public int? Linha { get; private set; }
         public string? Descricao { get; private set; }
+        // Código onde o Achado está, para localizar. O scanner omite o que possa conter segredo.
+        public string? Trecho { get; private set; }
         // `<fonte>:<regra_id>` ou `<fonte>:<titulo em minusculas, espacos colapsados>`. Calculada aqui, nunca vem do cliente.
         public string ChaveDoTipo { get; private set; } = string.Empty;
 
@@ -38,6 +40,8 @@ namespace Esteira.Domain.Analises
                 return Invalido("A linha do Achado deve ser maior ou igual a 1.");
             if (novo.Descricao is { Length: > MaxDescricao })
                 return Invalido("A descrição do Achado excede 2000 caracteres.");
+            if (novo.Trecho is { Length: > MaxTrecho })
+                return Invalido("O trecho do Achado excede 1000 caracteres.");
 
             return Result<AchadoEntity>.Sucesso(new AchadoEntity
             {
@@ -47,6 +51,7 @@ namespace Esteira.Domain.Analises
                 Arquivo = novo.Arquivo,
                 Linha = novo.Linha,
                 Descricao = novo.Descricao,
+                Trecho = novo.Trecho,
                 ChaveDoTipo = CalcularChave(fonte, novo)
             });
         }
@@ -59,6 +64,7 @@ namespace Esteira.Domain.Analises
             Arquivo = Arquivo,
             Linha = Linha,
             Descricao = Descricao,
+            Trecho = Trecho,
             ChaveDoTipo = ChaveDoTipo
         };
 

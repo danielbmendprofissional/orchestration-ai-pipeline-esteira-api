@@ -116,6 +116,10 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
 
+                    b.Property<string>("Trecho")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("AnaliseId");

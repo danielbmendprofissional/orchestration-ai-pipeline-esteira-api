@@ -162,7 +162,7 @@ namespace Esteira.Data.Analises
                 var cobertas = await CobertasDaAnaliseAsync(analiseId, cancellationToken);
                 itens = lidos.Select(a => new AchadoDto(
                     EnumKebab.Texto(a.Severidade), a.Titulo, a.RegraId, a.Arquivo, a.Linha, a.Descricao,
-                    a.ChaveDoTipo, cobertas.ContainsKey(a.ChaveDoTipo), cobertas.TryGetValue(a.ChaveDoTipo, out var excecao) ? excecao : null)).ToList();
+                    a.ChaveDoTipo, cobertas.ContainsKey(a.ChaveDoTipo), cobertas.TryGetValue(a.ChaveDoTipo, out var excecao) ? excecao : null, a.Trecho)).ToList();
             }
 
             return new PaginaDto<AchadoDto> { Itens = itens, Pagina = paginacao.Pagina, TamanhoPagina = paginacao.TamanhoPagina, Total = total };

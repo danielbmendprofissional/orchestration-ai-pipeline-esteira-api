@@ -17,6 +17,7 @@ namespace Esteira.Data.Excecoes
     public sealed class ExcecaoQuery(EsteiraReadContext contexto) : IExcecaoQuery
     {
         private const int MaxOcorrencias = 20;
+        private const int MaxLidos = 500;
 
         // Projeção plana (member-init, para o `sort` do PaginarAsync); o mapeamento para o DTO é na memória.
         public sealed class Linha
@@ -204,8 +205,11 @@ namespace Esteira.Data.Excecoes
                 .Take(MaxOcorrencias)
                 .ToListAsync(cancellationToken);
 
+            var locais = await LocaisAsync(aplicacaoId, linha.ChaveDoTipo, cancellationToken);
+
             return new ExcecaoDetalheDto
             {
+                Locais = locais,
                 Id = basico.Id, AplicacaoId = basico.AplicacaoId, AplicacaoNome = basico.AplicacaoNome, ChaveDoTipo = basico.ChaveDoTipo,
                 AchadoTitulo = basico.AchadoTitulo, AchadoFonte = basico.AchadoFonte, AchadoRegraId = basico.AchadoRegraId,
                 AchadoSeveridade = basico.AchadoSeveridade, Tipo = basico.Tipo, Ambientes = basico.Ambientes, ValidaAte = basico.ValidaAte,
@@ -221,6 +225,36 @@ namespace Esteira.Data.Excecoes
                     RecebidaEm = o.Recebida
                 }).ToList()
             };
+        }
+
+        // Arquivo, linha e trecho na última Entrega da Aplicação em que o tipo apareceu (o mais recente vale em caso de repetição).
+        private async Task<List<LocalDoAchadoDto>> LocaisAsync(long aplicacaoId, string chaveDoTipo, CancellationToken cancellationToken)
+        {
+            var doTipo =
+                from a in contexto.Set<AchadoEntity>()
+                join an in contexto.Set<AnaliseEntity>() on a.AnaliseId equals an.Id
+                join f in contexto.Set<FluxoEntity>() on an.FluxoId equals f.Id
+                join en in contexto.Set<EntregaEntity>() on f.EntregaId equals en.Id
+                where en.AplicacaoId == aplicacaoId && a.ChaveDoTipo == chaveDoTipo && a.Arquivo != null
+                select new { a.Id, a.Arquivo, a.Linha, a.Trecho, a.Descricao, an.RecebidaEm, EntregaId = en.Id, f.ProjetoId };
+
+            var ultima = await doTipo.OrderByDescending(x => x.RecebidaEm).ThenByDescending(x => x.Id)
+                .Select(x => (long?)x.EntregaId).FirstOrDefaultAsync(cancellationToken);
+            if (ultima is null)
+                return [];
+
+            var projetos = contexto.Set<ProjetoEntity>();
+            var lidos = await doTipo.Where(x => x.EntregaId == ultima)
+                .OrderByDescending(x => x.RecebidaEm).ThenBy(x => x.Id)
+                .Take(MaxLidos)
+                .Select(x => new { x.Arquivo, x.Linha, x.Trecho, x.Descricao, Projeto = projetos.Where(p => p.Id == x.ProjetoId).Select(p => p.Nome).First() })
+                .ToListAsync(cancellationToken);
+
+            return lidos.DistinctBy(x => (x.Projeto, x.Arquivo, x.Linha, x.Descricao))
+                .OrderBy(x => x.Projeto).ThenBy(x => x.Arquivo).ThenBy(x => x.Linha)
+                .Take(MaxOcorrencias)
+                .Select(x => new LocalDoAchadoDto { Projeto = x.Projeto, Arquivo = x.Arquivo!, Linha = x.Linha, Trecho = x.Trecho, Descricao = x.Descricao })
+                .ToList();
         }
 
         public Task<long?> AplicacaoDaExcecaoAsync(Guid publicId, CancellationToken cancellationToken = default)
