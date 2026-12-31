@@ -9,6 +9,7 @@ using Esteira.Application.Interfaces.Integracoes;
 using Esteira.Application.Interfaces.Usuario;
 using Esteira.Domain.Aplicacoes;
 using Esteira.Domain.Common.Resultados;
+using Esteira.Domain.Entregas;
 using NSubstitute;
 
 namespace Esteira.Application.Tests.Entregas
@@ -57,10 +58,25 @@ namespace Esteira.Application.Tests.Entregas
             historico.ContemCommitAsync("g", 1, Arg.Any<string>(), "prd", Arg.Any<CancellationToken>())
                 .Returns(c => Result<bool>.Sucesso(c.ArgAt<string>(2) != "sha2"));
 
-            var r = await new ObterAberturaHandler(apps, painel, entregas, abertura, acesso, autorizacao, usuario, gitlab: gitlab, historico: historico)
-                .Handle(new ObterAberturaQuery(app.Id), Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+            var guardadas = new List<ContencaoEmProducaoEntity>();
+            var contencoes = Substitute.For<IContencaoEmProducaoRepositorio>();
+            contencoes.ListarAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>()).Returns(_ => guardadas.ToList());
+            contencoes.GravarAsync(Arg.Any<IReadOnlyCollection<ContencaoEmProducaoEntity>>(), Arg.Any<CancellationToken>())
+                .Returns(c => { guardadas.AddRange(c.Arg<IReadOnlyCollection<ContencaoEmProducaoEntity>>()); return Task.CompletedTask; });
+            var handler = new ObterAberturaHandler(apps, painel, entregas, abertura, acesso, autorizacao, usuario, gitlab: gitlab, historico: historico, contencoes: contencoes);
+
+            var r = await handler.Handle(new ObterAberturaQuery(app.Id), Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
 
             r.Value.Avisos.JaEmProducao.Select(x => x.Fatia).Should().Equal("A1", "A3");
+
+            // Segunda abertura: tudo guardado, nenhuma chamada ao GitLab.
+            gitlab.ClearReceivedCalls();
+            historico.ClearReceivedCalls();
+            var denovo = await handler.Handle(new ObterAberturaQuery(app.Id), Ct);
+
+            denovo.Value.Avisos.JaEmProducao.Select(x => x.Fatia).Should().Equal("A1", "A3");
+            gitlab.ReceivedCalls().Should().BeEmpty();
+            historico.ReceivedCalls().Should().BeEmpty();
         }
 
         private static FatiaLida Fatia(string codigo, long iid) => new(

@@ -76,7 +76,7 @@ namespace Esteira.Application.Entregas.Queries.Abertura
         IPainelAplicacaoQuery aplicacoes, IPainelDeFatias painel, IEntregasDasFatiasQuery entregas, IAberturaQuery abertura,
         IAcessoAplicacaoQuery acesso, IAutorizacaoAplicacao autorizacao, IUsuarioAtual usuario, IOpcoesDaOrquestracao? opcoes = null,
         IOpcoesDaEntrega? opcoesDaEntrega = null, TimeProvider? relogio = null,
-        IGitLab? gitlab = null, IHistoricoDoGitLab? historico = null)
+        IGitLab? gitlab = null, IHistoricoDoGitLab? historico = null, IContencaoEmProducaoRepositorio? contencoes = null)
         : IRequestHandler<ObterAberturaQuery, Result<AberturaDto>>
     {
         public async Task<Result<AberturaDto>> Handle(ObterAberturaQuery request, CancellationToken cancellationToken)
@@ -134,15 +134,27 @@ namespace Esteira.Application.Entregas.Queries.Abertura
         }
 
         // Só avisa: falha de leitura no GitLab não esconde a tela nem inventa o aviso.
+        // A resposta de cada MR para o commit em produção é guardada: o GitLab só é lido na primeira vez de cada combinação.
         private async Task<List<JaEmProducaoDto>> JaEmProducaoAsync(
             List<FatiaLida> prontas, IReadOnlyList<ProjetoDaAbertura> projetos, CancellationToken ct)
         {
-            if (gitlab is null || historico is null)
+            if (gitlab is null || historico is null || contencoes is null)
                 return [];
 
-            // Duas chamadas ao GitLab por MR: em paralelo, para a tela não esperar a soma de todas. A ordem da lista é mantida.
+            var pares = (
+                from fatia in prontas
+                from mr in (fatia.Detalhe?.Mrs ?? []).Where(m => m.Estado == "merged")
+                from projeto in projetos.Where(p => p.Repositorio == mr.Repositorio && p.ShaEmProducao is not null && p.Grupo is not null)
+                select (fatia.Codigo, mr.Iid, Projeto: projeto)).ToList();
+            if (pares.Count == 0)
+                return [];
+
+            var guardadas = (await contencoes.ListarAsync(pares.Select(p => p.Projeto.ShaEmProducao!).Distinct().ToList(), ct))
+                .ToDictionary(c => (c.ProjetoGitLabId, c.MrIid, c.ShaEmProducao), c => c.Contido);
+
+            // Duas chamadas ao GitLab por MR ainda não guardada: em paralelo, para a tela não esperar a soma de todas.
             using var vagas = new SemaphoreSlim(LeiturasEmParalelo);
-            async Task<JaEmProducaoDto?> LerAsync(FatiaLida fatia, long iid, ProjetoDaAbertura projeto)
+            async Task<ContencaoEmProducaoEntity?> LerAsync(long iid, ProjetoDaAbertura projeto)
             {
                 await vagas.WaitAsync(ct);
                 try
@@ -151,9 +163,7 @@ namespace Esteira.Application.Entregas.Queries.Abertura
                     if (!lida.IsSuccess || string.IsNullOrWhiteSpace(lida.Value.ShaDoMerge))
                         return null;
                     var contem = await historico.ContemCommitAsync(projeto.Grupo!, projeto.ProjetoGitLabId, lida.Value.ShaDoMerge, projeto.ShaEmProducao!, ct);
-                    return contem.IsSuccess && contem.Value && MaiorVersao(projeto.Versoes) is { } versao
-                        ? new JaEmProducaoDto(fatia.Codigo, projeto.Id, versao)
-                        : null;
+                    return contem.IsSuccess ? ContencaoEmProducaoEntity.Criar(projeto.ProjetoGitLabId, iid, projeto.ShaEmProducao!, contem.Value) : null;
                 }
                 finally
                 {
@@ -161,13 +171,22 @@ namespace Esteira.Application.Entregas.Queries.Abertura
                 }
             }
 
-            var leituras =
-                from fatia in prontas
-                from mr in (fatia.Detalhe?.Mrs ?? []).Where(m => m.Estado == "merged")
-                from projeto in projetos.Where(p => p.Repositorio == mr.Repositorio && p.ShaEmProducao is not null && p.Grupo is not null)
-                select LerAsync(fatia, mr.Iid, projeto);
+            var faltam = pares.Select(p => (p.Iid, p.Projeto))
+                .DistinctBy(p => (p.Projeto.ProjetoGitLabId, p.Iid, p.Projeto.ShaEmProducao))
+                .Where(p => !guardadas.ContainsKey((p.Projeto.ProjetoGitLabId, p.Iid, p.Projeto.ShaEmProducao!)))
+                .Select(p => LerAsync(p.Iid, p.Projeto)).ToList();
+            var novas = (await Task.WhenAll(faltam)).OfType<ContencaoEmProducaoEntity>().ToList();
+            if (novas.Count > 0)
+            {
+                await contencoes.GravarAsync(novas, ct);
+                foreach (var c in novas)
+                    guardadas[(c.ProjetoGitLabId, c.MrIid, c.ShaEmProducao)] = c.Contido;
+            }
 
-            return (await Task.WhenAll(leituras.ToList())).OfType<JaEmProducaoDto>().ToList();
+            return pares
+                .Where(p => guardadas.GetValueOrDefault((p.Projeto.ProjetoGitLabId, p.Iid, p.Projeto.ShaEmProducao!)) && MaiorVersao(p.Projeto.Versoes) is not null)
+                .Select(p => new JaEmProducaoDto(p.Codigo, p.Projeto.Id, MaiorVersao(p.Projeto.Versoes)!))
+                .ToList();
         }
 
         private const int LeiturasEmParalelo = 8;

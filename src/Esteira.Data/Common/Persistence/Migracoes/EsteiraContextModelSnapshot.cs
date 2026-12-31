@@ -783,6 +783,42 @@ namespace Esteira.Data.Common.Persistence.Migracoes
                         });
                 });
 
+            modelBuilder.Entity("Esteira.Domain.Entregas.ContencaoEmProducaoEntity", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<bool>("Contido")
+                        .HasColumnType("boolean");
+
+                    b.Property<long>("MrIid")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("ProjetoGitLabId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("PublicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ShaEmProducao")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PublicId")
+                        .IsUnique();
+
+                    b.HasIndex("ShaEmProducao", "ProjetoGitLabId", "MrIid")
+                        .IsUnique();
+
+                    b.ToTable("ContencaoEmProducao", "esteira");
+                });
+
             modelBuilder.Entity("Esteira.Domain.Entregas.DeployEntity", b =>
                 {
                     b.Property<long>("Id")

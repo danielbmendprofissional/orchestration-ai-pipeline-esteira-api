@@ -291,6 +291,17 @@ namespace Esteira.Data.Entregas.Write
         }
     }
 
+    // Uma resposta por MR e commit em produção: o índice é a defesa contra duas telas gravando ao mesmo tempo.
+    internal sealed class ContencaoEmProducaoConfiguration : IEntityTypeConfiguration<ContencaoEmProducaoEntity>
+    {
+        public void Configure(EntityTypeBuilder<ContencaoEmProducaoEntity> b)
+        {
+            b.ConfigurarBase("ContencaoEmProducao");
+            b.Property(x => x.ShaEmProducao).IsRequired().HasMaxLength(64);
+            b.HasIndex(x => new { x.ShaEmProducao, x.ProjetoGitLabId, x.MrIid }).IsUnique();
+        }
+    }
+
     // E7: no máximo uma divergência aberta (ResolvidaEm nulo) por Projeto, Ambiente e Fatia.
     internal sealed class DivergenciaDeFlagConfiguration : IEntityTypeConfiguration<DivergenciaDeFlagEntity>
     {
