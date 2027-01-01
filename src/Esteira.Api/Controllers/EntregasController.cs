@@ -325,6 +325,24 @@ namespace Esteira.Api.Controllers
             => await mediator.Send(new UsarAtalhoCommand(
                 entregaId, fluxoId, corpo?.OrdenadoPor, corpo?.Motivo, corpo?.AceitarBloqueantes ?? false, corpo?.ValidaAte), cancellationToken);
 
+        public sealed record AtalhoDaEntregaRequest(
+            string? OrdenadoPor, string? Motivo, bool AceitarBloqueantes, DateOnly? ValidaAte, List<PuloDoFluxo>? Fluxos);
+
+        // Atalho da Entrega: os Fluxos e as etapas escolhidas, tudo ou nada. Mesmas regras e respostas do Atalho de um Fluxo.
+        [HttpPost("{entregaId:guid}/atalho")]
+        [FeatureFlag("E3")]
+        [ProducesResponseType<AtalhoDto>(StatusCodes.Status200OK)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status422UnprocessableEntity)]
+        public async Task<Result<AtalhoDto>> AtalhoDaEntrega(
+            Guid entregaId, [FromBody] AtalhoDaEntregaRequest? corpo, CancellationToken cancellationToken)
+            => await mediator.Send(new UsarAtalhoCommand(
+                entregaId, Guid.Empty, corpo?.OrdenadoPor, corpo?.Motivo, corpo?.AceitarBloqueantes ?? false, corpo?.ValidaAte,
+                corpo?.Fluxos ?? []), cancellationToken);
+
         // E7.2: corpo anulável de propósito (a ausência da lista cai em `liberacao.corpo-invalido`, 422). Lista vazia = concluir sem liberar nada.
         public sealed record LiberarRequest(List<string>? Fatias, string? Motivo = null, List<ProjetoRetido>? Retidos = null);
 

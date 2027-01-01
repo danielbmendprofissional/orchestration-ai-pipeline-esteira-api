@@ -130,6 +130,9 @@ namespace Esteira.Application.Entregas.Pipeline
             // E4 review r11 (fail-closed): o Atalho pulou o qa; a pipeline que ainda chegou aqui não registra Artefato, Deploy nem muda Etapa.
             if (orquestrador?.Ativo == true && fluxoProcesso && ambiente == AmbienteDeploy.Qa && fluxo.Etapa(EtapaDoFluxo.Qa).Estado == EstadoEtapa.Pulada)
                 return EtapaPulada;
+            // Idem para o deploy do hml que o Atalho pulou.
+            if (orquestrador?.Ativo == true && promocao && ambiente == AmbienteDeploy.Hml && fluxo.Etapa(EtapaDoFluxo.Hml).Estado == EstadoEtapa.Pulada)
+                return EtapaPulada;
             if (entrega.Situacao != SituacaoEntrega.Aberta)
                 return SemEntrega;
 

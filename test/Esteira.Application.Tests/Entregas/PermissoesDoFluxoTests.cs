@@ -158,8 +158,8 @@ namespace Esteira.Application.Tests.Entregas
         [InlineData(EstadoEtapa.NaoIniciado, EstadoEtapa.NaoIniciado, true)]
         [InlineData(EstadoEtapa.Executando, EstadoEtapa.NaoIniciado, true)]
         [InlineData(EstadoEtapa.AguardandoAprovacao, EstadoEtapa.NaoIniciado, true)]
-        [InlineData(EstadoEtapa.Concluido, EstadoEtapa.NaoIniciado, false)]
-        [InlineData(EstadoEtapa.Concluido, EstadoEtapa.AguardandoAprovacao, false)]
+        [InlineData(EstadoEtapa.Concluido, EstadoEtapa.NaoIniciado, true)]
+        [InlineData(EstadoEtapa.Concluido, EstadoEtapa.AguardandoAprovacao, true)]
         [InlineData(EstadoEtapa.Reprovada, EstadoEtapa.NaoIniciado, false)]
         public void Atalho(EstadoEtapa qa, EstadoEtapa hml, bool esperado)
         {

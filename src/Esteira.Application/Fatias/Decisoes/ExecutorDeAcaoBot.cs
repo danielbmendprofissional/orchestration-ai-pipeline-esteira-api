@@ -226,6 +226,10 @@ namespace Esteira.Application.Fatias.Decisoes
             if (doQa && alvo.Fluxo.Etapa(EtapaDoFluxo.Qa).Estado == EstadoEtapa.Pulada)
                 return await conclusao.ConfirmarAsync(acao, ct);
 
+            // O Atalho pulou o hml antes de o deploy dele sair: não dispara.
+            if (ambiente == AmbienteDeploy.Hml && alvo.Fluxo.Etapa(EtapaDoFluxo.Hml).Estado == EstadoEtapa.Pulada)
+                return await conclusao.ConfirmarAsync(acao, ct);
+
             if (!alvo.Fluxo.Vivo)
                 return await conclusao.ConfirmarAsync(acao, ct);
 

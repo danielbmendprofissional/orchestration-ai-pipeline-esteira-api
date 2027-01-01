@@ -41,6 +41,9 @@ namespace Esteira.Application.Entregas.Orquestracao
                     return Result.Falha([.. criada.Errors]);
 
                 var acao = criada.Value;
+                // Um segundo Atalho no mesmo Fluxo (primeiro o hml, depois o qa) não comenta de novo.
+                if (await acoes.ObterPorChaveAsync(acao.ChaveIdempotencia, cancellationToken) is not null)
+                    continue;
                 await acoes.AdicionarAsync(acao, cancellationToken);
                 await publicador.Publish(
                     new AcaoBotPedida(acao.PublicId, EnumKebab.Texto(acao.Tipo), acao.FatiaCodigo, acao.ChaveIdempotencia), cancellationToken);

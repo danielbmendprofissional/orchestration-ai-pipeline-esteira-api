@@ -62,7 +62,9 @@ namespace Esteira.Application.Entregas.Aprovacoes
             var papelDeAprovar = acesso.Pode(OperacaoAplicacao.AprovarEtapa);
             var podeConfirmar = acesso.Pode(OperacaoAplicacao.ConfirmarProducao) && !naoDecide
                 && prd.Estado == EstadoEtapa.AguardandoAprovacao && prd.ConfirmadaEm is null;
-            var podeAtalho = acesso.Pode(OperacaoAplicacao.UsarAtalho) && !Decidida(qa) && !Decidida(hml);
+            // Basta sobrar o qa ou o hml por decidir; reprovado, não há atalho.
+            var podeAtalho = acesso.Pode(OperacaoAplicacao.UsarAtalho) && (!Decidida(qa) || !Decidida(hml))
+                && qa.Estado != EstadoEtapa.Reprovada && hml.Estado != EstadoEtapa.Reprovada;
 
             return new PermissoesDoFluxoDto(
                 PodeAprovar: papelDeAprovar && algumaAguardando && !naoAprova,

@@ -130,6 +130,51 @@ namespace Esteira.Application.Tests.Entregas
                     Arg.Is<EntregaAtualizada>(ev => ev.AplicacaoId == _appPublicId && ev.Etapa == etapa && ev.Estado == estado), Arg.Any<CancellationToken>());
         }
 
+        private UsarAtalhoCommand DaEntrega(params string[] etapas)
+            => Atalho() with { FluxoId = Guid.Empty, Pular = [new PuloDoFluxo(_fluxo.PublicId, etapas)] };
+
+        [Fact, DisplayName("Atalho da Entrega: pular só o hml deixa o qa como está e a prd não anda até o qa ser decidido")]
+        public async Task SoHml()
+        {
+            Executando(EtapaDoFluxo.Qa);
+
+            var r = await Handler().Handle(DaEntrega("hml"), Ct);
+
+            r.IsSuccess.Should().BeTrue();
+            Etapa(EtapaDoFluxo.Qa).Estado.Should().Be(EstadoEtapa.Executando);
+            Etapa(EtapaDoFluxo.Hml).Estado.Should().Be(EstadoEtapa.Pulada);
+            Etapa(EtapaDoFluxo.Prd).Estado.Should().Be(EstadoEtapa.NaoIniciado);
+        }
+
+        [Fact, DisplayName("Atalho da Entrega: pular o qa leva o hml junto (a imagem nasce no qa)")]
+        public async Task QaLevaHml()
+        {
+            (await Handler().Handle(DaEntrega("qa"), Ct)).IsSuccess.Should().BeTrue();
+
+            Etapa(EtapaDoFluxo.Hml).Estado.Should().Be(EstadoEtapa.Pulada);
+            Etapa(EtapaDoFluxo.Prd).Estado.Should().Be(EstadoEtapa.AguardandoAprovacao);
+        }
+
+        [Fact, DisplayName("Atalho da Entrega: com o qa já aprovado, o hml ainda pode ser pulado")]
+        public async Task HmlDepoisDoQa()
+        {
+            Concluida(EtapaDoFluxo.Qa);
+
+            (await Handler().Handle(DaEntrega("hml"), Ct)).IsSuccess.Should().BeTrue();
+
+            Etapa(EtapaDoFluxo.Prd).Estado.Should().Be(EstadoEtapa.AguardandoAprovacao);
+        }
+
+        [Theory, DisplayName("Atalho da Entrega: sem Fluxo, sem etapa ou com etapa desconhecida é corpo inválido, nada gravado")]
+        [InlineData("")]
+        [InlineData("prd")]
+        public async Task SemEtapa(string etapa)
+        {
+            (await Handler().Handle(DaEntrega(etapa.Length == 0 ? [] : [etapa]), Ct)).Errors[0].Should().Be(AtalhoErros.CorpoInvalido);
+            (await Handler().Handle(DaEntrega("qa") with { Pular = [] }, Ct)).Errors[0].Should().Be(AtalhoErros.CorpoInvalido);
+            await _uow.DidNotReceive().CommitAsync();
+        }
+
         [Fact, DisplayName("10: MOR também usa o Atalho")]
         public async Task MorUsa()
         {

@@ -32,6 +32,10 @@ namespace Esteira.Application.Entregas.Orquestracao
             if (etapa.Etapa != EtapaDoFluxo.Qa || etapa.Estado != EstadoEtapa.Concluido || await InertoAsync(fluxo, cancellationToken))
                 return Result.Sucesso();
 
+            // HML já pulado pelo Atalho: a produção passa direto para a vez do Publicador, sem reservar o hml.
+            if (fluxo.Etapa(EtapaDoFluxo.Hml).Estado == EstadoEtapa.Pulada)
+                return fluxo.AplicarAprovacao(relogio.GetUtcNow().UtcDateTime);
+
             // HML desligado no cadastro do Projeto: a Etapa é pulada e a produção passa direto para a vez do Publicador.
             if (await projetos.ObterAmbienteAsync(fluxo.ProjetoId, AmbienteDeploy.Hml, cancellationToken) is { Habilitado: false })
             {
@@ -171,6 +175,18 @@ namespace Esteira.Application.Entregas.Orquestracao
             var pedido = await PedirCancelamentoAsync(contexto, contexto.AplicacaoId, fluxo, AmbienteDeploy.Qa, EtapaDoFluxo.Qa, agora, cancellationToken, pipelineId);
             if (pedido.IsSuccess)
                 Auditar(contexto, fluxo, AmbienteDeploy.Qa, "cancelou a pipeline do qa (Atalho)");
+            return pedido;
+        }
+
+        public async Task<Result> AoPularHmlEmExecucaoAsync(ContextoDaOrquestracao contexto, FluxoEntity fluxo, CancellationToken cancellationToken = default)
+        {
+            if (await InertoAsync(fluxo, cancellationToken) || fluxo.Etapa(EtapaDoFluxo.Hml).PipelineGitLabId is not { } pipelineId)
+                return Result.Sucesso();
+
+            var pedido = await PedirCancelamentoAsync(
+                contexto, contexto.AplicacaoId, fluxo, AmbienteDeploy.Hml, EtapaDoFluxo.Hml, relogio.GetUtcNow().UtcDateTime, cancellationToken, pipelineId);
+            if (pedido.IsSuccess)
+                Auditar(contexto, fluxo, AmbienteDeploy.Hml, "cancelou a pipeline do hml (Atalho)");
             return pedido;
         }
 
