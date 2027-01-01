@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.ComponentModel;
 using System.Net;
 using AwesomeAssertions;
@@ -128,6 +129,31 @@ namespace Esteira.Integration.Tests.Entregas
             foreach (var r in new[] { ausente, curto })
                 (r.StatusCode, await CodigoAsync(r)).Should().Be((HttpStatusCode.BadRequest, "exclusao.motivo-invalido"));
             (await EstadoAsync(c)).Liberacao.Estado.Should().Be(EstadoLiberacao.Aguardando);
+        }
+
+        [Fact, DisplayName("Sem Fatia sobrando, a Entrega mostra excluida, com quem, quando e por quê")]
+        public async Task EntregaExcluida()
+        {
+            var c = await CenaAsync();
+            var sessao = await SessaoAsync(_ligada, c.Negocio);
+            await using (var ctx = ContextoDoCadastro.Novo(_infra))
+            {
+                ctx.Add(LiberacaoDaFatiaEntity.Criar(c.Base.Id, c.Base.Pipeline.Entrega.Id, "B3", false, Agora));
+                await ctx.SaveChangesAsync(Ct);
+            }
+            // Com a B3 ainda de pé, a Entrega não é "excluida".
+            foreach (var fatia in new[] { "B2", "B3" })
+                (await EnviarAsync(_ligada, HttpMethod.Post, Excluir(c, fatia), sessao, new { motivo = Motivo })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+            var r = await EnviarAsync(_ligada, HttpMethod.Get, $"/api/v1/entregas/{c.Base.Pipeline.Entrega.PublicId}", sessao);
+
+            var entrega = JsonNode.Parse(await r.Content.ReadAsStringAsync(Ct))!;
+            entrega["estado"]!.GetValue<string>().Should().Be("excluida");
+            var liberacao = entrega["fluxos"]![0]!["fatias"]![0]!["liberacao"]!;
+            liberacao["estado"]!.GetValue<string>().Should().Be("excluida");
+            liberacao["excluidaPor"]!.GetValue<string>().Should().Be("Dev Teste");
+            liberacao["motivoDaExclusao"]!.GetValue<string>().Should().Be(Motivo);
+            liberacao["excluidaEm"].Should().NotBeNull();
         }
 
         [Fact, DisplayName("10: Aprovador de negócio exclui: 200 {codigoFatia, estado}, Fatia excluida com motivo e nome, nenhum flag nem Ação; o 2º comando é 409")]

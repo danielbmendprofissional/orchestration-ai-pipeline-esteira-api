@@ -96,7 +96,11 @@ namespace Esteira.Application.Entregas.Queries.Obter
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? ComContract = null);
 
     // E7.6: Estado em kebab-case (aguardando, liberando, liberada, falha-ao-liberar); DecididaPor nulo sem decisão.
-    public sealed record LiberacaoDaFatiaDto(string Estado, bool SemFlag, string? DecididaPor, bool Autoaprovacao);
+    public sealed record LiberacaoDaFatiaDto(string Estado, bool SemFlag, string? DecididaPor, bool Autoaprovacao,
+        // Só na Fatia excluída: a tela diz quem, quando e por quê.
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ExcluidaPor = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTime? ExcluidaEm = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MotivoDaExclusao = null);
 
     // E7.6: o flag de produção da Fatia no Projeto do Fluxo. Estado: aplicado, aplicando ou falhou; Divergente: o cluster difere do banco.
     public sealed record FlagDeProducaoDto(string Fatia, bool Ligado, string Estado, bool Divergente,
@@ -311,7 +315,8 @@ namespace Esteira.Application.Entregas.Queries.Obter
 
         private static LiberacaoDaFatiaDto? LiberacaoDaFatia(LiberacaoDaLeitura? dados, string codigo)
             => dados?.Fatias.FirstOrDefault(l => l.CodigoFatia == codigo.ToUpperInvariant()) is { } l
-                ? new LiberacaoDaFatiaDto(EnumKebab.Texto(l.Estado), l.SemFlag, l.DecididaPorNome, l.Autoaprovacao)
+                ? new LiberacaoDaFatiaDto(EnumKebab.Texto(l.Estado), l.SemFlag, l.DecididaPorNome, l.Autoaprovacao,
+                    l.ExcluidaPorNome, l.ExcluidaEm, l.MotivoExclusao)
                 : null;
 
         // A Ação mais nova manda: ainda sem pipeline (esperando o outro Projeto), não há link, em vez do link da anterior.

@@ -2,7 +2,7 @@ namespace Esteira.Domain.Entregas
 {
     // Exposto em kebab-case. Os demais estados da ADR-0023 entram com E3, E4, E6 e E7.
     // E7: PublicadaAguardandoLiberacao e Concluida só existem com a Liberação ligada (EntregaEntity.EstadoComLiberacao).
-    public enum EstadoEntrega { BloqueadaOuFalha, AguardandoAprovacao, EmAndamento, Superada, PublicadaAguardandoLiberacao, Concluida, EmRollback, Revertida }
+    public enum EstadoEntrega { BloqueadaOuFalha, AguardandoAprovacao, EmAndamento, Superada, PublicadaAguardandoLiberacao, Concluida, EmRollback, Revertida, Excluida }
 
     public enum VezDe { AprovadorTecnico, Publicador, AprovadorDeNegocio }
 
