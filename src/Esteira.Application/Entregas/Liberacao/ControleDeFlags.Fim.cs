@@ -162,6 +162,10 @@ namespace Esteira.Application.Entregas.Liberacao
 
             // Evento tardio (o flag já foi para outro estado por outro comando): não mexe.
             _ = sucesso ? flag.MarcarAplicado(agora) : flag.MarcarFalhou(agora);
+
+            // A pipeline aplicou o que o banco pede: a divergência aberta sai agora, sem esperar a leitura periódica.
+            if (sucesso && await liberacoes.ObterDivergenciaAbertaAsync(projetoId, codigo, ct) is { } divergencia)
+                divergencia.Resolver(agora);
         }
 
         // ADR-0029: algum Projeto que leva a Fatia com flag ficou desligado.

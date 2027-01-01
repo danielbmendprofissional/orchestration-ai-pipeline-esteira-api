@@ -52,7 +52,8 @@ namespace Esteira.Application.Fatias.Consultas
 
     public sealed class ListarFatiasHandler(
         IPainelAplicacaoQuery aplicacoes, IPainelDeFatias painel, IUsuarioAtual usuario, RevisaoDoPainel? revisao = null, SobreposicaoDaLiberacao? liberacoes = null,
-        IEntregasDasFatiasQuery? entregas = null, Esteira.Application.Entregas.IOpcoesDaEntrega? opcoes = null, LinksDoGitLab? links = null)
+        IEntregasDasFatiasQuery? entregas = null, Esteira.Application.Entregas.IOpcoesDaEntrega? opcoes = null, LinksDoGitLab? links = null,
+        ExpiracaoDoPreview? expiracao = null)
         : IRequestHandler<ListarFatiasQuery, Result<PainelListaDto>>
     {
         private static readonly string[] Ordenaveis = ["aplicacao", "codigo", "titulo", "estado", "risco"];
@@ -150,6 +151,10 @@ namespace Esteira.Application.Fatias.Consultas
             var tamanho = Math.Clamp(request.Paginacao.TamanhoPagina, 1, PaginacaoDto.TamanhoMaximo);
             var itens = ordenadas.Skip((pagina - 1) * tamanho).Take(tamanho).ToList();
 
+            // Só as linhas da página, e só as que têm preview no ar: uma leitura no GitLab por preview.
+            for (var i = 0; i < itens.Count; i++)
+                itens[i] = await ComExpiracaoAsync(itens[i], escolhidas, cancellationToken);
+
             var geradoEm = apps.Where(a => a.GeradoEm is not null).Select(a => a.GeradoEm).DefaultIfEmpty(null).Min();
             return Result<PainelListaDto>.Sucesso(new PainelListaDto(
                 itens, pagina, tamanho, ordenadas.Count, avisos, apps, geradoEm, apps.Any(a => a.Desatualizado),
@@ -166,6 +171,16 @@ namespace Esteira.Application.Fatias.Consultas
                 .Select(t => Guid.TryParse(t, out var g) ? g : (Guid?)null)
                 .Where(g => g is not null).Select(g => g!.Value).ToHashSet();
             return visiveis.Where(a => pedidas.Contains(a.Id));
+        }
+
+        private async Task<FatiaDoPainelDto> ComExpiracaoAsync(FatiaDoPainelDto linha, IReadOnlyList<AplicacaoNoPainel> apps, CancellationToken ct)
+        {
+            if (expiracao is null || linha.Review?.Estado != "aberto")
+                return linha;
+            var app = apps.First(a => a.Id == linha.AplicacaoId);
+            return app.CaminhoDe(RepositorioFatia.Frontend) is { } front
+                ? linha with { PreviewExpiraEm = await expiracao.LerAsync(app.GrupoCaminho, front, linha.Codigo, ct) }
+                : linha;
         }
 
         private FatiaDoPainelDto ComRevisao(FatiaDoPainelDto linha, AplicacaoNoPainel app, FatiaLida f, ContextoDeRevisao contexto)

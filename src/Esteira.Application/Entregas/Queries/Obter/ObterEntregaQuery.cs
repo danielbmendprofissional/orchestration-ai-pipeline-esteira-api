@@ -298,6 +298,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
                 : basica with
                 {
                     PodeLiberar = RegrasDaLiberacao.PodeLiberar(fluxo, estado, acesso, abriu),
+                    PodeReexecutarLiberacao = RegrasDaLiberacao.PodeReexecutar(fluxo, acesso, dados.Fatias),
                     PodeDesligar = RegrasDaLiberacao.PodeDesligar(fluxo, acesso, dados.Fatias, dados.Flags),
                     PodeReaplicar = RegrasDaLiberacao.PodeReaplicar(fluxo, acesso, dados.Fatias, dados.Flags),
                     PodeExcluir = acesso.Pode(OperacaoAplicacao.ExcluirFatia)

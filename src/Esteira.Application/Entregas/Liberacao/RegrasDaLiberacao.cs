@@ -12,6 +12,11 @@ namespace Esteira.Application.Entregas.Liberacao
             => fluxo.Operavel && acesso.Pode(OperacaoAplicacao.LiberarFatia)
                 && estado.Estado == EstadoEntrega.PublicadaAguardandoLiberacao && (!leitorAbriu || acesso.EhMor);
 
+        // Reexecutar a Liberação: o mesmo papel de liberar, com alguma Fatia com flag do Fluxo em falha-ao-liberar.
+        public static bool PodeReexecutar(FluxoEntity fluxo, AcessoAplicacao acesso, IReadOnlyList<LiberacaoDaFatiaEntity> liberacoes)
+            => fluxo.Operavel && acesso.Pode(OperacaoAplicacao.LiberarFatia)
+                && FatiasComFlag(fluxo, liberacoes).Any(l => l.Estado == EstadoLiberacao.FalhaAoLiberar);
+
         // Desligar: alguma Fatia com flag do Fluxo liberada ou em falha-ao-liberar, com a linha de flag ligada e sem pipeline aplicando.
         public static bool PodeDesligar(
             FluxoEntity fluxo, AcessoAplicacao acesso, IReadOnlyList<LiberacaoDaFatiaEntity> liberacoes, IReadOnlyList<FlagDoAmbienteEntity> flags)

@@ -14,7 +14,9 @@ namespace Esteira.Application.Fatias
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Aviso = null,
         // Só nas Fatias Em revisão: as MRs abertas com o CI de cada uma, e a pipeline do review pedido (a mais nova).
         [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<MrEmRevisaoDto>? Mrs = null,
-        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? PipelineDoReview = null);
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? PipelineDoReview = null,
+        // Só nas Fatias Em revisão com preview no ar: quando ele será apagado.
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? PreviewExpiraEm = null);
 
     // `Ci`: o status da pipeline da MR como o GitLab devolve (nulo = sem pipeline).
     public sealed record MrEmRevisaoDto(string Repositorio, long Iid, string? Link, string? Ci);
