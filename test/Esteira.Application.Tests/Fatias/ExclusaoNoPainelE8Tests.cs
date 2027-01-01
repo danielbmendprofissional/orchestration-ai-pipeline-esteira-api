@@ -130,7 +130,7 @@ namespace Esteira.Application.Tests.Fatias
         {
             var r = await Listar("prontas");
 
-            r.Value.Itens.Select(i => i.Codigo).Should().Equal("P1", "P3");
+            r.Value.Itens.Select(i => i.Codigo).Should().Equal("P3", "P1");
         }
 
         [Fact]

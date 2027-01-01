@@ -43,13 +43,15 @@ namespace Esteira.Data.Excecoes
             public DateTime? DecididaEm { get; init; }
             public string? MotivoDaDecisao { get; init; }
             public bool Autoaprovacao { get; init; }
+            // Para o `sort` por severidade: o texto gravado do enum não ordena por gravidade.
+            public int Gravidade { get; init; }
             public string? OrdenadaPor { get; init; }
             public Guid? RenovaPublicId { get; init; }
             public Guid? EntregaPublicId { get; init; }
             public Guid? FluxoPublicId { get; init; }
         }
 
-        private static readonly OrdenacaoPadrao<Linha> Padrao = OrdenacaoPadrao<Linha>.Por(l => l.ValidaAte).Depois(l => l.Id);
+        private static readonly OrdenacaoPadrao<Linha> Padrao = OrdenacaoPadrao<Linha>.Por(l => l.PedidaEm, true).Depois(l => l.Id, true);
 
         private IQueryable<Linha> Linhas(IQueryable<ExcecaoEntity> origem)
         {
@@ -68,6 +70,10 @@ namespace Esteira.Data.Excecoes
                 AchadoFonte = e.AchadoFonte,
                 AchadoRegraId = e.AchadoRegraId,
                 AchadoSeveridade = e.AchadoSeveridade,
+                Gravidade = e.AchadoSeveridade == SeveridadeAchado.Critica ? 4
+                    : e.AchadoSeveridade == SeveridadeAchado.Alta ? 3
+                    : e.AchadoSeveridade == SeveridadeAchado.Media ? 2
+                    : e.AchadoSeveridade == SeveridadeAchado.Baixa ? 1 : 0,
                 Tipo = e.Tipo,
                 Ambientes = EF.Property<List<AmbienteDeploy>>(e, "_ambientes"),
                 ValidaAte = e.ValidaAte,

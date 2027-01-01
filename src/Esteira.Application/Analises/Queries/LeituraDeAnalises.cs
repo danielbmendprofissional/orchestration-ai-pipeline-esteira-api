@@ -116,6 +116,9 @@ namespace Esteira.Application.Analises.Queries
                 severidade = lida;
             }
 
+            if (request.Paginacao.Ordenacao is { Length: > 0 } sort && sort.ToLowerInvariant() is not ("severidade" or "titulo" or "arquivo"))
+                return PaginacaoErros.OrdenacaoInvalida(sort);
+
             var acesso = await AcessoALeitura.AutorizarAsync(query, autorizacao, request.EntregaId, request.FluxoId, cancellationToken);
             if (!acesso.IsSuccess)
                 return Result<PaginaDto<AchadoDto>>.Falha(acesso.Errors.ToArray());

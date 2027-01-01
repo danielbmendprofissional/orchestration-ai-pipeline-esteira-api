@@ -172,7 +172,7 @@ namespace Esteira.Application.Tests.Fatias
             r.Value.Total.Should().Be(5);
             r.Value.TotalPaginas.Should().Be(3);
             r.Value.Pagina.Should().Be(2);
-            r.Value.Itens.Select(i => i.Codigo).Should().Equal("A3", "A4");
+            r.Value.Itens.Select(i => i.Codigo).Should().Equal("A3", "A2");
         }
 
         [Fact]

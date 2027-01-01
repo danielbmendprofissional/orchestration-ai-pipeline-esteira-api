@@ -56,7 +56,7 @@ namespace Esteira.Application.Fatias.Consultas
         ExpiracaoDoPreview? expiracao = null)
         : IRequestHandler<ListarFatiasQuery, Result<PainelListaDto>>
     {
-        private static readonly string[] Ordenaveis = ["aplicacao", "codigo", "titulo", "estado", "risco"];
+        private static readonly string[] Ordenaveis = ["aplicacao", "codigo", "titulo", "estado", "risco", "projeto"];
 
         public async Task<Result<PainelListaDto>> Handle(ListarFatiasQuery request, CancellationToken cancellationToken)
         {
@@ -145,7 +145,8 @@ namespace Esteira.Application.Fatias.Consultas
                 }
             }
 
-            var ordenadas = Ordenar(linhas, ordenacao, string.Equals(request.Paginacao.Sentido, "desc", StringComparison.OrdinalIgnoreCase));
+            // Sem `sort`, a Fatia mais nova primeiro (o código cresce a cada Fatia).
+            var ordenadas = Ordenar(linhas, ordenacao ?? "codigo", ordenacao is null || string.Equals(request.Paginacao.Sentido, "desc", StringComparison.OrdinalIgnoreCase));
 
             var pagina = Math.Max(1, request.Paginacao.Pagina);
             var tamanho = Math.Clamp(request.Paginacao.TamanhoPagina, 1, PaginacaoDto.TamanhoMaximo);
@@ -228,6 +229,7 @@ namespace Esteira.Application.Fatias.Consultas
             Comparison<(FatiaDoPainelDto Item, string Nome, int Ordem, EstadoDaFatia Estado)> principal = (campo ?? "aplicacao") switch
             {
                 "codigo" => (a, b) => Natural(a.Item.Codigo, b.Item.Codigo),
+                "projeto" => (a, b) => string.CompareOrdinal(string.Join(',', a.Item.Repositorios), string.Join(',', b.Item.Repositorios)),
                 "titulo" => (a, b) => string.Compare(a.Item.Titulo, b.Item.Titulo, StringComparison.OrdinalIgnoreCase),
                 "estado" => (a, b) => a.Estado.CompareTo(b.Estado),
                 "risco" => (a, b) => string.Compare(a.Item.Risco, b.Item.Risco, StringComparison.OrdinalIgnoreCase),

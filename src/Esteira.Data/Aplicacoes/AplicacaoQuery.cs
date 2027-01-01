@@ -14,7 +14,7 @@ namespace Esteira.Data.Aplicacoes
     public sealed class AplicacaoQuery(EsteiraReadContext contexto, Esteira.Application.Eventos.IOpcoesDoWebhook webhook, IUrlDaDocumentacao? url = null) : IAplicacaoQuery
     {
         private static readonly OrdenacaoPadrao<AplicacaoListaDto> Padrao =
-            OrdenacaoPadrao<AplicacaoListaDto>.Por(a => a.Nome).Depois(a => a.Id);
+            OrdenacaoPadrao<AplicacaoListaDto>.Por(a => a.Id, true); // UUIDv7: a mais nova primeiro
 
         public Task<Result<PaginaDto<AplicacaoListaDto>>> ListarAsync(
             PaginacaoDto paginacao, string? busca, bool? ativa, string sub, bool ehMor, CancellationToken cancellationToken = default)

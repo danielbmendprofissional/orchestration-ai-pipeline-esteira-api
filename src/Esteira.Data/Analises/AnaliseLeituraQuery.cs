@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Esteira.Application.Analises.Queries;
 using Esteira.Application.Common.Extensions;
 using Esteira.Application.Common.Paginacao;
@@ -151,11 +152,20 @@ namespace Esteira.Data.Analises
             IReadOnlyList<AchadoDto> itens = [];
             if (pular < total)
             {
-                var lidos = await consulta
-                    .OrderBy(a => a.Severidade == SeveridadeAchado.Critica ? 0
-                        : a.Severidade == SeveridadeAchado.Alta ? 1
-                        : a.Severidade == SeveridadeAchado.Media ? 2
-                        : a.Severidade == SeveridadeAchado.Baixa ? 3 : 4)
+                // Sem `sort`, o mais grave primeiro.
+                var desc = string.Equals(paginacao.Sentido, "desc", StringComparison.OrdinalIgnoreCase);
+                Expression<Func<AchadoEntity, int>> gravidade = a => a.Severidade == SeveridadeAchado.Critica ? 4
+                    : a.Severidade == SeveridadeAchado.Alta ? 3
+                    : a.Severidade == SeveridadeAchado.Media ? 2
+                    : a.Severidade == SeveridadeAchado.Baixa ? 1 : 0;
+                var ordenada = paginacao.Ordenacao?.ToLowerInvariant() switch
+                {
+                    "severidade" => desc ? consulta.OrderByDescending(gravidade) : consulta.OrderBy(gravidade),
+                    "titulo" => desc ? consulta.OrderByDescending(a => a.Titulo) : consulta.OrderBy(a => a.Titulo),
+                    "arquivo" => desc ? consulta.OrderByDescending(a => a.Arquivo) : consulta.OrderBy(a => a.Arquivo),
+                    _ => consulta.OrderByDescending(gravidade),
+                };
+                var lidos = await ordenada
                     .ThenBy(a => a.Id)
                     .Skip((int)pular).Take(paginacao.TamanhoPagina)
                     .ToListAsync(cancellationToken);
