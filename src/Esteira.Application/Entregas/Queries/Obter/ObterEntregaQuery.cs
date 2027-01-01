@@ -257,7 +257,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
                     PermissoesDoCancelamentoERollback(
                         PermissoesDaLiberacao(
                             PermissoesDaVersao(permissoes, e4b, entrega, f, acesso, o, agora, prazo),
-                            dadosE7, estado, f, acesso, abriu),
+                            dadosE7, estado, entrega, f, acesso, abriu),
                         e6, entrega, f, acesso, contextoE6),
                     EnumKebab.Texto(estadoDoFluxo.Estado),
                     naFila?.Posicao,
@@ -295,7 +295,7 @@ namespace Esteira.Application.Entregas.Queries.Obter
 
         // E7.6: as três permissões novas saem dos predicados das rotas (RegrasDaLiberacao); sem Features:E7 ficam nulas (campo omitido).
         private static PermissoesDoFluxoDto PermissoesDaLiberacao(
-            PermissoesDoFluxoDto basica, LiberacaoDaLeitura? dados, EstadoDaEntrega estado, FluxoEntity fluxo, AcessoAplicacao acesso, bool abriu)
+            PermissoesDoFluxoDto basica, LiberacaoDaLeitura? dados, EstadoDaEntrega estado, EntregaEntity entrega, FluxoEntity fluxo, AcessoAplicacao acesso, bool abriu)
             => dados is null
                 ? basica
                 : basica with
@@ -304,7 +304,9 @@ namespace Esteira.Application.Entregas.Queries.Obter
                     PodeReexecutarLiberacao = RegrasDaLiberacao.PodeReexecutar(fluxo, acesso, dados.Fatias),
                     PodeDesligar = RegrasDaLiberacao.PodeDesligar(fluxo, acesso, dados.Fatias, dados.Flags),
                     PodeReaplicar = RegrasDaLiberacao.PodeReaplicar(fluxo, acesso, dados.Fatias, dados.Flags),
-                    PodeExcluir = acesso.Pode(OperacaoAplicacao.ExcluirFatia)
+                    PodeExcluir = acesso.Pode(OperacaoAplicacao.ExcluirFatia),
+                    PodeLiberarDepois = RegrasDaLiberacao.PodeLiberarDepois(
+                        fluxo, entrega.LiberacaoDecididaEm is not null, acesso, abriu, dados.Fatias, dados.Flags)
                 };
 
         private static LiberacaoDaFatiaDto? LiberacaoDaFatia(LiberacaoDaLeitura? dados, string codigo)

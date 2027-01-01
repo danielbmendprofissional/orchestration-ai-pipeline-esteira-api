@@ -19,6 +19,8 @@ namespace Esteira.Data.Aplicacoes
             public DateTime Quando { get; init; }
             public string Usuario { get; init; } = default!;
             public string? UsuarioNome { get; init; }
+            // O nome que a tela mostra; existe para `sort=quemNome` ordenar por ele.
+            public string QuemNome { get; init; } = default!;
             public OrigemAuditoria Origem { get; init; }
             public CategoriaAuditoria Categoria { get; init; }
             public AcaoAuditoria Acao { get; init; }
@@ -54,6 +56,7 @@ namespace Esteira.Data.Aplicacoes
                     Quando = r.Quando,
                     Usuario = r.Usuario,
                     UsuarioNome = r.UsuarioNome,
+                    QuemNome = r.UsuarioNome ?? r.Usuario,
                     Origem = r.Origem,
                     Categoria = r.Categoria,
                     Acao = r.Acao,

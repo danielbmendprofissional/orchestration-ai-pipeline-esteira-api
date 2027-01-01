@@ -120,6 +120,29 @@ namespace Esteira.Integration.Tests.Aplicacoes
             (await GetAsync(_ligada, "/api/v1/auditoria", null)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         }
 
+        [Theory, DisplayName("sort por título de coluna: quando, quem, categoria, objeto e Aplicação, no banco")]
+        [InlineData("quando", "B1,A2")]
+        [InlineData("quemNome", "A2,B1")]
+        [InlineData("objetoCodigo", "A2,B1")]
+        [InlineData("aplicacaoNome", "A2,B1")]
+        [InlineData("categoria", null)]
+        public async Task OrdenaPelaColuna(string coluna, string? esperado)
+        {
+            var sub = SubUnico("ordena");
+            var a = await AplicacaoAsync("Alfa", sub);
+            var b = await AplicacaoAsync("Beta", sub);
+            var t = DateTime.UtcNow;
+            await RegistroAsync(b.Id, objetoCodigo: "B1", nome: "Zuleica", quando: t.AddMinutes(-10));
+            await RegistroAsync(a.Id, objetoCodigo: "A2", nome: "Ana", quando: t);
+
+            var lista = await ListaAsync(sub, $"?sort={coluna}&order=asc");
+
+            if (esperado is null)
+                Objetos(lista).Should().HaveCount(2);
+            else
+                Objetos(lista).Should().Equal(esperado.Split(','));
+        }
+
         [Fact, DisplayName("2 e 4: pessoa vê só registros das Aplicações em que tem papel, do mais recente para o mais antigo")]
         public async Task Pessoa_VeSoAsSuas_Ordenado()
         {

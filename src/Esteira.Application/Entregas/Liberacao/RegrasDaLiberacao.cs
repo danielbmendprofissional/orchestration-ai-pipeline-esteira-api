@@ -12,6 +12,15 @@ namespace Esteira.Application.Entregas.Liberacao
             => fluxo.Operavel && acesso.Pode(OperacaoAplicacao.LiberarFatia)
                 && estado.Estado == EstadoEntrega.PublicadaAguardandoLiberacao && (!leitorAbriu || acesso.EhMor);
 
+        // Liberar depois (ligar a Fatia de novo): decisão da Liberação já tomada e alguma Fatia com flag do Fluxo aguardando ou liberada em parte,
+        // sem pipeline aplicando; quem abriu não libera, exceto o MOR. As mesmas condições de LiberarDepoisAsync.
+        public static bool PodeLiberarDepois(
+            FluxoEntity fluxo, bool decidida, AcessoAplicacao acesso, bool leitorAbriu,
+            IReadOnlyList<LiberacaoDaFatiaEntity> liberacoes, IReadOnlyList<FlagDoAmbienteEntity> flags)
+            => fluxo.Operavel && decidida && acesso.Pode(OperacaoAplicacao.LiberarFatia) && (!leitorAbriu || acesso.EhMor)
+                && FatiasComFlag(fluxo, liberacoes).Any(l => l.PodeLiberarDepois().IsSuccess
+                    && (Linha(fluxo, l, flags) is not { } linha || linha.PodeComandar().IsSuccess));
+
         // Reexecutar a Liberação: o mesmo papel de liberar, com alguma Fatia com flag do Fluxo em falha-ao-liberar.
         public static bool PodeReexecutar(FluxoEntity fluxo, AcessoAplicacao acesso, IReadOnlyList<LiberacaoDaFatiaEntity> liberacoes)
             => fluxo.Operavel && acesso.Pode(OperacaoAplicacao.LiberarFatia)
