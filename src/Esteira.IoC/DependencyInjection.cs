@@ -145,6 +145,7 @@ namespace Esteira.IoC
             services.AddScoped<ConclusaoDaAcaoBot>();
             services.AddScoped<ExecutorDeAcaoBot>();
             services.AddScoped<ConsultaDePipelines>();
+            services.AddScoped<Esteira.Application.Entregas.Execucoes.IProjetoNoGitLabQuery, Esteira.Data.Entregas.ProjetoNoGitLabQuery>();
             services.AddScoped<Esteira.Application.Eventos.IPipelinesPendentesQuery, Esteira.Data.Eventos.PipelinesPendentesQuery>();
             services.AddScoped<Esteira.Application.Eventos.ConferenciaDePipelines>();
             services.AddScoped<Esteira.Application.Entregas.Orquestracao.LiberadorDoQaDependente>();

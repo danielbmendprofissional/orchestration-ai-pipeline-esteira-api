@@ -48,7 +48,9 @@ namespace Esteira.Application.Eventos
         IOcupacaoAmbienteRepositorio? ocupacoes = null,
         IOpcoesDaOrquestracao? opcoesDaOrquestracao = null,
         Esteira.Application.Entregas.Liberacao.IControleDeFlags? controleDeFlags = null,
-        Esteira.Application.Entregas.Rollback.IRollbackDeProducao? rollbackDeProducao = null) : ITratadorDeWebhookGitLab
+        Esteira.Application.Entregas.Rollback.IRollbackDeProducao? rollbackDeProducao = null,
+        Esteira.Application.Entregas.Execucoes.ILeitorDeExecucao? execucoes = null,
+        Esteira.Application.Entregas.Execucoes.IProjetoNoGitLabQuery? projetosNoGitLab = null) : ITratadorDeWebhookGitLab
     {
         public const string EventoPipeline = "Pipeline Hook";
         public const string EventoMergeRequest = "Merge Request Hook";
@@ -154,8 +156,22 @@ namespace Esteira.Application.Eventos
                     ?? await acoes.ObterPorPipelineAsync(projeto.ProjetoId, pipelineId, TipoAcaoBot.AplicarFlags, ct);
                 if (acao?.FluxoId is not { } fluxoId)
                     return Result<bool>.Sucesso(false);
+                // O job que só registrava o resultado passou no retry: sai o aviso.
+                if (sucesso && acao.Estado == EstadoAcaoBot.Confirmada && acao.CodigoErro == AcaoBotEntity.ResultadoNaoRegistrado)
+                {
+                    acao.ConfirmarRegistro((relogio ?? TimeProvider.System).GetUtcNow().UtcDateTime);
+                    await unitOfWork.CommitAsync();
+                    return Result<bool>.Sucesso(true);
+                }
                 if ((!sucesso && !falha) || acao.Estado != EstadoAcaoBot.Executando)
                     return Result<bool>.Sucesso(true);
+
+                // Deploy e smoke passaram e só o registro falhou: a Fatia fica como a pipeline a deixou, com aviso.
+                if (falha && await SoORegistroFalhouAsync(projeto, pipelineId, ct))
+                {
+                    acao.MarcarResultadoNaoRegistrado();
+                    (sucesso, falha) = (true, false);
+                }
 
                 var fim = await controleDeFlags.AoFimDaPipelineAsync(acao, sucesso, ct);
                 if (!fim.IsSuccess)
@@ -200,6 +216,16 @@ namespace Esteira.Application.Eventos
             }
 
             return Result<bool>.Sucesso(true);
+        }
+
+        // Sem conseguir ler a pipeline, vale o que o GitLab disse: falhou.
+        private async Task<bool> SoORegistroFalhouAsync(ProjetoDoWebhook projeto, long pipelineId, CancellationToken ct)
+        {
+            if (execucoes is null || projetosNoGitLab is null || await projetosNoGitLab.ObterAsync(projeto.ProjetoPublicId, ct) is not { } noGitLab)
+                return false;
+
+            var lida = await execucoes.LerAsync(noGitLab, pipelineId, ct);
+            return lida.IsSuccess && lida.Value.SoORegistroFalhou;
         }
 
         private const string CodigoRollbackFalhou = "rollback.pipeline-falhou";

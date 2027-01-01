@@ -5,7 +5,8 @@ using Microsoft.Extensions.Logging;
 namespace Esteira.Application.Eventos
 {
     // Pipeline cujo fim a Esteira ainda espera. Só identificadores e caminhos já cadastrados.
-    public sealed record PipelinePendente(string Caminho, string GrupoCaminho, long ProjetoGitLabId, long PipelineId);
+    // SoSucesso: a pipeline já terminou com aviso; só interessa o dia em que o retry dela passar.
+    public sealed record PipelinePendente(string Caminho, string GrupoCaminho, long ProjetoGitLabId, long PipelineId, bool SoSucesso = false);
 
     // Porta de leitura: Etapas executando, Ações `liberar`/`aplicar-flags`/`reverter` executando e rótulos sem resultado.
     // O `abrir-review` fica fora: tem a própria ConsultaDePipelines, com prazo.
@@ -31,7 +32,7 @@ namespace Esteira.Application.Eventos
             }
 
             var status = pipeline.Value.Status;
-            if (!StatusFinais.Contains(status))
+            if (!StatusFinais.Contains(status) || (pendente.SoSucesso && status != "success"))
                 return;
 
             var corpo = JsonSerializer.Serialize(new

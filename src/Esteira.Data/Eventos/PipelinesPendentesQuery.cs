@@ -23,11 +23,14 @@ namespace Esteira.Data.Eventos
                                 select new PipelinePendente(p.Caminho, p.GrupoGitLabCaminho, p.ProjetoGitLabId, e.PipelineGitLabId!.Value))
                 .ToListAsync(cancellationToken);
 
+            var limiteDoRegistro = DateTime.UtcNow.AddDays(-7);
             var acoes = await (from a in contexto.Set<AcaoBotEntity>()
                                join p in projetos on a.ProjetoId equals p.Id
-                               where a.PipelineId != null && a.Estado == EstadoAcaoBot.Executando
+                               where a.PipelineId != null && (a.Estado == EstadoAcaoBot.Executando
+                                       || (a.CodigoErro == AcaoBotEntity.ResultadoNaoRegistrado && a.AtualizadaEm > limiteDoRegistro))
                                    && (a.Tipo == TipoAcaoBot.Liberar || a.Tipo == TipoAcaoBot.AplicarFlags || a.Tipo == TipoAcaoBot.Reverter)
-                               select new PipelinePendente(p.Caminho, p.GrupoGitLabCaminho, p.ProjetoGitLabId, a.PipelineId!.Value))
+                               select new PipelinePendente(p.Caminho, p.GrupoGitLabCaminho, p.ProjetoGitLabId, a.PipelineId!.Value,
+                                   a.CodigoErro == AcaoBotEntity.ResultadoNaoRegistrado))
                 .ToListAsync(cancellationToken);
 
             // O resultado do rótulo fica no Fluxo, não no estado da Ação.

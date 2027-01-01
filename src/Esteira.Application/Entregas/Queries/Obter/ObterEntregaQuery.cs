@@ -100,7 +100,9 @@ namespace Esteira.Application.Entregas.Queries.Obter
 
     // E7.6: o flag de produção da Fatia no Projeto do Fluxo. Estado: aplicado, aplicando ou falhou; Divergente: o cluster difere do banco.
     public sealed record FlagDeProducaoDto(string Fatia, bool Ligado, string Estado, bool Divergente,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PipelineUrl = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PipelineUrl = null,
+        // Deploy e smoke passaram, mas a pipeline não conseguiu registrar o resultado.
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? ResultadoNaoRegistrado = null);
 
     public sealed record PuladaDto(string? Por, string? Motivo);
 
@@ -262,7 +264,8 @@ namespace Esteira.Application.Entregas.Queries.Obter
                     OcupadoPor(o, naFila, f),
                     PublicIdDoFluxo(o, f.SuperadoPorFluxoId),
                     e4b ? VersaoDoFluxo(f, projeto, o) : null,
-                    FlagsDeProducao(dadosE7, f, codigo => MontarUrl(projeto?.Caminho, PipelineDaLiberacao(o, f.Id, codigo))),
+                    FlagsDeProducao(dadosE7, f, codigo => MontarUrl(projeto?.Caminho, AcaoDaLiberacao(o, f.Id, codigo)?.PipelineId),
+                        codigo => AcaoDaLiberacao(o, f.Id, codigo)?.CodigoErro == AcaoBotEntity.ResultadoNaoRegistrado),
                     e6 ? LeituraDoCancelamentoERollback.Cancelamento(f) : null,
                     e6 ? LeituraDoCancelamentoERollback.Rollback(f, rollbacks, MontarUrl(projeto?.Caminho, PipelineDoRollback(o, f.Id))) : null,
                     e6 ? LeituraDoCancelamentoERollback.Alvo(f, contextoE6) : null,
@@ -310,15 +313,17 @@ namespace Esteira.Application.Entregas.Queries.Obter
                 : null;
 
         // A Ação mais nova manda: ainda sem pipeline (esperando o outro Projeto), não há link, em vez do link da anterior.
-        private static long? PipelineDaLiberacao(OrquestracaoDaLeitura? o, long fluxoId, string codigo)
+        private static AcaoBotEntity? AcaoDaLiberacao(OrquestracaoDaLeitura? o, long fluxoId, string codigo)
             => o?.Liberacoes?.Where(a => a.FluxoId == fluxoId
                     && (a.Comentario ?? string.Empty).Split(',', StringSplitOptions.TrimEntries).Contains(codigo, StringComparer.OrdinalIgnoreCase))
-                .OrderByDescending(a => a.PedidaEm).ThenByDescending(a => a.Id).FirstOrDefault()?.PipelineId;
+                .OrderByDescending(a => a.PedidaEm).ThenByDescending(a => a.Id).FirstOrDefault();
 
-        private static IReadOnlyList<FlagDeProducaoDto>? FlagsDeProducao(LiberacaoDaLeitura? dados, FluxoEntity fluxo, Func<string, string?> pipeline)
+        private static IReadOnlyList<FlagDeProducaoDto>? FlagsDeProducao(
+            LiberacaoDaLeitura? dados, FluxoEntity fluxo, Func<string, string?> pipeline, Func<string, bool> semRegistro)
             => dados?.Flags.Where(x => x.ProjetoId == fluxo.ProjetoId && fluxo.Fatias.Any(f => f.ComFlag && f.CodigoFatia.Equals(x.CodigoFatia, StringComparison.OrdinalIgnoreCase)))
                 .OrderBy(x => x.CodigoFatia, StringComparer.Ordinal)
-                .Select(x => new FlagDeProducaoDto(x.CodigoFatia, x.Ligado, EnumKebab.Texto(x.Estado), dados.Divergentes.Contains((x.ProjetoId, x.CodigoFatia)), pipeline(x.CodigoFatia))).ToList();
+                .Select(x => new FlagDeProducaoDto(x.CodigoFatia, x.Ligado, EnumKebab.Texto(x.Estado), dados.Divergentes.Contains((x.ProjetoId, x.CodigoFatia)), pipeline(x.CodigoFatia),
+                    semRegistro(x.CodigoFatia) ? true : null)).ToList();
 
         // E4b: as duas permissões novas saem do predicado único das rotas (RegrasDaVersao).
         private static PermissoesDoFluxoDto PermissoesDaVersao(

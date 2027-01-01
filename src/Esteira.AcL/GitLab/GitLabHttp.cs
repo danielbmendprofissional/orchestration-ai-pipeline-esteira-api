@@ -27,7 +27,7 @@ namespace Esteira.AcL.GitLab
     // Adaptador da porta IGitLab sobre a REST v4: leitura (GET) e escrita da Ação do bot. O token do bot vai só no
     // header PRIVATE-TOKEN de cada pedido; o token de trigger criado na hora vai só no corpo do disparo da pipeline.
     // Nenhum dos dois entra em mensagem de erro, retorno ou log.
-    public sealed class GitLabHttp(HttpClient http, IOptions<GitLabOptions> opcoes, ILogger<GitLabHttp> log) : IGitLab, IHistoricoDoGitLab
+    public sealed partial class GitLabHttp(HttpClient http, IOptions<GitLabOptions> opcoes, ILogger<GitLabHttp> log) : IGitLab, IHistoricoDoGitLab
     {
         private const int PorPagina = 100;
         private const int MaximoDePaginas = 50;

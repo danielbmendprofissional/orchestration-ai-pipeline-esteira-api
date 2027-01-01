@@ -177,7 +177,22 @@ namespace Esteira.Domain.Fatias
 
         public Result Iniciar(DateTime quando) => Transitar(EstadoAcaoBot.Pedida, EstadoAcaoBot.Executando, quando, null);
 
-        public Result Confirmar(DateTime quando) => Transitar(EstadoAcaoBot.Executando, EstadoAcaoBot.Confirmada, quando, null);
+        // A marca de resultado não registrado atravessa a confirmação: a pipeline fez o que tinha de fazer, só não avisou a Esteira.
+        public const string ResultadoNaoRegistrado = "pipeline.resultado-nao-registrado";
+
+        public Result Confirmar(DateTime quando)
+            => Transitar(EstadoAcaoBot.Executando, EstadoAcaoBot.Confirmada, quando, CodigoErro == ResultadoNaoRegistrado ? CodigoErro : null);
+
+        public void MarcarResultadoNaoRegistrado() => CodigoErro = ResultadoNaoRegistrado;
+
+        public void ConfirmarRegistro(DateTime quando)
+        {
+            if (CodigoErro != ResultadoNaoRegistrado)
+                return;
+
+            CodigoErro = null;
+            AtualizadaEm = quando;
+        }
 
         public Result Falhar(string? codigoErro, DateTime quando) => Transitar(EstadoAcaoBot.Executando, EstadoAcaoBot.Falhou, quando, codigoErro);
 

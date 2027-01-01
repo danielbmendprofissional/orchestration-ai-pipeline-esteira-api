@@ -28,6 +28,16 @@ namespace Esteira.IoC
                     cliente.BaseAddress = url;
             });
 
+            // Jobs e linhas [ERRO] de uma pipeline. Sem redirecionamento automático: o token do bot não segue para outro host.
+            services.AddHttpClient<IExecucoesDoGitLab, GitLabHttp>(cliente =>
+            {
+                cliente.Timeout = TimeSpan.FromSeconds(10);
+                if (Uri.TryCreate(configuration[$"{GitLabOptions.Secao}:Url"]?.TrimEnd('/') + "/", UriKind.Absolute, out var url))
+                    cliente.BaseAddress = url;
+            }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+
+            services.AddScoped<Esteira.Application.Entregas.Execucoes.ILeitorDeExecucao, Esteira.Application.Entregas.Execucoes.LeitorDeExecucao>();
+
             // T1.4: hooks do projeto (registro do webhook), mesmo token do bot do grupo.
             services.AddHttpClient<IGitLabHooks, GitLabHooksHttp>(cliente =>
             {

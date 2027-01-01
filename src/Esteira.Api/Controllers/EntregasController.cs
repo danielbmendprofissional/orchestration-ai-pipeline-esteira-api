@@ -1,3 +1,4 @@
+using Esteira.Application.Entregas.Execucoes;
 using Esteira.Api.Erros;
 using Esteira.Api.Features;
 using Esteira.Application.Entregas.Aprovacoes;
@@ -230,6 +231,26 @@ namespace Esteira.Api.Controllers
         [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
         public async Task<Result> ReaplicarRotulo(Guid entregaId, Guid fluxoId, CancellationToken cancellationToken)
             => await mediator.Send(new ReaplicarRotuloCommand(entregaId, fluxoId), cancellationToken);
+
+        // Passos e linhas [ERRO] da pipeline da Etapa (?etapa=) ou do flag de uma Fatia (?fatia=). Quem vê a Entrega vê.
+        [HttpGet("{entregaId:guid}/fluxos/{fluxoId:guid}/execucao")]
+        [FeatureFlag("E4")]
+        [ProducesResponseType<ExecucaoDto>(StatusCodes.Status200OK)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        public async Task<Result<ExecucaoDto>> ObterExecucao(Guid entregaId, Guid fluxoId, [FromQuery] string? etapa, [FromQuery] string? fatia, CancellationToken cancellationToken)
+            => await mediator.Send(new ObterExecucaoQuery(new AlvoDaExecucao(entregaId, fluxoId, etapa, fatia)), cancellationToken);
+
+        // Repete só o job que falhou ao registrar o resultado da Liberação; nada é publicado de novo.
+        [HttpPost("{entregaId:guid}/fluxos/{fluxoId:guid}/execucao/registrar")]
+        [FeatureFlag("E4")]
+        [ProducesResponseType(StatusCodes.Status204NoContent)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status404NotFound)]
+        [ProducesResponseType<RespostaDeErro>(StatusCodes.Status409Conflict)]
+        public async Task<Result> RegistrarResultadoDeNovo(Guid entregaId, Guid fluxoId, [FromQuery] string? fatia, CancellationToken cancellationToken)
+            => await mediator.Send(new RegistrarResultadoDeNovoCommand(new AlvoDaExecucao(entregaId, fluxoId, null, fatia)), cancellationToken);
 
         // E5.2: Notas de entrega do Fluxo. Qualquer papel na Aplicação ou MOR lê; sem papel e inexistente respondem o mesmo 404.
         // `estado`: indisponivel (hml não começou) | pendente | pronta. Features:E4 e Features:E5 ligadas, senão 404.
