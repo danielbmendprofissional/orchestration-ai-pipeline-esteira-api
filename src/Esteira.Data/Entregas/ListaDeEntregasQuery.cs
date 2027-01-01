@@ -84,15 +84,17 @@ namespace Esteira.Data.Entregas
             return consulta;
         }
 
-        // Rollback rodando ou falho ainda pede ação: a encerrada volta para Abertas. Concluído, ela fica em Concluídas.
+        // Rollback ou flag rodando ou falho ainda pede ação: a encerrada volta para Abertas. Terminado, ela volta para Concluídas.
         private IQueryable<EntregaEntity> DoGrupo(IQueryable<EntregaEntity> consulta, string grupo)
         {
             var rollbacks = contexto.Set<RollbackDoProjetoEntity>();
+            var comFlagPendente = ComFlagPendente(contexto);
             return grupo switch
             {
                 GruposDeEntrega.Abertas => EmAndamento(contexto, consulta),
                 GruposDeEntrega.Concluidas => consulta.Where(e => e.Situacao == SituacaoEntrega.Encerrada
                     && !(e.Fluxos.Any() && e.Fluxos.All(f => f.SuperadoEm != null))
+                    && !comFlagPendente.Contains(e.Id)
                     && !e.Fluxos.Any(f => f.RevertidoEm != null && rollbacks.Any(r => r.ProjetoId == f.ProjetoId && r.EncerradoEm == null && r.Estado != EstadoDoRollback.Concluido))),
                 GruposDeEntrega.Canceladas => consulta.Where(e => e.Situacao == SituacaoEntrega.Cancelada
                     || (e.Situacao == SituacaoEntrega.Encerrada && e.Fluxos.Any() && e.Fluxos.All(f => f.SuperadoEm != null))),
@@ -100,13 +102,28 @@ namespace Esteira.Data.Entregas
             };
         }
 
-        // "Abertas" para a lista e o painel: a Entrega aberta e a encerrada com rollback ainda em andamento.
+        // As Entregas com o flag de alguma Fatia sendo ligado ou desligado em produção, ou que falhou nisso.
+        private static IQueryable<long> ComFlagPendente(EsteiraReadContext contexto)
+        {
+            var flags = contexto.Set<FlagDoAmbienteEntity>();
+            var entregas = contexto.Set<EntregaEntity>();
+            return contexto.Set<LiberacaoDaFatiaEntity>()
+                .Where(l => l.Estado != EstadoLiberacao.Excluida
+                    && (l.Estado == EstadoLiberacao.Liberando || l.Estado == EstadoLiberacao.FalhaAoLiberar
+                        || flags.Any(f => f.CodigoFatia == l.CodigoFatia && (f.Estado == EstadoDoFlag.Aplicando || f.Estado == EstadoDoFlag.Falhou)
+                            && entregas.Any(e => e.Id == l.EntregaId && e.Fluxos.Any(x => x.ProjetoId == f.ProjetoId)))))
+                .Select(l => l.EntregaId);
+        }
+
+        // "Abertas" para a lista e o painel: a Entrega aberta e a encerrada com rollback ou flag ainda em andamento.
         internal static IQueryable<EntregaEntity> EmAndamento(EsteiraReadContext contexto, IQueryable<EntregaEntity> consulta)
         {
             var rollbacks = contexto.Set<RollbackDoProjetoEntity>();
+            var comFlagPendente = ComFlagPendente(contexto);
             return consulta.Where(e => e.Situacao == SituacaoEntrega.Aberta
                 || (e.Situacao == SituacaoEntrega.Encerrada
-                    && e.Fluxos.Any(f => f.RevertidoEm != null && rollbacks.Any(r => r.ProjetoId == f.ProjetoId && r.EncerradoEm == null && r.Estado != EstadoDoRollback.Concluido))));
+                    && (comFlagPendente.Contains(e.Id)
+                        || e.Fluxos.Any(f => f.RevertidoEm != null && rollbacks.Any(r => r.ProjetoId == f.ProjetoId && r.EncerradoEm == null && r.Estado != EstadoDoRollback.Concluido)))));
         }
 
         // As Entregas da página, na ordem dela, lidas em lote.
@@ -141,13 +158,17 @@ namespace Esteira.Data.Entregas
             var liberacoes = (await contexto.Set<LiberacaoDaFatiaEntity>().Where(l => ids.Contains(l.EntregaId)).ToListAsync(ct))
                 .ToLookup(l => l.EntregaId);
 
+            var flags = await contexto.Set<FlagDoAmbienteEntity>()
+                .Where(f => projetoIds.Contains(f.ProjetoId) && f.Estado != EstadoDoFlag.Aplicado).ToListAsync(ct);
+
             return ids.Select(id =>
             {
                 var entrega = entregas[id];
                 var aplicacao = aplicacoes[entrega.AplicacaoId];
                 var dela = entrega.Fluxos.Select(f => f.ProjetoId).ToHashSet();
                 return new EntregaDaLista(entrega, aplicacao.PublicId, aplicacao.Nome, projetos.Where(p => dela.Contains(p.Id)).ToList(),
-                    emFila, rollbacks.Where(r => dela.Contains(r.ProjetoId)).ToList(), liberacoes[id].ToList());
+                    emFila, rollbacks.Where(r => dela.Contains(r.ProjetoId)).ToList(), liberacoes[id].ToList(),
+                    flags.Where(f => dela.Contains(f.ProjetoId)).ToList());
             }).ToList();
         }
     }

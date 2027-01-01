@@ -127,6 +127,28 @@ namespace Esteira.Integration.Tests.Entregas
             (await CodigoAsync(r422)).Should().Be("liberacao.fatia-invalida");
         }
 
+        [Fact, DisplayName("a Entrega concluída volta para Abertas enquanto o flag é ligado, com o que está em execução")]
+        public async Task ConcluidaVoltaParaAbertas()
+        {
+            var c = await CenaAsync();
+            await using (var ctx = ContextoDoCadastro.Novo(_infra))
+            {
+                var entrega = await ctx.Set<EntregaEntity>().SingleAsync(e => e.Id == c.Base.Pipeline.Entrega.Id, Ct);
+                ctx.Entry(entrega).Property(e => e.Situacao).CurrentValue = SituacaoEntrega.Encerrada;
+                await ctx.SaveChangesAsync(Ct);
+            }
+            var comLista = _ligada.WithWebHostBuilder(b => b.UseSetting("Features:E1c", "true"));
+            var sessao = await SessaoAsync(comLista, c.Negocio);
+            async Task<System.Text.Json.Nodes.JsonArray> ListaAsync(string grupo)
+                => (await JsonAsync(await EnviarAsync(comLista, HttpMethod.Get, $"/api/v1/entregas?grupo={grupo}&aplicacaoId={c.Base.AplicacaoId}", sessao))).AsArray();
+
+            (await ListaAsync("abertas")).Should().BeEmpty();
+            (await EnviarAsync(comLista, HttpMethod.Post, Liberar(c), sessao, new { })).StatusCode.Should().Be(HttpStatusCode.Accepted);
+
+            (await ListaAsync("abertas")).Should().ContainSingle().Which!["flag"]!.GetValue<string>().Should().Be("ligando");
+            (await ListaAsync("concluidas")).Should().BeEmpty();
+        }
+
         [Fact, DisplayName("3: Aprovador de negócio libera: 202 {codigoFatia, estado}, flag ligado e aplicando, Fatia liberando com LiberadaDepois e Ação AplicarFlags; o 2º comando é 409")]
         public async Task Libera()
         {

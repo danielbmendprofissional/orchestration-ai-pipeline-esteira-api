@@ -14,7 +14,7 @@ namespace Esteira.Application.Entregas.Queries.Listar
     public sealed record EntregaDaLista(
         EntregaEntity Entrega, Guid AplicacaoPublicId, string AplicacaoNome, IReadOnlyList<ProjetoDoFluxo> Projetos,
         IReadOnlyCollection<long>? FluxosEmFila = null, IReadOnlyList<RollbackDoProjetoEntity>? Rollbacks = null,
-        IReadOnlyList<LiberacaoDaFatiaEntity>? Liberacoes = null);
+        IReadOnlyList<LiberacaoDaFatiaEntity>? Liberacoes = null, IReadOnlyList<FlagDoAmbienteEntity>? Flags = null);
 
     // As abas da lista, pela situação gravada: a Encerrada com todos os Fluxos superados conta em `canceladas`.
     public static class GruposDeEntrega
@@ -46,7 +46,9 @@ namespace Esteira.Application.Entregas.Queries.Listar
     public sealed record EntregaNaListaDto(
         Guid Id, string? Nome, IdNomeDto Aplicacao, string Situacao, string Estado, string? VezDe, DateTime AtualizadaEm,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Liberacao,
-        IReadOnlyList<string> Fatias, IReadOnlyList<FluxoNaListaDto> Fluxos, string Tipo = "normal");
+        IReadOnlyList<string> Fatias, IReadOnlyList<FluxoNaListaDto> Fluxos, string Tipo = "normal",
+        // A Entrega concluída com o flag de uma Fatia em execução em produção: `ligando`, `desligando` ou `falha`.
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Flag = null);
 
     public sealed record ListarEntregasQuery(
         PaginacaoDto Paginacao, string? Grupo = null, IReadOnlyList<Guid>? AplicacaoIds = null, string? Busca = null)
@@ -125,7 +127,19 @@ namespace Esteira.Application.Entregas.Queries.Listar
                 entrega.Fluxos.SelectMany(f => f.Fatias).Select(f => f.CodigoFatia).Distinct().Order(StringComparer.Ordinal).ToList(),
                 entrega.Fluxos.OrderBy(f => f.Id)
                     .Select(f => Fluxo(f, projetos.GetValueOrDefault(f.ProjetoId), regra.DoFluxo(f, emFila.Contains(f.Id), rollbacks), regra.E6 && f.Cancelado)).ToList(),
-                EnumKebab.Texto(entrega.Tipo));
+                EnumKebab.Texto(entrega.Tipo),
+                entrega.Situacao == SituacaoEntrega.Encerrada ? Flag(liberacoes, lida.Flags ?? []) : null);
+        }
+
+        private static string? Flag(IReadOnlyList<LiberacaoDaFatiaEntity> liberacoes, IReadOnlyList<FlagDoAmbienteEntity> flags)
+        {
+            var dela = liberacoes.Where(l => l.Estado != EstadoLiberacao.Excluida).ToList();
+            var emCurso = flags.Where(f => dela.Any(l => l.CodigoFatia == f.CodigoFatia)).ToList();
+            if (emCurso.Any(f => f.Estado == EstadoDoFlag.Falhou) || dela.Any(l => l.Estado == EstadoLiberacao.FalhaAoLiberar))
+                return "falha";
+            if (emCurso.Any(f => f.Estado == EstadoDoFlag.Aplicando && f.Ligado) || dela.Any(l => l.Estado == EstadoLiberacao.Liberando))
+                return "ligando";
+            return emCurso.Any(f => f.Estado == EstadoDoFlag.Aplicando) ? "desligando" : null;
         }
 
         // Resumo das Liberações das Fatias da Entrega: a falha primeiro, depois o que está sendo aplicado e o que aguarda. `liberada` só com
