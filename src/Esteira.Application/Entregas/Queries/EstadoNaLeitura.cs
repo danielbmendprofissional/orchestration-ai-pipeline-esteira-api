@@ -23,7 +23,8 @@ namespace Esteira.Application.Entregas.Queries
                 return entrega.EstadoSemLiberacao(emRollback);
 
             var estado = entrega.EstadoComLiberacao([.. liberacoes.Where(l => l.DecididaEm is not null && !l.LiberadaDepois).Select(l => l.Estado)], emRollback);
-            return estado.Estado != EstadoEntrega.EmRollback && TodasExcluidas(entrega, liberacoes)
+            // O que foi à produção e voltou continua dito: excluir a Fatia depois não esconde o rollback.
+            return estado.Estado is not (EstadoEntrega.EmRollback or EstadoEntrega.Revertida) && TodasExcluidas(entrega, liberacoes)
                 ? new EstadoDaEntrega(EstadoEntrega.Excluida, null)
                 : estado;
         }

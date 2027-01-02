@@ -139,7 +139,11 @@ namespace Esteira.Application.Entregas.Queries.Obter
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AguardaProjeto = null,
         // ADR-0028: ids dos Projetos de que o deste Fluxo depende (o front depende da API); omitido quando não depende de ninguém.
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<Guid>? DependeDe = null,
-        bool AguardandoGitLab = false);
+        bool AguardandoGitLab = false,
+        // Os horários e a versão que voltou, para a linha do tempo da Entrega; só no Fluxo com rollback.
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DatasDoRollbackDto? DatasDoRollback = null);
+
+    public sealed record DatasDoRollbackDto(DateTime PedidoEm, DateTime? ConcluidoEm, string? VersaoAtual = null);
 
     public sealed record AlvoDoRollbackDto(string Sha, string? Versao);
 
@@ -276,7 +280,8 @@ namespace Esteira.Application.Entregas.Queries.Obter
                     espera is { } outro ? projetos.GetValueOrDefault(outro)?.Nome ?? string.Empty : null,
                     arestas.Where(a => a.ProjetoId == f.ProjetoId && projetos.ContainsKey(a.DependeDeProjetoId))
                         .Select(a => projetos[a.DependeDeProjetoId]!.PublicId).ToList() is { Count: > 0 } dependeDe ? dependeDe : null,
-                    EsperaDoGitLab.De(f, o?.Escritas, agora));
+                    EsperaDoGitLab.De(f, o?.Escritas, agora),
+                    e6 ? LeituraDoCancelamentoERollback.Datas(f, contextoE6) : null);
             }).ToList();
 
             return Result<EntregaDto>.Sucesso(new EntregaDto(

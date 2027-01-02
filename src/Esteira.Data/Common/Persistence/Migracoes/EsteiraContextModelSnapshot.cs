@@ -1798,7 +1798,7 @@ namespace Esteira.Data.Common.Persistence.Migracoes
 
                     b.HasIndex("ProjetoId")
                         .IsUnique()
-                        .HasFilter("\"EncerradoEm\" IS NULL");
+                        .HasFilter("\"EncerradoEm\" IS NULL AND \"Estado\" <> 'concluido'");
 
                     b.HasIndex("PublicId")
                         .IsUnique();

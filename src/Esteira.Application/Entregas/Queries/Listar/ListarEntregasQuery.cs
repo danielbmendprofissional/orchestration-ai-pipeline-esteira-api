@@ -19,16 +19,21 @@ namespace Esteira.Application.Entregas.Queries.Listar
     // As abas da lista, pela situação gravada: a Encerrada com todos os Fluxos superados conta em `canceladas`.
     public static class GruposDeEntrega
     {
-        public const string Abertas = "abertas", Concluidas = "concluidas", Canceladas = "canceladas", Todas = "todas";
+        public const string Abertas = "abertas", Concluidas = "concluidas", Canceladas = "canceladas", Todas = "todas",
+            // Recortes que cruzam as abas de situação: teve rollback; é hotfix.
+            Rollback = "rollback", Hotfix = "hotfix";
 
-        public static bool Valido(string grupo) => grupo is Abertas or Concluidas or Canceladas or Todas;
+        public static bool Valido(string grupo) => grupo is Abertas or Concluidas or Canceladas or Todas or Rollback or Hotfix;
     }
 
     // AplicacaoIds vazio = sem filtro. O filtro só restringe o que o papel já deixa ver.
     public sealed record FiltroDeEntregas(string Grupo, IReadOnlyList<Guid> AplicacaoIds, string? Busca);
 
     // Uma contagem por aba da tela.
-    public sealed record ContagensDeEntregaDto(int Abertas, int Concluidas, int Canceladas, int Todas);
+    // `Rollback` só com Features:E6 e `Hotfix` só com Features:E3c (omitidos desligadas).
+    public sealed record ContagensDeEntregaDto(int Abertas, int Concluidas, int Canceladas, int Todas,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Rollback = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Hotfix = null);
 
     public interface IListaDeEntregasQuery
     {
@@ -67,14 +72,19 @@ namespace Esteira.Application.Entregas.Queries.Listar
                 return erro;
 
             var filtro = new FiltroDeEntregas(GruposDeEntrega.Todas, request.AplicacaoIds ?? [], request.Busca);
-            return Result<ContagensDeEntregaDto>.Sucesso(await query.ContarAsync(filtro, usuario.Id, usuario.EhMor, cancellationToken));
+            var contagens = await query.ContarAsync(filtro, usuario.Id, usuario.EhMor, cancellationToken);
+            return Result<ContagensDeEntregaDto>.Sucesso(contagens with
+            {
+                Rollback = EstadoNaLeitura.De(orquestracao).E6 ? contagens.Rollback : null,
+                Hotfix = orquestracao?.E3cLigada == true ? contagens.Hotfix : null
+            });
         }
 
         public async Task<Result<PaginaDto<EntregaNaListaDto>>> Handle(ListarEntregasQuery request, CancellationToken cancellationToken)
         {
             var grupo = string.IsNullOrEmpty(request.Grupo) ? GruposDeEntrega.Abertas : request.Grupo;
             if (!GruposDeEntrega.Valido(grupo))
-                return new Erro("entrega.grupo-invalido", "O grupo deve ser abertas, concluidas, canceladas ou todas.", TipoErro.Validation);
+                return new Erro("entrega.grupo-invalido", "O grupo deve ser abertas, concluidas, canceladas, rollback, hotfix ou todas.", TipoErro.Validation);
 
             if (BuscaInvalida(request.Busca) is { } erro)
                 return erro;

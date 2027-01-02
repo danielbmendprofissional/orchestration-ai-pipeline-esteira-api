@@ -18,6 +18,9 @@ namespace Esteira.Application.Entregas.Queries.Abertura
         // O SHA da maior versão e onde conferi-lo no GitLab.
         string? ShaEmProducao = null, long ProjetoGitLabId = 0, string? Grupo = null);
 
+    public sealed record RollbackNoAr(
+        Guid ProjetoId, DateTime Em, string PedidoPor, string Motivo, IReadOnlyList<string> Fatias, string? VersaoRevertida, string? VersaoAtual);
+
     // Leitura (EsteiraReadContext), por PublicId da Aplicação.
     public interface IAberturaQuery
     {
@@ -25,6 +28,9 @@ namespace Esteira.Application.Entregas.Queries.Abertura
 
         // E6.7: PublicId dos Projetos da Aplicação com rollback ainda não encerrado ("em rollback": não recebem Entrega nova).
         Task<IReadOnlyList<Guid>> ListarProjetosEmRollbackAsync(Guid aplicacaoPublicId, CancellationToken cancellationToken = default);
+
+        // O último rollback de cada Projeto, quando concluído e sem nada publicado depois: a Abertura avisa e pede a confirmação.
+        Task<IReadOnlyList<RollbackNoAr>> ListarRollbacksNoArAsync(Guid aplicacaoPublicId, CancellationToken cancellationToken = default);
 
         // E6.7: códigos das Fatias canceladas com destino `reverter` (a limpeza delas ainda é devida): ficam fora da seleção de Entrega nova.
         Task<IReadOnlyList<string>> ListarFatiasALimparAsync(Guid aplicacaoPublicId, CancellationToken cancellationToken = default);
@@ -34,7 +40,8 @@ namespace Esteira.Application.Entregas.Queries.Abertura
     }
 
 
-    public sealed record ProjetoDaAberturaDto(Guid Id, string Nome, string? Repositorio, string? VersaoEmProducao, IReadOnlyList<Guid> DependeDe, bool EmRollback = false, bool TemHml = true);
+    public sealed record ProjetoDaAberturaDto(Guid Id, string Nome, string? Repositorio, string? VersaoEmProducao, IReadOnlyList<Guid> DependeDe, bool EmRollback = false, bool TemHml = true,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] RollbackNoAr? RollbackRevertido = null);
 
     // `Projetos`: Projetos do cadastro que a Fatia toca (Repositório do mapa -> Projeto da mesma stack). `EntregaId` preenchido = `EmEntrega`.
     public sealed record FatiaDaAberturaDto(
@@ -105,6 +112,7 @@ namespace Esteira.Application.Entregas.Queries.Abertura
             // E6.7: com Features:E6 desligada a leitura é a da E1a (nada de rollback, limpeza nem contract).
             var e6 = opcoes?.E6Ligada == true;
             var emRollback = e6 ? (await abertura.ListarProjetosEmRollbackAsync(app.Id, cancellationToken)).ToHashSet() : [];
+            var noAr = e6 ? (await abertura.ListarRollbacksNoArAsync(app.Id, cancellationToken) ?? []) : [];
             var aLimpar = e6 ? (await abertura.ListarFatiasALimparAsync(app.Id, cancellationToken)).Select(c => c.ToUpperInvariant()).ToHashSet() : [];
 
             // E8 (só com Features:E8): a Fatia com `FatiaExcluida` não é Pronta: fora da lista, da Conferência e das dependências.
@@ -125,7 +133,8 @@ namespace Esteira.Application.Entregas.Queries.Abertura
             return Result<AberturaDto>.Sucesso(new AberturaDto(
                 app.Id,
                 projetos.Select(p => new ProjetoDaAberturaDto(
-                    p.Id, p.Nome, p.Repositorio is { } r ? PainelErros.Texto(r) : null, MaiorVersao(p.Versoes), p.DependeDe, emRollback.Contains(p.Id), !p.HmlDesligado)).ToList(),
+                    p.Id, p.Nome, p.Repositorio is { } r ? PainelErros.Texto(r) : null, MaiorVersao(p.Versoes), p.DependeDe, emRollback.Contains(p.Id), !p.HmlDesligado,
+                    noAr.FirstOrDefault(r => r.ProjetoId == p.Id))).ToList(),
                 fatias,
                 new PermissoesDaAberturaDto(permissao.Pode(OperacaoAplicacao.AbrirEntrega)),
                 new AvisosDaAberturaDto(VaoJunto(prontas, emEntrega, porRepositorio), Limpezas(resultado.Fatias, porRepositorio, exclusoes),

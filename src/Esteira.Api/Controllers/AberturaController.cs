@@ -31,7 +31,7 @@ namespace Esteira.Api.Controllers
         // O cliente manda só códigos de Fatia; `ComFlag`, estado e Projetos tocados vêm do servidor.
         public sealed record FluxoDaAberturaRequest(Guid ProjetoId, string? TipoMudanca, List<string>? Fatias);
 
-        public sealed record AbrirEntregaRequest(string? Nome, List<FluxoDaAberturaRequest>? Fluxos);
+        public sealed record AbrirEntregaRequest(string? Nome, List<FluxoDaAberturaRequest>? Fluxos, bool RollbackConfirmado = false);
 
         [HttpPost("entregas")]
         [ProducesResponseType(StatusCodes.Status201Created)]
@@ -46,7 +46,8 @@ namespace Esteira.Api.Controllers
             var resultado = await mediator.Send(
                 new AbrirEntregaPorSelecaoCommand(
                     id, corpo?.Nome,
-                    corpo?.Fluxos?.Select(f => f is null ? null! : new FluxoDaSelecao(f.ProjetoId, f.TipoMudanca, f.Fatias)).ToList()),
+                    corpo?.Fluxos?.Select(f => f is null ? null! : new FluxoDaSelecao(f.ProjetoId, f.TipoMudanca, f.Fatias)).ToList(),
+                    corpo?.RollbackConfirmado ?? false),
                 cancellationToken);
 
             return resultado.IsSuccess

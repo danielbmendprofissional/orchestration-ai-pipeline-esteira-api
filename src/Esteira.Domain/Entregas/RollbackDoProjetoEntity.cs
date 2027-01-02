@@ -7,8 +7,8 @@ namespace Esteira.Domain.Entregas
     // Persistido como texto em kebab-case (pedido, executando, concluido, falhou).
     public enum EstadoDoRollback { Pedido, Executando, Concluido, Falhou }
 
-    // E6 (spec 11, "Dados"): o Rollback de produção de um Projeto para o Artefato anterior. No máximo um não encerrado por Projeto
-    // (índice único filtrado no banco): do pedido até a correção publicada o Projeto está "em rollback", inclusive com o rollback `falhou`.
+    // E6 (spec 11, "Dados"): o Rollback de produção de um Projeto para o Artefato anterior. No máximo um travando por Projeto
+    // (índice único filtrado no banco): o Projeto está "em rollback" enquanto ele roda ou `falhou`.
     // O token de concorrência (xmin) está na configuration.
     public sealed partial class RollbackDoProjetoEntity : EntityBase
     {
@@ -37,6 +37,9 @@ namespace Esteira.Domain.Entregas
         public long? ProximoDaCadeiaId { get; private set; }
 
         public bool Aberto => EncerradoEm is null;
+        // A trava do Projeto vale só enquanto o rollback roda ou falhou. Concluído e ainda `Aberto` (nada publicado depois), a próxima
+        // Abertura só avisa e pede a confirmação.
+        public bool Trava => Aberto && Estado != EstadoDoRollback.Concluido;
 
         public static Result<RollbackDoProjetoEntity> Pedir(
             long projetoId, long entregaId, long fluxoRevertidoId, long fluxoAlvoId, string shaAlvo,

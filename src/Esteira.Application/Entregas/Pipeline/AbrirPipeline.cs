@@ -91,7 +91,7 @@ namespace Esteira.Application.Entregas.Pipeline
         private static readonly Erro ProducaoNaoConcluida = new("pipeline.producao-nao-concluida", "A produção do Fluxo ainda não concluiu.", TipoErro.Conflict);
         private static readonly Erro SemAcaoDeFlag = new("pipeline.sem-acao-de-flag", "Não há Ação de liberação ou de flag em execução para este Fluxo.", TipoErro.Conflict);
         private static readonly Erro SemAcaoDeRollback = new("pipeline.sem-acao-de-rollback", "Não há Ação de rollback em execução para este Fluxo.", TipoErro.Conflict);
-        private static readonly Erro ProjetoEmRollback = new("pipeline.projeto-em-rollback", "O Projeto está em rollback: a correção precisa concluir a produção antes de outro Fluxo ser promovido.", TipoErro.Conflict);
+        private static readonly Erro ProjetoEmRollback = new("pipeline.projeto-em-rollback", "O Projeto está em rollback: espere o rollback terminar (ou reexecute, se falhou) antes de promover outro Fluxo.", TipoErro.Conflict);
         private const int TentativasDeReserva = 3;
         private static readonly Erro ConflitoDeGravacao = new("pipeline.conflito-de-gravacao", "Outra gravação concorrente no mesmo Fluxo; tente de novo.", TipoErro.Conflict);
         private static readonly Erro CorpoInvalido = new("pipeline.corpo-invalido", "O corpo da requisição é inválido.", TipoErro.Failure);
@@ -143,7 +143,7 @@ namespace Esteira.Application.Entregas.Pipeline
 
             // E6.5 (critério 14): Projeto em rollback não promove Fluxo para a produção (`promocao` e `fluxo`, o Atalho não pula). E3c (critério 19): a Entrega de hotfix é a exceção.
             if (ambiente == AmbienteDeploy.Producao && entrega.Tipo != TipoEntrega.Hotfix && opcoesDaOrquestracao?.E6Ligada == true && rollbacks is not null
-                && await rollbacks.ObterAbertoDoProjetoAsync(fluxo.ProjetoId, cancellationToken) is not null)
+                && await rollbacks.ObterAbertoDoProjetoAsync(fluxo.ProjetoId, cancellationToken) is { Trava: true })
                 return ProjetoEmRollback;
 
             // 6. SHA.

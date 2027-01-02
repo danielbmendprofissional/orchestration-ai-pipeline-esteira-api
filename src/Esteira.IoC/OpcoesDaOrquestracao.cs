@@ -35,6 +35,8 @@ namespace Esteira.IoC
 
         public bool E6Ligada => E4Ligada && bool.TryParse(configuracao["Features:E6"], out var ligado) && ligado;
 
+        public bool E3cLigada => bool.TryParse(configuracao["Features:E3c"], out var ligado) && ligado;
+
         public bool E7bLigada => E7Ligada && bool.TryParse(configuracao["Features:E7b"], out var ligado) && ligado;
 
         public int IntervaloDeLeituraDeFlagsMinutos => Positivo("Flags:IntervaloDeLeituraMinutos", 15);

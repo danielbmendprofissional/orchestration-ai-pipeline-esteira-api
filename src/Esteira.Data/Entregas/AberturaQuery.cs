@@ -54,8 +54,33 @@ namespace Esteira.Data.Entregas
                 from r in contexto.Set<RollbackDoProjetoEntity>()
                 join p in contexto.Set<ProjetoEntity>() on r.ProjetoId equals p.Id
                 join a in contexto.Set<AplicacaoEntity>() on p.AplicacaoId equals a.Id
-                where a.PublicId == aplicacaoPublicId && r.EncerradoEm == null
+                where a.PublicId == aplicacaoPublicId && r.EncerradoEm == null && r.Estado != EstadoDoRollback.Concluido
                 select p.PublicId).Distinct().ToListAsync(cancellationToken);
+
+        public async Task<IReadOnlyList<RollbackNoAr>> ListarRollbacksNoArAsync(Guid aplicacaoPublicId, CancellationToken cancellationToken = default)
+        {
+            var linhas = await (
+                from r in contexto.Set<RollbackDoProjetoEntity>()
+                join p in contexto.Set<ProjetoEntity>() on r.ProjetoId equals p.Id
+                join a in contexto.Set<AplicacaoEntity>() on p.AplicacaoId equals a.Id
+                where a.PublicId == aplicacaoPublicId
+                select new { Projeto = p.PublicId, Rollback = r }).ToListAsync(cancellationToken);
+
+            var noAr = linhas.GroupBy(x => x.Projeto).Select(g => g.OrderByDescending(x => x.Rollback.Id).First())
+                .Where(x => x.Rollback.Aberto && x.Rollback.Estado == EstadoDoRollback.Concluido).ToList();
+            if (noAr.Count == 0)
+                return [];
+
+            var ids = noAr.SelectMany(x => new[] { x.Rollback.FluxoRevertidoId, x.Rollback.FluxoAlvoId }).Distinct().ToList();
+            var fluxos = await contexto.Set<FluxoEntity>().Include(f => f.Fatias).Where(f => ids.Contains(f.Id))
+                .ToDictionaryAsync(f => f.Id, cancellationToken);
+
+            return noAr.Select(x => new RollbackNoAr(
+                x.Projeto, x.Rollback.ConcluidoEm ?? x.Rollback.PedidoEm, x.Rollback.PedidoPorNome, x.Rollback.Motivo,
+                fluxos.GetValueOrDefault(x.Rollback.FluxoRevertidoId)?.Fatias.Select(f => f.CodigoFatia).Order(StringComparer.Ordinal).ToList() ?? [],
+                fluxos.GetValueOrDefault(x.Rollback.FluxoRevertidoId)?.Versao,
+                fluxos.GetValueOrDefault(x.Rollback.FluxoAlvoId)?.Versao)).ToList();
+        }
 
         public async Task<IReadOnlyList<FatiaExcluidaEntity>> ListarFatiasExcluidasAsync(Guid aplicacaoPublicId, CancellationToken cancellationToken = default)
             => await (

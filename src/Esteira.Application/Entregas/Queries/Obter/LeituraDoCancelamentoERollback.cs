@@ -13,13 +13,10 @@ namespace Esteira.Application.Entregas.Queries.Obter
         private const string Papel = "acesso.papel-insuficiente";
         private const string JaEmRollback = "rollback.ja-em-rollback";
 
-        public static bool ProjetoEmRollback(IReadOnlyList<RollbackDoProjetoEntity> rollbacks, long projetoId)
-            => rollbacks.Any(r => r.ProjetoId == projetoId && r.Aberto);
-
-        // Rollback do Projeto ainda rodando ou falho: é o "em rollback" que a tela mostra. Concluído, a trava do Projeto segue até a
-        // correção (`ProjetoEmRollback`), mas a Entrega já está concluída com rollback.
+        // Rollback do Projeto ainda rodando ou falho: é o "em rollback" (trava e tela). Concluído, o Projeto está livre e a Entrega
+        // fica concluída com rollback.
         public static bool RollbackPendente(IReadOnlyList<RollbackDoProjetoEntity> rollbacks, long projetoId)
-            => rollbacks.Any(r => r.ProjetoId == projetoId && r.Aberto && r.Estado != EstadoDoRollback.Concluido);
+            => rollbacks.Any(r => r.ProjetoId == projetoId && r.Trava);
 
         public static IReadOnlyCollection<long> FluxosEmRollback(EntregaEntity entrega, IReadOnlyList<RollbackDoProjetoEntity> rollbacks)
             => [.. entrega.Fluxos.Where(f => f.Revertido && RollbackPendente(rollbacks, f.ProjetoId)).Select(f => f.Id)];
@@ -34,6 +31,11 @@ namespace Esteira.Application.Entregas.Queries.Obter
             FluxoEntity fluxo, IReadOnlyList<RollbackDoProjetoEntity> rollbacks, string? pipelineUrl = null)
             => rollbacks.Where(r => r.FluxoRevertidoId == fluxo.Id).OrderByDescending(r => r.Id).FirstOrDefault() is { } r
                 ? new RollbackDoFluxoDto(EnumKebab.Texto(r.Estado), r.ShaAlvo, r.Motivo, r.PedidoPorNome, r.ContractIgnorado, pipelineUrl)
+                : null;
+
+        public static DatasDoRollbackDto? Datas(FluxoEntity fluxo, Contexto contexto)
+            => contexto.Rollbacks.Where(r => r.FluxoRevertidoId == fluxo.Id).OrderByDescending(r => r.Id).FirstOrDefault() is { } r
+                ? new DatasDoRollbackDto(r.PedidoEm, r.ConcluidoEm, contexto.FluxosDosProjetos.FirstOrDefault(f => f.Id == r.FluxoAlvoId)?.Versao)
                 : null;
 
         // O que a leitura precisa além da Entrega: Fluxos dos Projetos (alvo, `contract`, "mais recente"), dependências e os Projetos (DaPropriaEsteira).
@@ -84,12 +86,12 @@ namespace Esteira.Application.Entregas.Queries.Obter
                 : !entrega.Fluxos.Any(f => f.Vivo) ? "cancelamento.fluxo-invalido" : null;
 
             string? reverter = !acesso.Pode(OperacaoAplicacao.ReverterProducao) ? Papel
-                : ProjetoEmRollback(rollbacks, fluxo.ProjetoId) ? JaEmRollback
+                : RollbackPendente(rollbacks, fluxo.ProjetoId) ? JaEmRollback
                 : MotivoDeNaoReverter(fluxo, acesso, contexto);
 
             var publicados = entrega.Fluxos.Where(f => RegrasDoRollback.EhPublicadoParaVoltar(f) && contexto.Projetos.GetValueOrDefault(f.ProjetoId)?.DaPropriaEsteira != true).ToList();
             string? voltar = !acesso.Pode(OperacaoAplicacao.ReverterProducao) ? Papel
-                : publicados.Any(f => ProjetoEmRollback(rollbacks, f.ProjetoId)) ? JaEmRollback
+                : publicados.Any(f => RollbackPendente(rollbacks, f.ProjetoId)) ? JaEmRollback
                 : !RegrasDoRollback.PodeVoltarEntrega(publicados.Count) ? RollbackErros.EntregaSemFluxoPublicado.Code : null;
 
             if (cancelar is not null) motivos["cancelar"] = cancelar;

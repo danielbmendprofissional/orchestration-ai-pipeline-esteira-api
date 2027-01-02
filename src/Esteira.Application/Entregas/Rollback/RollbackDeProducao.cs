@@ -213,7 +213,7 @@ namespace Esteira.Application.Entregas.Rollback
             ContextoDoRollback contexto, FluxoEntity fluxo, string? motivo, bool ignorarContract, string? motivoContract, IReadOnlySet<long> naDecisao,
             List<(long ProjetoId, long DependeDeProjetoId)> arestas, Func<long, string> nome, DateTime agora, CancellationToken ct)
         {
-            if (await rollbacks.ObterAbertoDoProjetoAsync(fluxo.ProjetoId, ct) is not null)
+            if (await rollbacks.ObterAbertoDoProjetoAsync(fluxo.ProjetoId, ct) is { Trava: true })
                 return Result<Plano>.Falha(RollbackErros.ProjetoEmRollback);
 
             var doProjeto = await rollbacks.ListarFluxosDoProjetoAsync(fluxo.ProjetoId, ct);

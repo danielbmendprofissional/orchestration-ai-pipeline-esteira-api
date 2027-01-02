@@ -16,7 +16,8 @@ namespace Esteira.Application.Entregas.Commands.Abrir
     // Abertura por seleção (E1a): resolve os códigos pelo Painel, aplica as travas e chama o `AbrirEntregaCommand`.
     public interface IAberturaDeEntrega
     {
-        Task<Result<Guid>> AbrirAsync(Guid aplicacaoId, string? nome, IReadOnlyList<FluxoDaSelecao>? fluxos, CancellationToken cancellationToken = default);
+        Task<Result<Guid>> AbrirAsync(Guid aplicacaoId, string? nome, IReadOnlyList<FluxoDaSelecao>? fluxos, CancellationToken cancellationToken = default,
+            bool rollbackConfirmado = false);
     }
 
     public sealed class AberturaDeEntrega(
@@ -50,7 +51,8 @@ namespace Esteira.Application.Entregas.Commands.Abrir
         private static Result<Guid> Falha(string codigo, string mensagem) => Result<Guid>.Falha(new Erro(codigo, mensagem, TipoErro.Failure));
 
         public async Task<Result<Guid>> AbrirAsync(
-            Guid aplicacaoId, string? nome, IReadOnlyList<FluxoDaSelecao>? fluxos, CancellationToken cancellationToken = default)
+            Guid aplicacaoId, string? nome, IReadOnlyList<FluxoDaSelecao>? fluxos, CancellationToken cancellationToken = default,
+            bool rollbackConfirmado = false)
         {
             var visiveis = await aplicacoes.ListarVisiveisAsync(usuario.Id, usuario.EhMor, cancellationToken);
             var app = visiveis.FirstOrDefault(a => a.Id == aplicacaoId);
@@ -172,7 +174,7 @@ namespace Esteira.Application.Entregas.Commands.Abrir
                     f.ProjetoId, tipos[i],
                     f.Fatias!.Select(c => c.Trim().ToUpperInvariant()).Distinct()
                         .Select(c => new FatiaParaAbrir(porCodigo[c].Codigo, porCodigo[c].Flag, porCodigo[c].Contract)).ToList())).ToList(),
-                nomeLimpo, ReservarFatias: true);
+                nomeLimpo, ReservarFatias: true, RollbackConfirmado: rollbackConfirmado);
             return await mediator.Send(comando, cancellationToken);
         }
 
@@ -188,12 +190,13 @@ namespace Esteira.Application.Entregas.Commands.Abrir
         }
     }
 
-    public sealed record AbrirEntregaPorSelecaoCommand(Guid AplicacaoId, string? Nome, IReadOnlyList<FluxoDaSelecao>? Fluxos)
+    public sealed record AbrirEntregaPorSelecaoCommand(Guid AplicacaoId, string? Nome, IReadOnlyList<FluxoDaSelecao>? Fluxos,
+        bool RollbackConfirmado = false)
         : IRequest<Result<Guid>>;
 
     public sealed class AbrirEntregaPorSelecaoHandler(IAberturaDeEntrega abertura) : IRequestHandler<AbrirEntregaPorSelecaoCommand, Result<Guid>>
     {
         public Task<Result<Guid>> Handle(AbrirEntregaPorSelecaoCommand request, CancellationToken cancellationToken)
-            => abertura.AbrirAsync(request.AplicacaoId, request.Nome, request.Fluxos, cancellationToken);
+            => abertura.AbrirAsync(request.AplicacaoId, request.Nome, request.Fluxos, cancellationToken, request.RollbackConfirmado);
     }
 }

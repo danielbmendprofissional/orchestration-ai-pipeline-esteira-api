@@ -50,7 +50,9 @@ namespace Esteira.Data.Entregas
                 await Contar(GruposDeEntrega.Abertas),
                 await Contar(GruposDeEntrega.Concluidas),
                 await Contar(GruposDeEntrega.Canceladas),
-                await Contar(GruposDeEntrega.Todas));
+                await Contar(GruposDeEntrega.Todas),
+                await Contar(GruposDeEntrega.Rollback),
+                await Contar(GruposDeEntrega.Hotfix));
         }
 
         // Só as Entregas das Aplicações em que a pessoa tem algum papel (MOR: todas). O filtro de Aplicação e a busca são
@@ -98,6 +100,8 @@ namespace Esteira.Data.Entregas
                     && !e.Fluxos.Any(f => f.RevertidoEm != null && rollbacks.Any(r => r.ProjetoId == f.ProjetoId && r.EncerradoEm == null && r.Estado != EstadoDoRollback.Concluido))),
                 GruposDeEntrega.Canceladas => consulta.Where(e => e.Situacao == SituacaoEntrega.Cancelada
                     || (e.Situacao == SituacaoEntrega.Encerrada && e.Fluxos.Any() && e.Fluxos.All(f => f.SuperadoEm != null))),
+                GruposDeEntrega.Rollback => consulta.Where(e => e.Fluxos.Any(f => f.RevertidoEm != null)),
+                GruposDeEntrega.Hotfix => consulta.Where(e => e.Tipo == TipoEntrega.Hotfix),
                 _ => consulta
             };
         }

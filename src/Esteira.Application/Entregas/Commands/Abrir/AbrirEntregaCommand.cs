@@ -24,7 +24,8 @@ namespace Esteira.Application.Entregas.Commands.Abrir
     // Sem rota HTTP (E1): quem chama é a E1a. `Nome` (E1a) é opcional: nulo = chamadas e Entregas antigas. Devolve o PublicId da Entrega aberta.
     // ITransactionRequest: com Features:E4 a Entrega, o SHA e as Ações do bot (outbox) vão numa transação só (E4.2).
     // `ReservarFatias` (E1a.4): a abertura por seleção pede, dentro da transação, o bloqueio da Aplicação e a rechecagem das Fatias em Entrega.
-    public sealed record AbrirEntregaCommand(Guid AplicacaoId, IReadOnlyList<FluxoParaAbrir> Fluxos, string? Nome = null, bool ReservarFatias = false)
+    public sealed record AbrirEntregaCommand(Guid AplicacaoId, IReadOnlyList<FluxoParaAbrir> Fluxos, string? Nome = null, bool ReservarFatias = false,
+        bool RollbackConfirmado = false)
         : IRequest<Result<Guid>>, ITransactionRequest;
 
     public sealed class AbrirEntregaHandler(
@@ -129,12 +130,23 @@ namespace Esteira.Application.Entregas.Commands.Abrir
                         TipoErro.Conflict));
             }
 
-            // E6.5 (critério 14): Projeto em rollback (do pedido até a correção concluir a prd) não recebe Entrega nova. A exceção do hotfix é da E3c.
+            // E6.5 (critério 14): Projeto em rollback (rodando ou falho) não recebe Entrega nova. Concluído e sem publicação depois, a
+            // Entrega abre com a confirmação de que a causa foi corrigida (a `main` ainda contém o que foi revertido). O hotfix é da E3c.
+            var confirmados = new List<(ProjetoEntity Projeto, Esteira.Domain.Entregas.RollbackDoProjetoEntity Rollback)>();
             if (orquestracao?.E6Ligada == true && rollbacks is not null)
                 foreach (var projeto in fluxos.Select(f => f.Projeto).Where(p => !p.DaPropriaEsteira).DistinctBy(p => p.Id))
-                    if (await rollbacks.ObterAbertoDoProjetoAsync(projeto.Id, cancellationToken) is not null)
+                {
+                    var rollback = await rollbacks.ObterAbertoDoProjetoAsync(projeto.Id, cancellationToken);
+                    if (rollback is null)
+                        continue;
+                    if (rollback.Trava)
                         return Result<Guid>.Falha(new Erro("entrega.projeto-em-rollback",
-                            $"O Projeto {projeto.Nome} está em rollback: a correção precisa ser publicada antes de uma Entrega nova tocá-lo.", TipoErro.Conflict));
+                            $"O Projeto {projeto.Nome} está em rollback: espere o rollback terminar (ou reexecute, se falhou) antes de abrir uma Entrega.", TipoErro.Conflict));
+                    if (!request.RollbackConfirmado)
+                        return Result<Guid>.Falha(new Erro("entrega.rollback-sem-confirmacao",
+                            $"Houve rollback em {projeto.Nome} e nada foi publicado depois: confirme que o que causou o rollback já foi corrigido na main.", TipoErro.Conflict));
+                    confirmados.Add((projeto, rollback));
+                }
 
             // E4.2: com Features:E4, a `main` de cada Projeto do esquema precisa de pipeline verde ANTES de gravar qualquer coisa.
             var disparos = new List<(FluxoEntity Fluxo, ProjetoEntity Projeto)>();
@@ -175,6 +187,12 @@ namespace Esteira.Application.Entregas.Commands.Abrir
             auditoria.Registrar("Entrega", entrega.Value.PublicId, AcaoAuditoria.Criou, null,
                 new { entrega.Value.AplicacaoId, Situacao = EnumKebab.Texto(entrega.Value.Situacao), Fluxos = fluxos.Count },
                 new DadosDoRegistro(id.Value, CategoriaAuditoria.Entrega, ObjetoCodigo: entrega.Value.PublicId.ToString()));
+
+            foreach (var (projeto, rollback) in confirmados)
+                auditoria.Registrar("Entrega", entrega.Value.PublicId, AcaoAuditoria.Alterou, null,
+                    new { acao = "confirmou-correcao-do-rollback", Projeto = projeto.Nome, rollback.ShaAlvo, rollback.Motivo },
+                    new DadosDoRegistro(id.Value, CategoriaAuditoria.Entrega,
+                        Verbo: $"Confirmou que a causa do rollback de {projeto.Nome} foi corrigida", ObjetoCodigo: entrega.Value.PublicId.ToString()));
 
             if (disparos.Count > 0 && acoes is not null && uow is not null && publicador is not null)
             {

@@ -52,7 +52,7 @@ namespace Esteira.Application.Entregas.Liberacao
             "O Projeto está em rollback: Liberar, Desligar e Reaplicar flag nele esperam a correção ser publicada.", TipoErro.Conflict);
     }
 
-    // E6.5 (critério 14): do pedido do rollback até a correção concluir a prd o Projeto está em rollback e os flags dele ficam parados.
+    // E6.5 (critério 14): enquanto o rollback roda ou falhou, o Projeto está em rollback e os flags dele ficam parados.
     public sealed partial class ControleDeFlags
     {
         // Só os Projetos que a operação toca: os dos Fluxos que têm alguma das Fatias. Outro Projeto da Entrega, fora de rollback, segue operável.
@@ -65,7 +65,7 @@ namespace Esteira.Application.Entregas.Liberacao
             foreach (var projetoId in entrega.Fluxos
                 .Where(f => f.Fatias.Any(x => codigos.Contains(x.CodigoFatia.ToUpperInvariant())))
                 .Select(f => f.ProjetoId).Distinct())
-                if (await rollbacks.ObterAbertoDoProjetoAsync(projetoId, cancellationToken) is not null)
+                if (await rollbacks.ObterAbertoDoProjetoAsync(projetoId, cancellationToken) is { Trava: true })
                     return Result.Falha(FlagErrosE6.ProjetoEmRollback);
 
             return Result.Sucesso();

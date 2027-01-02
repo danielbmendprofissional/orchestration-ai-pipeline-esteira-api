@@ -13,7 +13,10 @@ namespace Esteira.Data.Entregas
             => await contexto.Set<RollbackDoProjetoEntity>().AddAsync(rollback, cancellationToken);
 
         public Task<RollbackDoProjetoEntity?> ObterAbertoDoProjetoAsync(long projetoId, CancellationToken cancellationToken = default)
-            => contexto.Set<RollbackDoProjetoEntity>().FirstOrDefaultAsync(r => r.ProjetoId == projetoId && r.EncerradoEm == null, cancellationToken);
+            => contexto.Set<RollbackDoProjetoEntity>().Where(r => r.ProjetoId == projetoId && r.EncerradoEm == null)
+                // O que trava vem primeiro; entre os concluídos, o mais novo.
+                .OrderBy(r => r.Estado == EstadoDoRollback.Concluido).ThenByDescending(r => r.Id)
+                .FirstOrDefaultAsync(cancellationToken);
 
         public async Task<IReadOnlyList<FluxoEntity>> ListarFluxosDoProjetoAsync(long projetoId, CancellationToken cancellationToken = default)
             => await contexto.Set<FluxoEntity>()

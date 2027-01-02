@@ -338,7 +338,7 @@ namespace Esteira.Data.Entregas.Write
             b.Property(x => x.MotivoContract).HasMaxLength(FluxoEntity.MotivoMaximo);
             b.Property(x => x.Tentativa).HasDefaultValue(1);
             b.Property<uint>("xmin").HasColumnType("xid").ValueGeneratedOnAddOrUpdate().IsConcurrencyToken();
-            b.HasIndex(x => x.ProjetoId).IsUnique().HasFilter("\"EncerradoEm\" IS NULL");
+            b.HasIndex(x => x.ProjetoId).IsUnique().HasFilter("\"EncerradoEm\" IS NULL AND \"Estado\" <> 'concluido'");
             b.HasIndex(x => x.EntregaId);
             b.ToTable(t => t.HasCheckConstraint("CK_RollbackDoProjeto_ShaHex", "\"ShaAlvo\" ~ '^[0-9a-f]{40}$'"));
             b.HasOne<ProjetoEntity>().WithMany().HasForeignKey(x => x.ProjetoId).OnDelete(DeleteBehavior.Restrict);
