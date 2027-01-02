@@ -31,7 +31,7 @@ namespace Esteira.Data.Entregas
             var dependencias = OrdemDosProjetos.Arestas(entidades, cadastradas).ToLookup(d => d.ProjetoId, d => d.DependeDeProjetoId);
 
             var versoes = (await contexto.Set<FluxoEntity>()
-                    .Where(f => ids.Contains(f.ProjetoId) && f.Versao != null).Select(f => new { f.ProjetoId, Versao = f.Versao!, f.Sha }).ToListAsync(cancellationToken))
+                    .Where(f => ids.Contains(f.ProjetoId) && f.Versao != null).Select(f => new { f.ProjetoId, Versao = f.Versao!, f.Sha, f.RevertidoEm }).ToListAsync(cancellationToken))
                 .ToLookup(f => f.ProjetoId);
 
             var semHml = (await contexto.Set<AmbienteProjetoEntity>()
@@ -44,9 +44,14 @@ namespace Esteira.Data.Entregas
                 p.Stack switch { Stack.Dotnet => RepositorioFatia.Api, Stack.Angular => RepositorioFatia.Frontend, _ => null },
                 dependencias[p.Id].Where(publicos.ContainsKey).Select(d => publicos[d]).ToList(),
                 versoes[p.Id].Select(v => v.Versao).ToList(), semHml.Contains(p.Id),
-                versoes[p.Id].Where(v => v.Sha is not null && VersaoPublicada.Criar(v.Versao).IsSuccess)
+                // Fluxo revertido não está em produção: o SHA e a versão no ar são os do maior que não voltou.
+                versoes[p.Id].Where(v => v.RevertidoEm == null && v.Sha is not null && VersaoPublicada.Criar(v.Versao).IsSuccess)
                     .OrderByDescending(v => VersaoPublicada.Criar(v.Versao).Value).FirstOrDefault()?.Sha,
-                p.ProjetoGitLabId, p.Grupo)).ToList();
+                p.ProjetoGitLabId, p.Grupo,
+                versoes[p.Id].Any(v => v.RevertidoEm != null)
+                    ? versoes[p.Id].Where(v => v.RevertidoEm == null && VersaoPublicada.Criar(v.Versao).IsSuccess)
+                        .Select(v => VersaoPublicada.Criar(v.Versao).Value).Max()?.ToString()
+                    : null)).ToList();
         }
 
         public async Task<IReadOnlyList<Guid>> ListarProjetosEmRollbackAsync(Guid aplicacaoPublicId, CancellationToken cancellationToken = default)

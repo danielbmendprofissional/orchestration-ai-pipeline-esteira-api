@@ -16,7 +16,9 @@ namespace Esteira.Application.Entregas.Queries.Abertura
     public sealed record ProjetoDaAbertura(Guid Id, string Nome, RepositorioFatia? Repositorio, IReadOnlyList<Guid> DependeDe, IReadOnlyList<string> Versoes,
         bool HmlDesligado = false,
         // O SHA da maior versão e onde conferi-lo no GitLab.
-        string? ShaEmProducao = null, long ProjetoGitLabId = 0, string? Grupo = null);
+        string? ShaEmProducao = null, long ProjetoGitLabId = 0, string? Grupo = null,
+        // Depois de um rollback: a versão que está de fato em produção (nula quando é a maior de `Versoes`).
+        string? VersaoNoAr = null);
 
     public sealed record RollbackNoAr(
         Guid ProjetoId, DateTime Em, string PedidoPor, string Motivo, IReadOnlyList<string> Fatias, string? VersaoRevertida, string? VersaoAtual);
@@ -41,7 +43,9 @@ namespace Esteira.Application.Entregas.Queries.Abertura
 
 
     public sealed record ProjetoDaAberturaDto(Guid Id, string Nome, string? Repositorio, string? VersaoEmProducao, IReadOnlyList<Guid> DependeDe, bool EmRollback = false, bool TemHml = true,
-        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] RollbackNoAr? RollbackRevertido = null);
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] RollbackNoAr? RollbackRevertido = null,
+        // `VersaoEmProducao` é a maior já atribuída (dela sai a próxima); depois de um rollback, esta é a que está em produção.
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? VersaoNoAr = null);
 
     // `Projetos`: Projetos do cadastro que a Fatia toca (Repositório do mapa -> Projeto da mesma stack). `EntregaId` preenchido = `EmEntrega`.
     public sealed record FatiaDaAberturaDto(
@@ -134,7 +138,7 @@ namespace Esteira.Application.Entregas.Queries.Abertura
                 app.Id,
                 projetos.Select(p => new ProjetoDaAberturaDto(
                     p.Id, p.Nome, p.Repositorio is { } r ? PainelErros.Texto(r) : null, MaiorVersao(p.Versoes), p.DependeDe, emRollback.Contains(p.Id), !p.HmlDesligado,
-                    noAr.FirstOrDefault(r => r.ProjetoId == p.Id))).ToList(),
+                    noAr.FirstOrDefault(r => r.ProjetoId == p.Id), p.VersaoNoAr)).ToList(),
                 fatias,
                 new PermissoesDaAberturaDto(permissao.Pode(OperacaoAplicacao.AbrirEntrega)),
                 new AvisosDaAberturaDto(VaoJunto(prontas, emEntrega, porRepositorio), Limpezas(resultado.Fatias, porRepositorio, exclusoes),
@@ -193,8 +197,8 @@ namespace Esteira.Application.Entregas.Queries.Abertura
             }
 
             return pares
-                .Where(p => guardadas.GetValueOrDefault((p.Projeto.ProjetoGitLabId, p.Iid, p.Projeto.ShaEmProducao!)) && MaiorVersao(p.Projeto.Versoes) is not null)
-                .Select(p => new JaEmProducaoDto(p.Codigo, p.Projeto.Id, MaiorVersao(p.Projeto.Versoes)!))
+                .Where(p => guardadas.GetValueOrDefault((p.Projeto.ProjetoGitLabId, p.Iid, p.Projeto.ShaEmProducao!)) && (p.Projeto.VersaoNoAr ?? MaiorVersao(p.Projeto.Versoes)) is not null)
+                .Select(p => new JaEmProducaoDto(p.Codigo, p.Projeto.Id, p.Projeto.VersaoNoAr ?? MaiorVersao(p.Projeto.Versoes)!))
                 .ToList();
         }
 
